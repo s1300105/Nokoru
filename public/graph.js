@@ -98,7 +98,7 @@
       { selector: "edge.proposed", style: { "line-style": "dashed", "line-dash-pattern": [5, 4], opacity: 0.7 } },
       { selector: ".dim", style: { opacity: 0.12, "text-opacity": 0 } },
       { selector: "node.mountain.dim", style: { opacity: 0.35, "text-opacity": 1 } },
-      { selector: "node:selected", style: { "underlay-color": t.brand, "underlay-opacity": 0.2, "underlay-padding": 9 } },
+      { selector: "node:selected", style: { "underlay-color": t.brand, "underlay-opacity": 0.2, "underlay-padding": 9, "underlay-shape": "ellipse" } },
     ];
   }
 
