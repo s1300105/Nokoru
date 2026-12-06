@@ -1,254 +1,274 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { config, today } from "./config.js";
-import { getDb, type DB } from "./db.js";
-import {
-  SummaryError,
-  summarize,
-  MAX_CONTEXT_CONCEPTS,
-  MAX_CONTEXT_QUESTIONS,
-  type CallRecord,
-  type SummarizeResult,
-} from "./engine/summarize.js";
+import { today as todayFn } from "./config.js";
+import type { DB } from "./db.js";
+import { getDb } from "./db.js";
+import { EngineError, runEngine, type CallRecord } from "./engine/integrate.js";
+import type { PromptMountain, PromptNode } from "./engine/prompt.js";
+import type { EngineOutput } from "./engine/schema.js";
+import { getKind } from "./kinds.js";
 import type { LlmProvider } from "./llm/index.js";
-import { conceptKey, normalizeConcept, normalizeText } from "./normalize.js";
+import { mountainCenter, nodePosition } from "./positions.js";
+import { normalizeText } from "./text.js";
 
-/**
- * すべての入口が呼ぶ、会話の受け取り口。
- * 入口（貼り付け、将来のコネクタなど）を増やしても、ここと要約エンジンは変えない。
- */
-export interface IngestInput {
-  /** 会話のテキスト */
-  text: string;
-  /** どの AI の会話か（入口が知っていれば渡す。なければ要約エンジンが推定） */
-  source?: string;
-  /** 会話の題（入口が知っていれば渡す。なければ要約エンジンが付ける） */
-  title?: string;
-  /** どの入口から来たか（記録用） */
-  entry?: string;
-}
+/** 要約エンジンに中身ごと見せる部品の字数の目安（超えたノードは題だけ見せる） */
+export const CONTEXT_CHAR_BUDGET = 16_000;
+/** 要約エンジンに見せるノードの数の上限 */
+export const CONTEXT_MAX_NODES = 400;
 
 export type IngestResult =
-  | {
-      status: "saved";
-      conversationId: number;
-      date: string;
-      newQuestions: number;
-      repeats: number;
-      truncated: boolean;
-    }
-  /** 同じ日にすでにまとめた質問しかなかった（何も増やしていない） */
+  | { status: "saved"; conversationId: number; date: string }
   | { status: "duplicate"; date: string };
 
-export interface IngestDeps {
+export interface IngestOptions {
   db?: DB;
   provider?: LlmProvider;
-  /** 今日の日付（テスト用。ふだんは APP_TODAY か実際の日付） */
   today?: string;
 }
 
-const SOURCES = new Set(["claude", "chatgpt", "gemini", "other"]);
+/**
+ * 会話を取り込む。原文は要約エンジンに渡したら捨てる（どこにも保存しない）。
+ * エンジンの案のうち、「自分で組む対象」（星か聞き直しのあるノード）に入る部品は未整理に置き、
+ * それ以外は AI の組み方のまま枠に入れる。
+ */
+export async function ingest(input: { text: string; entry?: string }, opts: IngestOptions = {}): Promise<IngestResult> {
+  const db = opts.db ?? getDb();
+  const date = opts.today ?? todayFn();
+  const text = input.text.trim();
+  if (!text) throw new EngineError("会話のテキストが空です。AIとの会話を貼り付けてください。");
 
-export async function ingest(input: IngestInput, deps: IngestDeps = {}): Promise<IngestResult> {
-  const db = deps.db ?? getDb();
-  const date = deps.today ?? today();
-  const text = input.text.replace(/\r\n?/g, "\n").trim();
-  if (!text) throw new SummaryError("貼り付けた内容が空です。会話のテキストを貼り付けてください。");
-
-  const context = loadContext(db);
-  let result: SummarizeResult;
+  const context = buildContext(db);
+  let result;
   try {
-    result = await summarize(
-      {
-        text,
-        concepts: context.concepts,
-        pastQuestions: context.pastQuestions.map((q) => ({ id: `q${q.id}`, question: q.question })),
-      },
-      deps.provider,
-    );
+    result = await runEngine({ text, ...context }, opts.provider);
   } catch (err) {
-    // まとめは保存しないが、呼び出しの記録（トークン数）は残す
-    if (err instanceof SummaryError) recordCalls(db, err.calls, null);
+    if (err instanceof EngineError) saveCalls(db, null, err.calls);
     throw err;
   }
-
-  const saved = db.transaction(() => save(db, date, input, result, context))();
-  if (saved.status === "saved" && config.keepRaw) keepRawText(date, saved.conversationId, text);
-  return saved;
+  return apply(db, result.output, result.meta, { date, entry: input.entry ?? "paste" });
 }
 
-interface PastQuestion {
-  id: number;
-  question: string;
-  created_on: string;
-}
-
-interface Context {
-  concepts: string[];
-  pastQuestions: PastQuestion[];
-}
-
-function loadContext(db: DB): Context {
-  const concepts = db
-    .prepare(
-      `SELECT c.name,
-              (SELECT count(*) FROM question_concepts qc WHERE qc.concept_id = c.id) +
-              (SELECT count(*) FROM claim_concepts cc WHERE cc.concept_id = c.id) AS uses
-         FROM concepts c
-        ORDER BY uses DESC, c.id DESC
-        LIMIT ?`,
-    )
-    .all(MAX_CONTEXT_CONCEPTS) as { name: string }[];
-  const pastQuestions = db
-    .prepare(`SELECT id, question, created_on FROM questions ORDER BY id DESC LIMIT ?`)
-    .all(MAX_CONTEXT_QUESTIONS) as PastQuestion[];
-  return { concepts: concepts.map((c) => c.name), pastQuestions };
-}
-
-type Planned = { kind: "new"; index: number } | { kind: "repeat"; questionId: number };
-
-function save(
-  db: DB,
-  date: string,
-  input: IngestInput,
-  result: SummarizeResult,
-  context: Context,
-): IngestResult {
-  const { output, meta } = result;
-  const byId = new Map(context.pastQuestions.map((q) => [q.id, q]));
-  const reaskedToday = new Set(
-    (
-      db
-        .prepare(`SELECT question_id FROM review_events WHERE kind = 'reasked' AND on_date = ?`)
-        .all(date) as { question_id: number }[]
-    ).map((r) => r.question_id),
+/** 要約エンジンに見せる既存の山とノード（最近触れたものから、中身は字数の目安まで） */
+export function buildContext(db: DB): { nodes: PromptNode[]; mountains: PromptMountain[] } {
+  const mountains = (db.prepare(`SELECT id, name FROM mountains ORDER BY id`).all() as { id: number; name: string }[]).map(
+    (m) => ({ ref: `m${m.id}`, name: m.name }),
+  );
+  const rows = db
+    .prepare(`SELECT id, kind, title, mountain_id FROM nodes ORDER BY touched_on DESC, id DESC LIMIT ?`)
+    .all(CONTEXT_MAX_NODES) as { id: number; kind: string; title: string; mountain_id: number }[];
+  const partsStmt = db.prepare(
+    `SELECT id, text, COALESCE(slot, ai_slot) AS slot FROM parts
+      WHERE superseded_by IS NULL AND (node_id = ? OR (node_id IS NULL AND ai_node_id = ?)) ORDER BY id`,
   );
 
-  // 聞き直しの扱いを決める
-  const planned: Planned[] = [];
-  output.items.forEach((item, index) => {
-    const ref = item.repeat_of
-      ? byId.get(Number(item.repeat_of.slice(1)))
-      : // 念のため：文面が完全に同じ過去の質問があれば、聞き直しとみなす
-        context.pastQuestions.find((q) => normalizeText(q.question) === normalizeText(item.question));
-    if (!ref) {
-      planned.push({ kind: "new", index });
-      return;
-    }
-    // 元の質問が今日のものなら、同じ会話の続きとみなして何もしない
-    if (ref.created_on === date) return;
-    // 今日すでに聞き直しを記録した質問も、重ねて記録しない
-    if (reaskedToday.has(ref.id) || planned.some((p) => p.kind === "repeat" && p.questionId === ref.id)) return;
-    planned.push({ kind: "repeat", questionId: ref.id });
+  let used = 0;
+  const nodes: PromptNode[] = rows.map((n) => {
+    const base = { ref: `n${n.id}`, kind: n.kind, title: n.title, mountainRef: `m${n.mountain_id}` };
+    if (used > CONTEXT_CHAR_BUDGET) return base;
+    const parts = partsStmt.all(n.id, n.id) as { id: number; text: string; slot: string }[];
+    used += parts.reduce((s, p) => s + p.text.length + 6, n.title.length);
+    const kind = getKind(n.kind);
+    const slots = (kind?.slots ?? []).map((s) => ({
+      slot: s.id,
+      parts: parts.filter((p) => p.slot === s.id).map((p) => ({ ref: `p${p.id}`, text: p.text })),
+    }));
+    return { ...base, slots };
+  });
+  return { nodes, mountains };
+}
+
+function apply(
+  db: DB,
+  out: EngineOutput,
+  meta: { provider: string; model: string; promptVersion: string; truncated: boolean; keptRatio: number; calls: CallRecord[] },
+  opts: { date: string; entry: string },
+): IngestResult {
+  const { date } = opts;
+  const now = new Date().toISOString();
+  const idOf = (ref: string) => Number(ref.slice(1));
+
+  // 同じ日のうちに入れたものを聞き直したことにはしない（同じ会話を貼り直したときなど）
+  const slotFirstOn = db.prepare(
+    `SELECT MIN(created_on) AS d FROM parts WHERE superseded_by IS NULL
+       AND ((node_id = ? AND slot = ?) OR (node_id IS NULL AND ai_node_id = ? AND ai_slot = ?))`,
+  );
+  const reasks = out.reasks.filter((r) => {
+    const id = idOf(r.node);
+    const first = (slotFirstOn.get(id, r.slot, id, r.slot) as { d: string | null }).d;
+    return first !== null && first < date;
   });
 
-  // 質問はあったが、どれも今日すでにまとめたものだった → 何も増やさない
-  if (output.items.length > 0 && planned.length === 0) {
-    recordCalls(db, meta.calls, null);
+  // 新しく増えるものがなく、聞き直しも同じ日のものだけなら、同じ会話の貼り直しとみなして保存しない
+  if (out.parts.length === 0 && out.new_nodes.length === 0 && out.reasks.length > 0 && reasks.length === 0) {
+    saveCalls(db, null, meta.calls);
     return { status: "duplicate", date };
   }
 
-  const source = (input.source ?? output.source).trim().toLowerCase();
-  const now = new Date().toISOString();
-  const conversationId = Number(
-    db
+  const conversationId = db.transaction(() => {
+    const conv = db
       .prepare(
-        `INSERT INTO conversations
-           (created_on, created_at, source, title, next_step, entry, prompt_version, provider, model, truncated, kept_ratio)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (source, title, real_question, shift, entry, truncated, kept_ratio, prompt_version, provider, model, created_on, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        date,
-        now,
-        SOURCES.has(source) ? source : "other",
-        input.title?.trim() || output.conversation_title.trim(),
-        output.next_step.trim(),
-        input.entry ?? "paste",
+        out.source,
+        out.conversation_title.trim(),
+        out.real_question.trim(),
+        out.shift.trim(),
+        opts.entry,
+        meta.truncated ? 1 : 0,
+        meta.keptRatio,
         meta.promptVersion,
         meta.provider,
         meta.model,
-        meta.truncated ? 1 : 0,
-        meta.keptRatio,
-      ).lastInsertRowid,
-  );
-
-  const insertQuestion = db.prepare(
-    `INSERT INTO questions (conversation_id, question, answer, resolved, created_on) VALUES (?, ?, ?, ?, ?)`,
-  );
-  const insertItem = db.prepare(
-    `INSERT INTO conversation_items (conversation_id, position, question_id, kind) VALUES (?, ?, ?, ?)`,
-  );
-  const insertEvent = db.prepare(
-    `INSERT INTO review_events (question_id, kind, on_date, created_at, conversation_id) VALUES (?, ?, ?, ?, ?)`,
-  );
-  const linkQuestion = db.prepare(`INSERT OR IGNORE INTO question_concepts (question_id, concept_id) VALUES (?, ?)`);
-
-  let newQuestions = 0;
-  let repeats = 0;
-  planned.forEach((p, position) => {
-    if (p.kind === "new") {
-      const item = output.items[p.index];
-      const qid = Number(
-        insertQuestion.run(conversationId, item.question.trim(), item.answer.trim(), item.resolved ? 1 : 0, date)
-          .lastInsertRowid,
+        date,
+        now,
       );
-      for (const cid of upsertConcepts(db, item.concepts)) linkQuestion.run(qid, cid);
-      insertItem.run(conversationId, position, qid, "new");
-      newQuestions++;
-    } else {
-      insertItem.run(conversationId, position, p.questionId, "repeat");
-      insertEvent.run(p.questionId, "reasked", date, now, conversationId);
-      repeats++;
+    const cid = Number(conv.lastInsertRowid);
+    saveCalls(db, cid, meta.calls);
+
+    // ── 山と新しいノード ──
+    const nodeIds = new Map<string, number>();
+    const touched = new Map<number, { isNew: boolean; becameTarget: boolean }>();
+    const mountainByName = new Map<string, number>();
+    for (const m of db.prepare(`SELECT id, name FROM mountains`).all() as { id: number; name: string }[]) {
+      mountainByName.set(normalizeText(m.name).toLowerCase(), m.id);
     }
-  });
+    for (const n of out.new_nodes) {
+      let mountainId: number;
+      if (/^m\d+$/.test(n.mountain)) mountainId = idOf(n.mountain);
+      else {
+        const key = normalizeText(n.mountain).toLowerCase();
+        const found = mountainByName.get(key);
+        if (found) mountainId = found;
+        else {
+          const count = (db.prepare(`SELECT COUNT(*) AS c FROM mountains`).get() as { c: number }).c;
+          const c = mountainCenter(count);
+          mountainId = Number(
+            db
+              .prepare(`INSERT INTO mountains (name, x, y, created_at) VALUES (?, ?, ?, ?)`)
+              .run(normalizeText(n.mountain), c.x, c.y, now).lastInsertRowid,
+          );
+          mountainByName.set(key, mountainId);
+        }
+      }
+      const center = db.prepare(`SELECT x, y FROM mountains WHERE id = ?`).get(mountainId) as { x: number; y: number };
+      const k = (db.prepare(`SELECT COUNT(*) AS c FROM nodes WHERE mountain_id = ?`).get(mountainId) as { c: number }).c;
+      const pos = nodePosition(center, k);
+      const id = Number(
+        db
+          .prepare(
+            `INSERT INTO nodes (kind, title, mountain_id, x, y, created_on, touched_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(n.kind, n.title.trim(), mountainId, pos.x, pos.y, date, date, now).lastInsertRowid,
+      );
+      nodeIds.set(n.ref, id);
+      touched.set(id, { isNew: true, becameTarget: false });
+    }
+    const resolve = (ref: string) => nodeIds.get(ref) ?? idOf(ref);
 
-  // 未確認の主張（すでに保存した主張と同じ文面なら重ねない）
-  const savedClaims = new Set(
-    (db.prepare(`SELECT claim FROM claims`).all() as { claim: string }[]).map((c) => normalizeText(c.claim)),
-  );
-  const insertClaim = db.prepare(`INSERT INTO claims (conversation_id, claim, created_on) VALUES (?, ?, ?)`);
-  const linkClaim = db.prepare(`INSERT OR IGNORE INTO claim_concepts (claim_id, concept_id) VALUES (?, ?)`);
-  for (const c of output.unverified_claims) {
-    if (savedClaims.has(normalizeText(c.claim))) continue;
-    savedClaims.add(normalizeText(c.claim));
-    const claimId = Number(insertClaim.run(conversationId, c.claim.trim(), date).lastInsertRowid);
-    for (const cid of upsertConcepts(db, c.concepts)) linkClaim.run(claimId, cid);
-  }
+    // ── 聞き直し。初めて聞き直したノードは「自分で組む対象」になり、AI が置いた部品を未整理に戻す ──
+    const isTarget = db.prepare(
+      `SELECT (starred = 1 OR EXISTS (SELECT 1 FROM reasks r WHERE r.node_id = nodes.id)) AS t FROM nodes WHERE id = ?`,
+    );
+    for (const r of reasks) {
+      const nodeId = resolve(r.node);
+      const wasTarget = (isTarget.get(nodeId) as { t: number }).t === 1;
+      db.prepare(`INSERT INTO reasks (node_id, slot, question, conversation_id, on_date, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
+        nodeId,
+        r.slot,
+        r.question.trim(),
+        cid,
+        date,
+        now,
+      );
+      if (!wasTarget) unplaceAiParts(db, nodeId);
+      const t = touched.get(nodeId) ?? { isNew: false, becameTarget: false };
+      touched.set(nodeId, { ...t, becameTarget: t.becameTarget || !wasTarget });
+    }
 
-  recordCalls(db, meta.calls, conversationId);
-  return { status: "saved", conversationId, date, newQuestions, repeats, truncated: meta.truncated };
+    // ── 部品 ──
+    const insertPart = db.prepare(
+      `INSERT INTO parts (text, unverified, source, conversation_id, node_id, slot, ai_node_id, ai_slot, placed_by, created_on, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const p of out.parts) {
+      const nodeId = resolve(p.node);
+      const target = (isTarget.get(nodeId) as { t: number }).t === 1;
+      const partId = Number(
+        insertPart.run(
+          p.text.trim(),
+          p.unverified ? 1 : 0,
+          out.source,
+          cid,
+          target ? null : nodeId,
+          target ? null : p.slot,
+          nodeId,
+          p.slot,
+          target ? null : "ai",
+          date,
+          now,
+        ).lastInsertRowid,
+      );
+      if (p.replaces) db.prepare(`UPDATE parts SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL`).run(partId, idOf(p.replaces));
+      if (!touched.has(nodeId)) touched.set(nodeId, { isNew: false, becameTarget: false });
+    }
+
+    // ── 次に聞く質問（空いた枠だけ。埋まった枠の質問は消す） ──
+    const slotHasParts = db.prepare(
+      `SELECT 1 FROM parts WHERE superseded_by IS NULL AND ((node_id = ? AND slot = ?) OR (node_id IS NULL AND ai_node_id = ? AND ai_slot = ?)) LIMIT 1`,
+    );
+    for (const p of out.parts) {
+      db.prepare(`DELETE FROM next_questions WHERE node_id = ? AND slot = ?`).run(resolve(p.node), p.slot);
+    }
+    for (const q of out.next_questions) {
+      const nodeId = resolve(q.node);
+      if (slotHasParts.get(nodeId, q.slot, nodeId, q.slot)) continue;
+      db.prepare(
+        `INSERT INTO next_questions (node_id, slot, question, conversation_id, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (node_id, slot) DO UPDATE SET question = excluded.question, conversation_id = excluded.conversation_id, created_at = excluded.created_at`,
+      ).run(nodeId, q.slot, q.question.trim(), cid, now);
+    }
+
+    // ── 線の候補（同じ2つのノードの間に線があれば、確かめ済みでも断ったものでも出し直さない） ──
+    for (const l of out.links) {
+      const a = resolve(l.from);
+      const b = resolve(l.to);
+      const exists = db
+        .prepare(`SELECT 1 FROM edges WHERE (a_id = ? AND b_id = ?) OR (a_id = ? AND b_id = ?)`)
+        .get(a, b, b, a);
+      if (exists) continue;
+      db.prepare(
+        `INSERT INTO edges (a_id, b_id, type, status, ai_type, created_by, conversation_id, created_at, updated_at)
+         VALUES (?, ?, ?, 'proposed', ?, 'ai', ?, ?, ?)`,
+      ).run(a, b, l.type, l.type, cid, now, now);
+    }
+
+    // ── 触れたノード ──
+    for (const [nodeId, t] of touched) {
+      db.prepare(
+        `INSERT INTO conversation_nodes (conversation_id, node_id, is_new, became_target) VALUES (?, ?, ?, ?)`,
+      ).run(cid, nodeId, t.isNew ? 1 : 0, t.becameTarget ? 1 : 0);
+      db.prepare(`UPDATE nodes SET touched_on = ? WHERE id = ?`).run(date, nodeId);
+    }
+    return cid;
+  })();
+
+  return { status: "saved", conversationId, date };
 }
 
-/** 概念名を正規化して保存し、ID を返す（同じ名前は1つにまとめる） */
-function upsertConcepts(db: DB, names: string[]): number[] {
-  const ids = new Set<number>();
-  for (const raw of names) {
-    const name = normalizeConcept(raw);
-    if (!name) continue;
-    const key = conceptKey(name);
-    const found = db.prepare(`SELECT id FROM concepts WHERE name_key = ?`).get(key) as { id: number } | undefined;
-    const id = found
-      ? found.id
-      : Number(db.prepare(`INSERT INTO concepts (name, name_key) VALUES (?, ?)`).run(name, key).lastInsertRowid);
-    ids.add(id);
-  }
-  return [...ids];
+/** AI が置いた部品を未整理に戻す（AI の組み方は ai_node_id / ai_slot に残る） */
+export function unplaceAiParts(db: DB, nodeId: number): number {
+  return db
+    .prepare(`UPDATE parts SET node_id = NULL, slot = NULL, placed_by = NULL WHERE node_id = ? AND placed_by = 'ai'`)
+    .run(nodeId).changes;
 }
 
-function recordCalls(db: DB, calls: CallRecord[], conversationId: number | null): void {
+function saveCalls(db: DB, conversationId: number | null, calls: CallRecord[]): void {
   const stmt = db.prepare(
-    `INSERT INTO llm_calls
-       (conversation_id, created_at, provider, model, prompt_version, attempt, input_tokens, output_tokens, ok, error)
+    `INSERT INTO llm_calls (conversation_id, created_at, provider, model, prompt_version, attempt, input_tokens, output_tokens, ok, error)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const now = new Date().toISOString();
   for (const c of calls) {
     stmt.run(conversationId, now, c.provider, c.model, c.promptVersion, c.attempt, c.inputTokens, c.outputTokens, c.ok ? 1 : 0, c.error);
   }
-}
-
-/** KEEP_RAW=1 のとき、原文を評価用に evals/inbox/ へ残す（git の対象外） */
-function keepRawText(date: string, conversationId: number, text: string): void {
-  mkdirSync(config.inboxDir, { recursive: true });
-  writeFileSync(path.join(config.inboxDir, `${date}-c${conversationId}.txt`), text + "\n", "utf8");
 }

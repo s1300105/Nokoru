@@ -14,13 +14,7 @@ export const config = {
     return Number(process.env.PORT ?? 3000);
   },
   get dbPath() {
-    return process.env.DB_PATH ?? path.join(ROOT, "data", "nokoru.db");
-  },
-  get keepRaw() {
-    return process.env.KEEP_RAW === "1";
-  },
-  get inboxDir() {
-    return path.join(ROOT, "evals", "inbox");
+    return process.env.DB_PATH ?? path.join(ROOT, "data", "nokoru.sqlite");
   },
 };
 
@@ -53,4 +47,9 @@ export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/** 2つの日付の差（日数。b - a） */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }

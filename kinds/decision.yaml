@@ -1,0 +1,12 @@
+# 型「判断」の枠。枠を足すときは slots に1行足す。
+# id は英数字（データベースに入る）、label は画面の見出し、ask はその枠が持つ問い。
+kind: 判断
+about: 何かを選ぶ・決める話（どれにするか、やるかやめるか、どう進めるか）
+slots:
+  - { id: goal,    label: 目的,       ask: 何のための判断？,       required: true  }
+  - { id: options, label: 選択肢,     ask: ほかにどんな案があった？, required: true  }
+  - { id: pro,     label: 支える理由, ask: なぜその結論？,         required: true  }
+  - { id: con,     label: 反する理由, ask: この結論の弱点は？,     required: false }
+  - { id: concl,   label: 結論,       ask: 結局どうする？,         required: true  }
+  - { id: revisit, label: 見直す条件, ask: どんなとき見直す？,     required: false }
+  - { id: other,   label: その他 }

@@ -1,6 +1,4 @@
 node_modules/
 .env
 data/
-evals/inbox/
-evals/results/
 *.log

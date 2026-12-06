@@ -1,0 +1,24 @@
+{
+  "source": "chatgpt",
+  "conversation_title": "WALモードの復習と注意点",
+  "real_question": "WALモードを使い続けて、困ることは起きないのか",
+  "shift": "",
+  "nodes": {
+    "WAL": { "title": "SQLiteのWALモード", "kind": "概念", "mountain": "データベース" },
+    "CP": { "title": "WALのチェックポイント", "kind": "概念", "mountain": "データベース" }
+  },
+  "parts": [
+    { "node": "WAL", "slot": "what", "text": "変更をまずWALファイルに書き、あとで本体にまとめて反映する仕組み", "unverified": false },
+    { "node": "WAL", "slot": "limits", "text": "WALモードはネットワークファイルシステム上では使えない", "unverified": true },
+    { "node": "WAL", "slot": "limits", "text": "共有メモリを使うので、同じマシンの中のプロセスどうしでしか動かない", "unverified": false },
+    { "node": "CP", "slot": "what", "text": "WALファイルの内容を、本体のデータベースに書き戻す処理", "unverified": false },
+    { "node": "CP", "slot": "how", "text": "既定ではWALファイルが1000ページに達すると自動で行われる", "unverified": true },
+    { "node": "CP", "slot": "limits", "text": "長く開いたままの読み込みトランザクションがあると最後まで進まず、WALファイルが大きくなり続ける", "unverified": false }
+  ],
+  "reasks": [{ "node": "WAL", "slot": "what", "question": "SQLiteのWALモードって何だったっけ？" }],
+  "next_questions": [
+    { "node": "CP", "slot": "example", "question": "チェックポイントを手動で実行するのは、どんなとき？" },
+    { "node": "CP", "slot": "diff", "question": "チェックポイントと、データベースのバックアップは何が違う？" }
+  ],
+  "links": [{ "from": "WAL", "to": "CP", "type": "前提" }]
+}

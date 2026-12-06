@@ -1,0 +1,27 @@
+{
+  "source": "gemini",
+  "conversation_title": "円安と物価、外貨預金",
+  "real_question": "円安が続く中で、自分の生活をどう守ればいいのか",
+  "shift": "最初は円安のうちに外貨預金で得をするかを考えていたが、目的は物価高への備えだと気づいた",
+  "nodes": {
+    "YEN": { "title": "円安で物価が上がる仕組み", "kind": "概念", "mountain": "経済" },
+    "FX": { "title": "外貨預金を始めるか", "kind": "判断", "mountain": "経済" }
+  },
+  "parts": [
+    { "node": "YEN", "slot": "what", "text": "円安になると、輸入品の円での値段が上がり、物価が上がる", "unverified": false },
+    { "node": "YEN", "slot": "how", "text": "同じ1ドルの品物に必要な円が増え、上がった輸入価格が店頭の価格に転嫁される", "unverified": false },
+    { "node": "YEN", "slot": "example", "text": "1ドル100円から150円になると、1ドルの小麦は100円から150円になる", "unverified": false },
+    { "node": "YEN", "slot": "other", "text": "日本の食料自給率はカロリーベースで約38%", "unverified": true },
+    { "node": "FX", "slot": "goal", "text": "円安で儲けるためではなく、物価が上がっても困らないように備えたい", "unverified": false },
+    { "node": "FX", "slot": "options", "text": "外貨預金を始めるか、円のまま持つか", "unverified": false },
+    { "node": "FX", "slot": "pro", "text": "資産の一部を外貨で持つと、円安への備えになる", "unverified": false },
+    { "node": "FX", "slot": "con", "text": "円高に戻ると損が出て、往復の為替手数料もかかる", "unverified": false },
+    { "node": "FX", "slot": "concl", "text": "少額だけ外貨で持っておく", "unverified": false }
+  ],
+  "next_questions": [
+    { "node": "FX", "slot": "revisit", "question": "どんな状況になったら、外貨で持つ額を見直すべき？" },
+    { "node": "YEN", "slot": "diff", "question": "円安による物価上昇と、景気がよくて起きる物価上昇は何が違う？" },
+    { "node": "YEN", "slot": "limits", "question": "円安でも物価があまり上がらないのは、どんな場合？" }
+  ],
+  "links": [{ "from": "YEN", "to": "FX", "type": "前提" }]
+}

@@ -9,5 +9,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "test", "evals"]
+  "include": ["src", "test", "scripts"]
 }

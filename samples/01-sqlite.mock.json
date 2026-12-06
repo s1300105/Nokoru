@@ -1,0 +1,28 @@
+{
+  "source": "claude",
+  "conversation_title": "メモアプリのDB選び",
+  "real_question": "個人用の小さなアプリに、サーバーを立てるような本格的なDBが要るのか",
+  "shift": "最初はPostgreSQLのほうが無難だと思っていたが、個人用ならSQLiteで十分だと考えが変わった",
+  "nodes": {
+    "DB": { "title": "メモアプリのDBにSQLiteを使うか", "kind": "判断", "mountain": "データベース" },
+    "WAL": { "title": "SQLiteのWALモード", "kind": "概念", "mountain": "データベース" }
+  },
+  "parts": [
+    { "node": "DB", "slot": "goal", "text": "個人用のメモアプリを、手元のPCだけで動かしたい", "unverified": false },
+    { "node": "DB", "slot": "options", "text": "候補はSQLiteとPostgreSQLの2つ", "unverified": false },
+    { "node": "DB", "slot": "pro", "text": "SQLiteはサーバーが要らず、ファイル1つで完結する", "unverified": false },
+    { "node": "DB", "slot": "pro", "text": "PostgreSQLの強みの同時書き込みは、個人用では生きにくい", "unverified": false },
+    { "node": "DB", "slot": "con", "text": "SQLiteは同時に書き込めるのが1つの接続だけ", "unverified": true },
+    { "node": "DB", "slot": "concl", "text": "SQLiteにして、WALモードを使う", "unverified": false },
+    { "node": "DB", "slot": "revisit", "text": "複数人で使うWebサービスにするなら、PostgreSQLへの移行を考える", "unverified": false },
+    { "node": "WAL", "slot": "what", "text": "変更をまずWALファイルに書き、あとで本体にまとめて反映する仕組み", "unverified": false },
+    { "node": "WAL", "slot": "how", "text": "読む側は本体を読み続けられるので、書き込みを待たずに済む", "unverified": false },
+    { "node": "WAL", "slot": "other", "text": "PRAGMA journal_mode=WAL; を一度実行すると有効になる", "unverified": true }
+  ],
+  "next_questions": [
+    { "node": "WAL", "slot": "example", "question": "WALモードが効くのは、具体的にどんな使い方のとき？" },
+    { "node": "WAL", "slot": "diff", "question": "WALモードと、もとのロールバックジャーナルは何が違う？" },
+    { "node": "WAL", "slot": "limits", "question": "WALモードが使えない、または向かないのはどんな場合？" }
+  ],
+  "links": [{ "from": "WAL", "to": "DB", "type": "前提" }]
+}
