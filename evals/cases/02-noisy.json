@@ -1,0 +1,13 @@
+{
+  "description": "画面の余計な文字まじり（サイドバーの会話名、ボタン名、注意書き、モデル名）",
+  "context": {
+    "concepts": ["為替", "金利", "SQLite"],
+    "past_questions": []
+  },
+  "user_turns": [
+    "円安になるとなんで物価が上がるの？",
+    "日銀が利上げすると円高になるって本当？",
+    "じゃあ来年は円高になる？"
+  ],
+  "expect": { "items_min": 2, "items_max": 3, "repeat_of": [], "reuse_concepts": ["為替"] }
+}

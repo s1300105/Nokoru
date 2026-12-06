@@ -1,0 +1,6 @@
+{
+  "description": "質問なし（翻訳と文章の整形の依頼だけ）",
+  "context": { "concepts": ["為替", "SQLite"], "past_questions": [] },
+  "user_turns": [],
+  "expect": { "items_max": 0, "repeat_of": [] }
+}
