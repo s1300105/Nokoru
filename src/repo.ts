@@ -28,6 +28,8 @@ export interface DayConversation {
   flaggedWrong: boolean;
   model: string;
   promptVersion: string;
+  /** 取り込んだ時刻（ISO） */
+  createdAt: string;
   items: DayItem[];
   claims: DayClaim[];
 }
@@ -35,7 +37,7 @@ export interface DayConversation {
 export function getDay(db: DB, date: string): DayConversation[] {
   const convs = db
     .prepare(
-      `SELECT id, title, source, next_step, truncated, kept_ratio, flagged_wrong, model, prompt_version
+      `SELECT id, title, source, next_step, truncated, kept_ratio, flagged_wrong, model, prompt_version, created_at
          FROM conversations WHERE created_on = ? ORDER BY id`,
     )
     .all(date) as any[];
@@ -64,6 +66,7 @@ export function getDay(db: DB, date: string): DayConversation[] {
     flaggedWrong: c.flagged_wrong === 1,
     model: c.model,
     promptVersion: c.prompt_version,
+    createdAt: c.created_at,
     items: (itemsStmt.all(c.id) as any[]).map((r) => ({
       questionId: r.id,
       kind: r.kind,

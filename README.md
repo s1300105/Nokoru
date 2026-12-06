@@ -166,8 +166,9 @@ src/
     mock.ts            API を呼ばない固定の結果
   db.ts                SQLite の表の定義
   repo.ts              画面のための読み書き
-  views/               HTML
-public/                CSS と、画面の小さな JS
+  views/               HTML（pages.ts）とアイコン（icons.ts）
+public/                CSS と、画面の小さな JS、アイコン画像
+                       見出しの和文フォント（Zen Kaku Gothic New）は npm のパッケージから配信する。外部のサイトには取りに行かない
 evals/                 評価（cases/ に見本、run.ts が本体）
 test/                  単体テスト（npm test）
 ```

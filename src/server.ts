@@ -22,6 +22,11 @@ export function createApp(deps: AppDeps = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use("/static", express.static(path.join(ROOT, "public")));
+  // 見出し用の和文フォント（アプリに同梱。外部のサイトには取りに行かない）
+  app.use(
+    "/static/fonts/zen-kaku-gothic-new",
+    express.static(path.join(ROOT, "node_modules", "@fontsource", "zen-kaku-gothic-new"), { maxAge: "30d" }),
+  );
 
   app.get("/", (_req, res) => {
     res.redirect("/ingest");
