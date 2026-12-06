@@ -11,6 +11,7 @@ z.config(z.locales.ja());
  */
 
 const SOURCES = ["claude", "chatgpt", "gemini", "other"] as const;
+const SOURCE_DESCRIPTION = "会話がどのAIのものか、本文の特徴から推定する。分からなければ other";
 
 /** 字数を日本語の1文字=1字で数えて上限を確かめる */
 const maxChars = (max: number) =>
@@ -21,7 +22,7 @@ const conceptList = z.array(z.string().min(1)).min(1).max(3);
 export const SummarySchema = z.object({
   source: z
     .string()
-    .describe("会話がどのAIのものか、本文の特徴から推定する。分からなければ other")
+    .describe(SOURCE_DESCRIPTION)
     .transform((s) => s.trim().toLowerCase())
     .pipe(z.enum(SOURCES)),
   conversation_title: z.string().min(1).max(200).describe("会話の短い題"),
@@ -59,7 +60,7 @@ export type SummaryItem = SummaryOutput["items"][number];
 
 /**
  * AI に渡す JSON Schema。
- * source は検証時に小文字へそろえるため、ここでは enum として渡す。
+ * source は検証時に小文字へそろえるが、AI には説明つきの enum として渡す。
  */
 export function summaryJsonSchema(): Record<string, unknown> {
   const schema = z.toJSONSchema(SummarySchema, { io: "output", target: "draft-2020-12" }) as Record<
@@ -70,7 +71,7 @@ export function summaryJsonSchema(): Record<string, unknown> {
   schema.properties.source = {
     type: "string",
     enum: [...SOURCES],
-    description: SummarySchema.shape.source.description,
+    description: SOURCE_DESCRIPTION,
   };
   return schema;
 }

@@ -58,6 +58,7 @@ describe("出力スキーマの検証", () => {
   it("AI に渡す JSON Schema は source を enum で持ち、余分な項目を許さない", () => {
     const s = summaryJsonSchema() as any;
     expect(s.properties.source.enum).toEqual(["claude", "chatgpt", "gemini", "other"]);
+    expect(s.properties.source.description).toContain("推定");
     expect(s.additionalProperties).toBe(false);
     expect(s.properties.items.items.required).toContain("repeat_of");
   });
