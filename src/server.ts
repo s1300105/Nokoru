@@ -197,7 +197,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       : `${process.env.LLM_PROVIDER || "anthropic"} / ${process.env.LLM_MODEL || "claude-haiku-5-5"}`;
   // 既定ではこの PC からしか開けない（認証がないため）
   const host = process.env.HOST || "127.0.0.1";
-  createApp().listen(port, host, () => {
+  // Express 5 は、待ち受けに失敗したときもこの関数を呼ぶ（ポートがほかで使われているときなど）
+  createApp().listen(port, host, (err?: NodeJS.ErrnoException) => {
+    if (err) {
+      console.error(
+        err.code === "EADDRINUSE"
+          ? `ポート ${port} はほかのプログラムが使っています。.env の PORT を変えるか、そのプログラムを止めてください。`
+          : `サーバーを起動できませんでした: ${err.message}`,
+      );
+      process.exit(1);
+    }
     console.log(`Nokoru: http://localhost:${port}`);
     console.log(`  今日の日付: ${today()}${process.env.APP_TODAY ? "（APP_TODAY で上書き中）" : ""}`);
     console.log(`  要約エンジン: ${mode}`);
