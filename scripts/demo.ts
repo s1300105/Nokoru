@@ -17,7 +17,7 @@ process.on("exit", (code) => {
 
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 22) {
-  console.error(`Node.js 22 以上が必要です（今は ${process.version}）。Node.js を新しくしてから、npm install をやり直してください。`);
+  console.error(`Node.js 22 以上が必要です（今は ${process.version}）。README の「Node.js を用意する」を見てください。`);
   process.exit(1);
 }
 

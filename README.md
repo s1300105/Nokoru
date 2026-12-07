@@ -19,8 +19,33 @@ AI に聞いたことが残る道具です。AI との会話を貼り付ける�
 
 ## 必要なもの
 
-- Node.js 22 以上（`node -v` で確認）
+- Node.js 22 以上（おすすめは 24。`node -v` で確認）。20 以下では SQLite の部品が落ちて動きません
 - Anthropic の API キー（試しのデータや mock モードだけなら不要）
+
+## Node.js を用意する
+
+`node -v` が v22 より古いときは、nvm で新しい Node.js を入れます。nvm は Node.js の版を自分のユーザーの中だけで切り替える道具で、
+PC にもともと入っている Node.js には触りません（Python の仮想環境に近い考え方です）。
+ライブラリはもともとこのフォルダの `node_modules/` に入るので、ほかに仮想環境は要りません。
+
+以下は Linux と macOS の手順です（2026年12月に nvm の README と Node.js の公式サイトで確かめました）。
+
+```bash
+# 1. nvm を入れる（もう入っていれば飛ばす。`command -v nvm` で nvm と出れば入っています）
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
+# 2. ターミナルを閉じて開き直す（または source ~/.bashrc）。nvm と出れば入っています
+command -v nvm
+# 3. このフォルダで、.nvmrc に書いた版（24）を入れて使う
+cd Nokoru
+nvm install
+node -v          # v24.… と出ればよい
+# 4. 前の Node.js で入れたライブラリを消して、入れ直す（SQLite の部品は Node.js の版ごとに作り直しが要る）
+rm -rf node_modules
+npm install
+```
+
+nvm で切り替えた版は、そのターミナルの中だけで使われます。新しいターミナルを開いたら、このフォルダで `nvm use` を実行してください。
+いつも 24 を使うなら `nvm alias default 24` で既定にできます（ほかのプロジェクトにも効きます）。
 
 ## セットアップ
 

@@ -190,6 +190,11 @@ export function createApp(deps: AppDeps = {}) {
 
 // 直接起動されたときだけ待ち受ける
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  // 古い Node.js では SQLite の部品が落ちて、何も言わずに止まることがある。先に知らせる
+  if (Number(process.versions.node.split(".")[0]) < 22) {
+    console.error(`Node.js 22 以上が必要です（今は ${process.version}）。README の「Node.js を用意する」を見てください。`);
+    process.exit(1);
+  }
   const port = config.port;
   const mode =
     process.env.LLM_MODE === "mock"
