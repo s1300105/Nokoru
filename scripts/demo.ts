@@ -1,5 +1,6 @@
 // 試しに触るためのデータを入れて起動する（npm run demo）。
 // samples/ の4つの会話を、今日から数えて 44日前・13日前・昨日・今日 に貼ったことにして data/demo.sqlite に入れる。
+// samples/05-sync.txt は入れずに残しておく（画面で貼って、取り込みを実演するため）。
 // 要約エンジンは mock（API を呼ばない）。普段のデータ（data/nokoru.sqlite）には触らない。起動のたびに作り直す。
 //
 // npm は、スクリプトが失敗しても何も言わずに終わることがある。だから最初に一行出し、失敗したら理由と終了コードを出す。
@@ -54,7 +55,8 @@ try {
     console.log(`Nokoru（試しのデータ）: http://localhost:${config.port}`);
     console.log(`  要約エンジン: mock（API を呼びません）`);
     console.log(`  データ: ${file}（起動のたびに作り直します）`);
-    console.log("  止めるときは Ctrl+C");
+    console.log("  取り込みを実演するときは、samples/05-sync.txt の中身を「取り込む」に貼ってください");
+    console.log("  止めるときは Ctrl+C（もう一度 npm run demo を実行すると、最初の状態に戻ります）");
   });
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {

@@ -85,15 +85,22 @@ function apply(
   const now = new Date().toISOString();
   const idOf = (ref: string) => Number(ref.slice(1));
 
-  // 同じ日のうちに入れたものを聞き直したことにはしない（同じ会話を貼り直したときなど）
-  const slotFirstOn = db.prepare(
-    `SELECT MIN(created_on) AS d FROM parts WHERE superseded_by IS NULL
+  // 聞き直しは、前の日までに入っていた枠をまた聞いたときだけ数える。
+  // その日に部品が入った枠や、その日にもう聞き直した枠は数えない（同じ会話を貼り直したときなど）
+  const slotDays = db.prepare(
+    `SELECT MIN(created_on) AS first, MAX(created_on) AS last FROM parts WHERE superseded_by IS NULL
        AND ((node_id = ? AND slot = ?) OR (node_id IS NULL AND ai_node_id = ? AND ai_slot = ?))`,
   );
+  const reaskedOn = db.prepare(`SELECT 1 FROM reasks WHERE node_id = ? AND slot = ? AND on_date = ?`);
+  const seen = new Set<string>();
   const reasks = out.reasks.filter((r) => {
     const id = idOf(r.node);
-    const first = (slotFirstOn.get(id, r.slot, id, r.slot) as { d: string | null }).d;
-    return first !== null && first < date;
+    const key = `${id}:${r.slot}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (reaskedOn.get(id, r.slot, date)) return false;
+    const days = slotDays.get(id, r.slot, id, r.slot) as { first: string | null; last: string | null };
+    return days.first !== null && days.last! < date;
   });
 
   // 新しく増えるものがなく、聞き直しも同じ日のものだけなら、同じ会話の貼り直しとみなして保存しない

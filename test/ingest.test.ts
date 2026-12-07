@@ -182,6 +182,37 @@ describe("自分で整理する", () => {
   });
 });
 
+describe("実演用の見本（05-sync）", () => {
+  it("試しのデータのあとに貼ると、新しいノード・聞き直し・書き換え・線の候補がそろって出る", async () => {
+    const db = freshDb();
+    await ingestSample(db, "01-sqlite", "2026-10-24");
+    await ingestSample(db, "03-yen", "2026-11-24");
+    await ingestSample(db, "02-wal-again", "2026-12-06");
+    await ingestSample(db, "04-rates", "2026-12-07");
+    const r = await ingestSample(db, "05-sync", "2026-12-07");
+    expect(r.status).toBe("saved");
+    const conv = getDay(db, "2026-12-07").find((c) => c.title === "スマホとの同期をどうするか")!;
+    const dbNode = conv.nodes.find((n) => n.title === "メモアプリのDBにSQLiteを使うか")!;
+    const sync = conv.nodes.find((n) => n.title === "差分同期")!;
+    expect(sync.isNew).toBe(true);
+    expect(sync.added).toHaveLength(4);
+    expect(sync.empty.map((e) => [e.slotLabel, e.question])).toEqual([["例", "差分同期を使っている身近なアプリには、どんなものがある？"]]);
+    // 44日前に聞いたことをまた聞いたので、DB の判断は自分で組む対象になり、部品は未整理に入る
+    expect(dbNode.reasks).toEqual([{ slotLabel: "反する理由", question: "SQLiteって同時に書き込めるのは1つだけなんだっけ？", firstOn: "2026-10-24" }]);
+    expect(dbNode.becameTarget).toBe(true);
+    expect(dbNode.kitAdded.some((p) => p.unverified)).toBe(true);
+    expect(dbNode.changed).toEqual([
+      { slotLabel: "結論", before: "SQLiteにして、WALモードを使う", after: "SQLiteは端末ごとに持ち、差分同期でつなぐ（WALモードはそのまま使う）" },
+    ]);
+    expect(sync.links.map((l) => [l.otherTitle, l.type])).toEqual([
+      ["メモアプリのDBにSQLiteを使うか", "前提"],
+      ["SQLiteのWALモード", "同じ考え方"],
+    ]);
+    // 同じ日にもう一度貼っても増えない
+    expect((await ingestSample(db, "05-sync", "2026-12-07")).status).toBe("duplicate");
+  });
+});
+
 describe("前提文", () => {
   it("未確認は「確かめてほしい点」へ、反する理由と確かめ済みの関係を添える", async () => {
     const db = freshDb();
