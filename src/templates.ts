@@ -1,0 +1,144 @@
+import { nowIso } from "./config.js";
+import type { DB } from "./db.js";
+import { UserError } from "./map.js";
+
+/**
+ * 新規ページの雛形と部品。最初は白紙。AI は雛形を勧めない。
+ * 部品の位置は紙の上の座標（px）。
+ */
+export interface TItem {
+  kind: string;
+  x: number;
+  y: number;
+  w: number;
+  label?: string;
+}
+export interface Template {
+  id: string;
+  name: string;
+  builtin: boolean;
+  titleHint: string;
+  items: TItem[];
+  links: [number, number][];
+}
+
+export const BUILTIN: Template[] = [
+  {
+    id: "b-concept",
+    name: "概念の更新",
+    builtin: true,
+    titleHint: "何についての理解か",
+    items: [
+      { kind: "ts", x: 40, y: 130, w: 300, label: "前の理解" },
+      { kind: "basis", x: 40, y: 330, w: 300, label: "新しく知ったこと" },
+      { kind: "sum", x: 420, y: 230, w: 340, label: "更新した理解" },
+      { kind: "q", x: 420, y: 450, w: 340, label: "まだ分からないこと" },
+    ],
+    links: [
+      [0, 2],
+      [1, 2],
+    ],
+  },
+  {
+    id: "b-toulmin",
+    name: "トゥールミン",
+    builtin: true,
+    titleHint: "何を主張するか",
+    items: [
+      { kind: "basis", x: 40, y: 150, w: 280, label: "根拠" },
+      { kind: "sum", x: 470, y: 150, w: 300, label: "主張" },
+      { kind: "reason", x: 40, y: 370, w: 280, label: "論拠" },
+      { kind: "ts", x: 470, y: 370, w: 300, label: "限定" },
+      { kind: "ng", x: 470, y: 560, w: 300, label: "反証" },
+    ],
+    links: [
+      [0, 1],
+      [2, 0],
+      [3, 1],
+      [4, 1],
+    ],
+  },
+  {
+    id: "b-kj",
+    name: "KJ法",
+    builtin: true,
+    titleHint: "何を整理するか",
+    items: [
+      { kind: "tl", x: 40, y: 120, w: 300, label: "見出し" },
+      { kind: "ts", x: 40, y: 200, w: 300 },
+      { kind: "ts", x: 40, y: 330, w: 300 },
+      { kind: "tl", x: 420, y: 120, w: 300, label: "見出し" },
+      { kind: "ts", x: 420, y: 200, w: 300 },
+      { kind: "ts", x: 420, y: 330, w: 300 },
+      { kind: "sum", x: 200, y: 500, w: 360, label: "全体から見えたこと" },
+    ],
+    links: [
+      [0, 6],
+      [3, 6],
+    ],
+  },
+  {
+    id: "b-feynman",
+    name: "ファインマン",
+    builtin: true,
+    titleHint: "説明したいこと",
+    items: [
+      { kind: "goal", x: 40, y: 120, w: 320, label: "説明したいこと" },
+      { kind: "sum", x: 40, y: 280, w: 320, label: "子どもに話すように" },
+      { kind: "q", x: 440, y: 280, w: 320, label: "うまく言えなかったところ" },
+      { kind: "basis", x: 440, y: 470, w: 320, label: "調べ直したこと" },
+      { kind: "sum", x: 40, y: 470, w: 320, label: "言い直した説明" },
+    ],
+    links: [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ],
+  },
+  {
+    id: "b-cornell",
+    name: "コーネル式",
+    builtin: true,
+    titleHint: "題",
+    items: [
+      { kind: "q", x: 40, y: 120, w: 250, label: "問い・キーワード" },
+      { kind: "ts", x: 330, y: 120, w: 470, label: "ノート" },
+      { kind: "sum", x: 40, y: 470, w: 760, label: "まとめ" },
+    ],
+    links: [[0, 1]],
+  },
+];
+
+export function listTemplates(db: DB): Template[] {
+  const mine = (db.prepare("SELECT id, name, body FROM templates ORDER BY id").all() as { id: number; name: string; body: string }[]).map((r) => ({
+    id: `u-${r.id}`,
+    name: r.name,
+    builtin: false,
+    titleHint: "",
+    ...(JSON.parse(r.body) as { items: TItem[]; links: [number, number][] }),
+  }));
+  return [...BUILTIN, ...mine];
+}
+
+export function saveTemplate(db: DB, name: string, items: TItem[], links: [number, number][]): Template {
+  const n = name.trim().slice(0, 30) || "自分の雛形";
+  const id = db
+    .prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)")
+    .run(n, JSON.stringify({ items: items.map(({ kind, x, y, w, label }) => ({ kind, x, y, w, label })), links }), nowIso()).lastInsertRowid;
+  return listTemplates(db).find((t) => t.id === `u-${id}`)!;
+}
+
+export const SWATCHES = ["pink", "brown", "yellow", "gray"] as const;
+
+export function listKinds(db: DB) {
+  return db.prepare("SELECT id, name, swatch FROM custom_kinds ORDER BY id").all() as { id: number; name: string; swatch: string }[];
+}
+
+export function addKind(db: DB, name: string, swatch: string) {
+  const n = name.trim().slice(0, 16);
+  if (!n) throw new UserError("部品の名前を入れてください。");
+  const s = (SWATCHES as readonly string[]).includes(swatch) ? swatch : "gray";
+  const id = Number(db.prepare("INSERT INTO custom_kinds(name, swatch) VALUES (?, ?)").run(n, s).lastInsertRowid);
+  return { id, name: n, swatch: s };
+}

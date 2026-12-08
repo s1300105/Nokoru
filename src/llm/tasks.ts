@@ -1,0 +1,322 @@
+/**
+ * AI に頼む仕事の一覧。仕事ごとに、指示文・出力の形・版・API を呼ばない版（mock）を持つ。
+ * 版（version）は反応の記録に残し、あとで「どの指示で出した提案か」を区別できるようにする。
+ */
+
+type Json = Record<string, unknown>;
+
+function obj(props: Record<string, Json>): Json {
+  return { type: "object", properties: props, required: Object.keys(props), additionalProperties: false };
+}
+const str = (description?: string): Json => (description ? { type: "string", description } : { type: "string" });
+const int = (): Json => ({ type: "integer" });
+const arr = (items: Json): Json => ({ type: "array", items });
+const oneOf = (values: readonly string[]): Json => ({ type: "string", enum: [...values] });
+
+export interface Task<I, O> {
+  id: string;
+  version: string;
+  /** 効く説明のように、重いモデルを使う仕事 */
+  heavy?: boolean;
+  effort: "low" | "medium" | "high";
+  maxTokens: number;
+  system: string;
+  user(input: I): string;
+  schema: Json;
+  check(json: unknown): O;
+  mock(input: I): O;
+}
+
+function short(s: string, n: number): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1) + "…" : t;
+}
+
+function firstQuestion(text: string): string {
+  const m = text.match(/あなた：([^\n]+)/);
+  return (m?.[1] ?? text).replace(/[？?。！!]+$/u, "").trim();
+}
+
+/* ───────── 会話に名前と要約を付け、手がかりを選ぶ ───────── */
+
+export const CLUE_KINDS = ["前提", "似た例", "似た考え", "近い話題"] as const;
+export type ClueKind = (typeof CLUE_KINDS)[number];
+
+export interface NameConvIn {
+  /** 自分の発言は全文、AI の返答は短くした会話（個人情報は伏せ済み） */
+  text: string;
+  themes: string[];
+  notes: { id: number; title: string; text: string }[];
+}
+export interface NameConvOut {
+  title: string;
+  summary: string;
+  theme: string;
+  clues: { note: number; kind: ClueKind }[];
+}
+
+export const nameConv: Task<NameConvIn, NameConvOut> = {
+  id: "name-conv",
+  version: "name-conv/1",
+  effort: "low",
+  maxTokens: 2000,
+  system: [
+    "あなたは、ある人が AI と交わした会話を、その人の地図に置くための係です。",
+    "会話を分けたり、評価したりはしません。",
+    "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
+    "- summary: 本人が何を聞き、何がわかったかを1〜2文で。です・ます調。",
+    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名。",
+    "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
+    "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
+    "  助けにならないノートは入れない。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `既存のテーマ: ${i.themes.length ? i.themes.join("、") : "（まだない）"}`,
+      "",
+      "本人の過去のノート:",
+      ...(i.notes.length ? i.notes.map((n) => `- [${n.id}] ${n.title}：${short(n.text, 160)}`) : ["（なし）"]),
+      "",
+      "会話:",
+      i.text,
+    ].join("\n"),
+  schema: obj({
+    title: str("20字以内"),
+    summary: str("1〜2文"),
+    theme: str(),
+    clues: arr(obj({ note: int(), kind: oneOf(CLUE_KINDS) })),
+  }),
+  check(json) {
+    const j = json as NameConvOut;
+    if (!j || typeof j.title !== "string" || typeof j.summary !== "string" || typeof j.theme !== "string" || !Array.isArray(j.clues))
+      throw new Error("bad");
+    return { ...j, title: short(j.title, 30), summary: short(j.summary, 160), theme: short(j.theme, 12) };
+  },
+  mock(i) {
+    const q = firstQuestion(i.text);
+    const ai = i.text.match(/\n[^：\n]+：([^\n]+)/)?.[1] ?? "";
+    return {
+      title: short(q, 20),
+      summary: short(ai.split(/(?<=。)/)[0] ?? ai, 80),
+      theme: i.themes[0] ?? "その他",
+      clues: i.notes.slice(0, 2).map((n, k) => ({ note: n.id, kind: k === 0 ? "似た考え" : "近い話題" })),
+    };
+  },
+};
+
+/* ───────── はじめての取り込み：まとまりにテーマ名を付ける ───────── */
+
+export interface NameThemesIn {
+  groups: string[][];
+}
+export const nameThemes: Task<NameThemesIn, { names: string[] }> = {
+  id: "name-themes",
+  version: "name-themes/1",
+  effort: "low",
+  maxTokens: 1500,
+  system:
+    "ある人が AI と交わした会話を、似たものどうしでまとまりに分けました。まとまりごとに会話の題がいくつか並んでいます。まとまりごとに、6字以内のテーマ名を付けてください（例：日経株価、仕事、運動、家事）。並び順のとおりに返します。",
+  user: (i) => i.groups.map((g, k) => `まとまり${k + 1}:\n${g.map((t) => `- ${t}`).join("\n")}`).join("\n\n"),
+  schema: obj({ names: arr(str()) }),
+  check(json) {
+    const j = json as { names: string[] };
+    if (!j || !Array.isArray(j.names)) throw new Error("bad");
+    return { names: j.names.map((n) => short(String(n), 12)) };
+  },
+  mock: (i) => ({ names: i.groups.map((g) => short(g[0] ?? "その他", 8)) }),
+};
+
+/* ───────── 2つの点の関係（ノートを保存したとき・地図の分析） ───────── */
+
+export const REL_KINDS = ["解決の手がかり", "似たまとめ", "相反するまとめ", "関連する問い", "なし"] as const;
+export type RelKind = (typeof REL_KINDS)[number];
+
+export interface RelateIn {
+  target: { label: string; text: string };
+  items: { id: number; label: string; text: string }[];
+}
+export const relate: Task<RelateIn, { rels: { id: number; kind: RelKind }[] }> = {
+  id: "relate",
+  version: "relate/1",
+  effort: "low",
+  maxTokens: 2000,
+  system: [
+    "ある人のノートや AI との会話の関係を判定します。基準の点と、候補の点が並んでいます。候補ごとに、基準との関係を1つ選んでください。",
+    "解決の手がかり＝一方の疑問に、もう一方が答えている／似たまとめ＝同じ結論や見方／相反するまとめ＝結論が食い違う／関連する問い＝疑問どうしがつながる／なし＝特にない。",
+    "迷ったら なし にします。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `基準: ${i.target.label}\n${short(i.target.text, 600)}`,
+      "",
+      "候補:",
+      ...i.items.map((it) => `- [${it.id}] ${it.label}：${short(it.text, 300)}`),
+    ].join("\n"),
+  schema: obj({ rels: arr(obj({ id: int(), kind: oneOf(REL_KINDS) })) }),
+  check(json) {
+    const j = json as { rels: { id: number; kind: RelKind }[] };
+    if (!j || !Array.isArray(j.rels)) throw new Error("bad");
+    return j;
+  },
+  mock(i) {
+    const tq = /[？?]/.test(i.target.text);
+    return {
+      rels: i.items.map((it, k) => {
+        const iq = /[？?]/.test(it.text);
+        const kind: RelKind = k > 2 ? "なし" : tq && iq ? "関連する問い" : tq || iq ? "解決の手がかり" : "似たまとめ";
+        return { id: it.id, kind };
+      }),
+    };
+  },
+};
+
+/* ───────── 効く説明 ───────── */
+
+export const FORMS = ["具体例", "たとえ", "短い", "早見表"] as const;
+export type Form = (typeof FORMS)[number];
+
+export interface ExplainIn {
+  theme: string;
+  asked: { day: string; ai: string; text: string; answer: string }[];
+  /** 「なるほど」などと言った直前の AI の説明 */
+  worked: { day: string; text: string }[];
+  notes: { day: string; title: string; kind: string; text: string }[];
+  form: Form | null;
+  avoid: Form[];
+}
+export interface ExplainOut {
+  question: string;
+  cause: string;
+  said: { day: string; text: string }[];
+  why: string;
+  form: Form;
+  paragraphs: string[];
+  start: { kind: "note" | "answer" | "none"; day: string };
+}
+
+export const explain: Task<ExplainIn, ExplainOut> = {
+  id: "explain",
+  version: "explain/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 6000,
+  system: [
+    "ある人が、ほぼ同じことを何度も AI に聞いています。その人に効く説明を作ります。答えの正誤を採点したり、本人を評価したりはしません。",
+    "- question: 何度も聞いていることを、本人の言葉に近い1つの問いに（30字以内）。",
+    "- cause: 理解が止まっている原因を1文で。「〜を、同じものとして聞いています」のように、具体的に。",
+    "- said: cause の根拠にした本人の発言を2件まで。与えられた発言から一字一句そのまま抜き出す。",
+    "- why: これまでの説明が効かなかった理由を1〜2文で。本人が「なるほど」と言った説明があれば、それとの違いに触れる。",
+    "- form: 説明の形。具体例／たとえ／短い／早見表。指定があればそれ。なければ、本人が「なるほど」と言った説明の形に合わせる。",
+    "- paragraphs: 新しい説明。2〜3段落、各段落120字以内。本人のノートに関係する記述があれば、まず「あなたは ◯/◯ に「…」と書いています。」と、そこから出発する。",
+    "- start: 出発点。本人のノートなら note、「なるほど」と言った説明なら answer、どちらもなければ none。day はその日付（なければ空）。",
+    "やさしい日本語で、です・ます調。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `テーマ: ${i.theme}`,
+      "",
+      "聞いたこと（古い順）:",
+      ...i.asked.map((a) => `- ${a.day}（${a.ai}）「${a.text}」\n  返ってきた説明の冒頭：${short(a.answer, 360)}`),
+      "",
+      "本人が「なるほど」などと言った直前の説明:",
+      ...(i.worked.length ? i.worked.map((w) => `- ${w.day}：${short(w.text, 360)}`) : ["（なし）"]),
+      "",
+      "本人のノート（関係がありそうなところ）:",
+      ...(i.notes.length ? i.notes.map((n) => `- ${n.day}「${n.title}」の${n.kind}：${n.text}`) : ["（なし）"]),
+      "",
+      i.form ? `説明の形: ${i.form}` : "説明の形: 指定なし",
+      i.avoid.length ? `使わない形: ${i.avoid.join("、")}` : "",
+    ].join("\n"),
+  schema: obj({
+    question: str(),
+    cause: str(),
+    said: arr(obj({ day: str(), text: str() })),
+    why: str(),
+    form: oneOf(FORMS),
+    paragraphs: arr(str()),
+    start: obj({ kind: oneOf(["note", "answer", "none"]), day: str() }),
+  }),
+  check(json) {
+    const j = json as ExplainOut;
+    if (!j || typeof j.question !== "string" || !Array.isArray(j.paragraphs) || !j.paragraphs.length) throw new Error("bad");
+    return { ...j, said: (j.said ?? []).slice(0, 2), paragraphs: j.paragraphs.slice(0, 3) };
+  },
+  mock(i) {
+    const last = i.asked[i.asked.length - 1]!;
+    const prev = i.asked[i.asked.length - 2] ?? last;
+    const form = i.form ?? (FORMS.find((f) => !i.avoid.includes(f)) as Form);
+    const note = i.notes[0];
+    const paras: string[] = [];
+    if (note) paras.push(`あなたは ${note.day.slice(5).replace("-", "/")} に「${note.text}」と書いています。ここから始めます。`);
+    const ans = (i.worked[0]?.text ?? last.answer).split(/(?<=。)/).filter((s) => s.trim());
+    if (form === "たとえ") paras.push(`たとえるなら、${ans[0] ?? "一つずつ分けて見ること"}`);
+    else if (form === "短い") paras.push(ans[0] ?? "分けて考えます。");
+    else if (form === "早見表") paras.push(ans.slice(0, 2).map((s) => `・${s}`).join("\n") || "・まず分けて考えます。");
+    else paras.push(`たとえば、${ans.slice(0, 2).join("") || "身近な場面で考えます。"}`);
+    return {
+      question: short(last.text, 30),
+      cause: `「${short(prev.text, 24)}」と「${short(last.text, 24)}」を、同じこととして聞いているようです。`,
+      said: i.asked.slice(-2).reverse().map((a) => ({ day: a.day, text: a.text })),
+      why: `${i.asked.length} 回とも、言葉での説明が中心でした。`,
+      form,
+      paragraphs: paras,
+      start: note ? { kind: "note", day: note.day } : i.worked[0] ? { kind: "answer", day: i.worked[0].day } : { kind: "none", day: "" },
+    };
+  },
+};
+
+/* ───────── 過去と比べる・考えが変わったところ ───────── */
+
+export const CELL_LABELS = {
+  A: ["繰り返し", "向きが変わった", "なし"],
+  B: ["解けそう", "別のテーマ", "なし"],
+  C: ["書いていた", "近いことを書いていた", "なし"],
+  D: ["条件が付いた", "逆になった", "理由が増えた", "変わっていない"],
+} as const;
+export type Cell = keyof typeof CELL_LABELS;
+
+const CELL_GUIDE: Record<Cell, string> = {
+  A: "過去の問いと今の問いを比べます。繰り返し＝ほぼ同じことを聞いている／向きが変わった＝同じ話題で問いの向きが変わった（meta に「「…」から「…」へ」）／なし。",
+  B: "過去の問い（疑問）と、今のノートの記述を比べます。解けそう＝今の記述が過去の疑問に答えている／別のテーマ＝テーマは違うが、同じ形で答えになっている（meta にその共通点）／なし。",
+  C: "過去のノートに本人が書いたことと、今 AI に聞いたことを比べます。書いていた＝聞いたことの答えを、前に自分で書いていた／近いことを書いていた＝答えに近いことを書いていた／なし。",
+  D: "過去のノートと今のノートの記述を比べます。条件が付いた＝前の結論に条件や範囲が付いた／逆になった＝結論が反対になった／理由が増えた＝同じ結論に理由が加わった／変わっていない。meta に「「…」→「…」」の形で10〜25字。",
+};
+
+export interface JudgeIn {
+  cell: Cell;
+  pairs: { id: number; past: string; now: string; sim: number }[];
+}
+export interface JudgeOut {
+  items: { id: number; label: string; meta: string }[];
+}
+
+export const judge: Task<JudgeIn, JudgeOut> = {
+  id: "judge",
+  version: "judge/1",
+  effort: "low",
+  maxTokens: 3000,
+  system:
+    "ある人の過去と今の考えを比べます。正しいかどうかは判定しません。対ごとに、決められた中から1つ選び、meta に短い補足（30字以内、なければ空）を付けます。迷ったら なし／変わっていない にします。",
+  user: (i) =>
+    [CELL_GUIDE[i.cell], `選べるもの: ${CELL_LABELS[i.cell].join("／")}`, "", ...i.pairs.map((p) => `[${p.id}]\n前：${p.past}\n今：${p.now}`)].join(
+      "\n",
+    ),
+  schema: obj({ items: arr(obj({ id: int(), label: str(), meta: str() })) }),
+  check(json) {
+    const j = json as JudgeOut;
+    if (!j || !Array.isArray(j.items)) throw new Error("bad");
+    return j;
+  },
+  mock(i) {
+    return {
+      items: i.pairs.map((p) => {
+        let label: string;
+        if (i.cell === "A") label = p.sim >= 0.9 ? "繰り返し" : "向きが変わった";
+        else if (i.cell === "B") label = "解けそう";
+        else if (i.cell === "C") label = p.sim >= 0.9 ? "書いていた" : "近いことを書いていた";
+        else label = /単位|期間|とき|場合|なら/.test(p.now) ? "条件が付いた" : /ない|ではない/.test(p.past) !== /ない|ではない/.test(p.now) ? "逆になった" : "理由が増えた";
+        return { id: p.id, label, meta: "" };
+      }),
+    };
+  },
+};

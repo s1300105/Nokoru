@@ -1,53 +1,32 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ROOT } from "../src/config.js";
-import { openDb, type DB } from "../src/db.js";
-import { ingest } from "../src/ingest.js";
-import { MockProvider } from "../src/llm/mock.js";
-import type { LlmProvider, LlmRequest, LlmResult } from "../src/llm/types.js";
+import { importConv, type Ctx } from "../src/convs/importer.js";
+import { parseFile } from "../src/convs/parse.js";
+import { themeByName } from "../src/convs/store.js";
+import { openDb } from "../src/db.js";
+import { NgramEmbedder, setEmbedder } from "../src/embed.js";
+import { createLlm } from "../src/llm/index.js";
+import { setDataKey } from "../src/secret.js";
+import { SAMPLE } from "../scripts/make-sample.js";
 
-export const freshDb = (): DB => openDb(":memory:");
-
-export function sample(name: string): string {
-  return readFileSync(path.join(ROOT, "samples", `${name}.txt`), "utf8");
+/** 試験用：メモリ上のデータベース・mock の AI・文字の並びの埋め込み（モデルを取ってこない） */
+export function setup(day = "2026-12-07"): Ctx {
+  setDataKey("00".repeat(31) + "07");
+  setEmbedder(new NgramEmbedder());
+  return { db: openDb(":memory:"), llm: createLlm("mock"), today: day };
 }
 
-/** 見本の会話を mock で取り込む */
-export function ingestSample(db: DB, name: string, today: string) {
-  return ingest({ text: sample(name) }, { db, provider: new MockProvider(), today });
-}
-
-/** 決めた出力を順に返す提供元（呼ばれた依頼も残す） */
-export class FakeProvider implements LlmProvider {
-  readonly name = "fake";
-  readonly model = "fake-model";
-  requests: LlmRequest[] = [];
-  constructor(private outputs: unknown[]) {}
-  async generateJson(req: LlmRequest): Promise<LlmResult> {
-    this.requests.push(structuredClone(req));
-    const json = this.outputs.shift();
-    return { json, rawText: JSON.stringify(json), stop: "end", usage: { inputTokens: 10, outputTokens: 10 } };
+/** 見本の会話（ChatGPT のエクスポートの形）を読み、テーマを決めて取り込む */
+export async function importSample(ctx: Ctx): Promise<Map<string, number>> {
+  const file = readFileSync(path.join(ROOT, "public", "samples", "chatgpt-export.json"));
+  const parsed = parseFile("conversations.json", file, ctx.today);
+  const themeOf = new Map(SAMPLE.map((s) => [s.title, s.theme]));
+  const ids = new Map<string, number>();
+  for (const c of [...parsed.convs].sort((a, b) => (a.day < b.day ? -1 : 1))) {
+    const themeId = themeByName(ctx.db, themeOf.get(c.title ?? "") ?? "その他", "2026-12-01T00:00:00Z");
+    const r = await importConv({ ...ctx, today: c.day }, c, { mask: true, themeId });
+    ids.set(c.title ?? "", r.id);
   }
-  async countInputTokens(req: LlmRequest): Promise<number> {
-    return req.user.join("").length;
-  }
+  return ids;
 }
-
-/** 形の正しい出力（新しい概念のノードに部品を1つ） */
-export function validOutput(over: Record<string, unknown> = {}) {
-  return {
-    source: "claude",
-    conversation_title: "題",
-    real_question: "本当の問い",
-    shift: "",
-    new_nodes: [{ ref: "new1", kind: "概念", title: "テストの概念", mountain: "テスト" }],
-    parts: [{ node: "new1", slot: "what", text: "テストの部品", unverified: false, replaces: null }],
-    reasks: [],
-    next_questions: [],
-    links: [],
-    ...over,
-  };
-}
-
-export const all = (db: DB, sql: string, ...args: unknown[]) => db.prepare(sql).all(...args) as any[];
-export const one = (db: DB, sql: string, ...args: unknown[]) => db.prepare(sql).get(...args) as any;

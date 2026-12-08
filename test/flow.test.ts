@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { runCell } from "../src/analysis/compare.js";
+import { fitList, makeExplain } from "../src/analysis/fit.js";
+import { repeatGroups } from "../src/analysis/repeats.js";
+import { gaps, themeBrief } from "../src/analysis/themes.js";
+import { groupBySimilarity } from "../src/convs/bulk.js";
+import { importConv } from "../src/convs/importer.js";
+import { parsePaste } from "../src/convs/parse.js";
+import { readTurns } from "../src/convs/store.js";
+import { chooseParent, hide, mapView, merge, recordImport, undo } from "../src/map.js";
+import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/notes.js";
+import { seal, unseal } from "../src/secret.js";
+import { importSample, setup } from "./helpers.js";
+
+const part = (key: string, kind: string, text: string, i: number): PartIn => ({ key, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null });
+
+describe("会話の本文は暗号化して保存する", () => {
+  it("seal と unseal で元に戻り、保存された中身に元の文は見えない", () => {
+    const ctx = setup();
+    const b = seal("円高になると株は下がる？");
+    expect(unseal(b)).toBe("円高になると株は下がる？");
+    expect(b.toString("utf8")).not.toContain("円高");
+    ctx.db.close();
+  });
+
+  it("取り込んだ会話の発言も、読み出すと元の文になる", async () => {
+    const ctx = setup();
+    const r = await importConv(ctx, parsePaste("あなた：PERって何？\nChatGPT：株価収益率のことです。", ctx.today));
+    expect(r.status).toBe("saved");
+    const raw = ctx.db.prepare("SELECT body FROM turns WHERE conv_id = ?").all(r.id) as { body: Buffer }[];
+    expect(raw.every((t) => !Buffer.from(t.body).toString("utf8").includes("PER"))).toBe(true);
+    expect(readTurns(ctx.db, r.id).map((t) => t.text)).toEqual(["PERって何？", "株価収益率のことです。"]);
+    // 同じ会話は二重に取り込まない
+    const again = await importConv(ctx, parsePaste("あなた：PERって何？\nChatGPT：株価収益率のことです。", ctx.today));
+    expect(again).toMatchObject({ status: "duplicate", id: r.id });
+    ctx.db.close();
+  });
+});
+
+describe("地図", () => {
+  it("取り込んだ会話がテーマの円の中に ○ として並び、直しは元に戻せる", async () => {
+    const ctx = setup();
+    const ids = await importSample(ctx);
+    const m = mapView(ctx.db);
+    expect(m.themes.map((t) => t.name).sort()).toEqual(["仕事", "家事", "日経株価", "運動"].sort());
+    expect(m.counts).toMatchObject({ convs: 19, notes: 0 });
+    for (const n of m.nodes) {
+      const c = m.themes.find((t) => t.id === n.theme)!;
+      expect(Math.hypot(n.x - c.cx, n.y - c.cy)).toBeLessThanOrEqual(c.r);
+    }
+
+    const a = `c${ids.get("円高と株価のきほん")}`;
+    const b = `c${ids.get("円高と日経平均の関係")}`;
+    const op1 = merge(ctx.db, a, b);
+    expect(mapView(ctx.db).nodes.some((n) => n.ref === a)).toBe(false);
+    undo(ctx.db, op1);
+    expect(mapView(ctx.db).nodes.some((n) => n.ref === a)).toBe(true);
+
+    const op2 = hide(ctx.db, b);
+    expect(mapView(ctx.db).counts.convs).toBe(18);
+    undo(ctx.db, op2);
+    expect(mapView(ctx.db).counts.convs).toBe(19);
+
+    const op3 = chooseParent(ctx.db, b, a);
+    expect(mapView(ctx.db).nodes.find((n) => n.ref === b)!.parent).toBe(a);
+    undo(ctx.db, op3);
+    expect(mapView(ctx.db).nodes.find((n) => n.ref === b)!.parent).toBeNull();
+
+    // 取り込みも取り消せる（会話ごと消える）
+    const r = await importConv(ctx, parsePaste("あなた：新しい質問", ctx.today), { mask: true });
+    const op4 = recordImport(ctx.db, r.ref);
+    undo(ctx.db, op4);
+    expect(mapView(ctx.db).nodes.some((n) => n.ref === r.ref)).toBe(false);
+    expect(() => undo(ctx.db, op4)).toThrow(/元に戻せる/);
+    ctx.db.close();
+  });
+});
+
+describe("ノート", () => {
+  it("横に開いた会話とつながり、地図に ● として載り、探せる", async () => {
+    const ctx = setup();
+    const ids = await importSample(ctx);
+    const conv = ids.get("為替と日経平均")!;
+    const id = createNote(ctx.db, ctx.today, {
+      title: "為替と株価の動き",
+      sideConv: conv,
+      parts: [part("p0", "sum", "為替と株価の動きには、あまり関係がないように見えた。", 0), part("p1", "q", "見ている期間が短いから？", 1)],
+      links: [["p0", "p1"]],
+    });
+    const r = await saveNote(ctx, id);
+    expect(r.ref).toBe(`n${id}`);
+    expect(r.sources).toBe(1);
+    const n = getNote(ctx.db, id)!;
+    expect(n.status).toBe("saved");
+    expect(n.sources.map((s) => s.id)).toEqual([conv]);
+    const m = mapView(ctx.db);
+    expect(m.nodes.find((x) => x.ref === `n${id}`)?.kind).toBe("note");
+    expect(m.sources).toContainEqual({ note: `n${id}`, conv: `c${conv}` });
+    expect(m.counts.noted).toBe(1);
+    expect(listNotes(ctx.db, "期間が短い").map((x) => x.id)).toEqual([id]);
+    expect(listNotes(ctx.db, "どこにもない言葉")).toEqual([]);
+    ctx.db.close();
+  });
+});
+
+describe("分析", () => {
+  it("聞き直しを見つけ、説明を作り、過去と比べ、テーマの要点をまとめる", async () => {
+    const ctx = setup();
+    const ids = await importSample(ctx);
+    const groups = repeatGroups(ctx.db);
+    expect(groups.length).toBeGreaterThan(0);
+    // 同じ会話の中での聞き直しは1回と数える
+    for (const g of groups) expect(new Set(g.items.map((i) => i.convId)).size).toBeGreaterThanOrEqual(2);
+
+    const fit = fitList(ctx.db, ctx.today);
+    expect(fit.length).toBe(groups.length);
+    const made = await makeExplain(ctx, groups[0]!.key, false);
+    expect(made).toBeTruthy();
+    const item = fitList(ctx.db, ctx.today).find((x) => x.key === groups[0]!.key)!;
+    expect(item.marks).toContain("k");
+    expect(item.explain?.paras.length).toBeGreaterThan(0);
+
+    const old = createNote(ctx.db, "2026-11-01", { title: "円高と株価のきほん", parts: [part("p0", "sum", "円高になると、日本の株は下がる。", 0)], links: [] });
+    await saveNote({ ...ctx, today: "2026-11-01" }, old);
+    const now = createNote(ctx.db, ctx.today, {
+      title: "円高の日",
+      sideConv: ids.get("円高と日経平均の関係")!,
+      parts: [part("p0", "sum", "1日の値動きは複数の要因で決まり、円高だけが原因とは言えない。", 0)],
+      links: [],
+    });
+    await saveNote(ctx, now);
+    for (const cell of ["A", "B", "C", "D"] as const) {
+      const items = await runCell(ctx, now, cell);
+      expect(Array.isArray(items)).toBe(true);
+    }
+
+    const theme = mapView(ctx.db).nodes.find((n) => n.ref === `n${now}`)!.theme;
+    const brief = (await themeBrief(ctx.db, theme))!;
+    expect(brief.count).toBe(2);
+    expect(brief.secs.sum.map((i: { text: string }) => i.text)).toContain("1日の値動きは複数の要因で決まり、円高だけが原因とは言えない。");
+    expect(gaps(ctx.db).length).toBeGreaterThan(0);
+    ctx.db.close();
+  });
+});
+
+describe("はじめての取り込みのテーマ分け", () => {
+  it("近さの平均で、似たものどうしだけをまとめる", () => {
+    const v = (...xs: number[]) => {
+      const a = Float32Array.from(xs);
+      const n = Math.hypot(...xs);
+      return a.map((x) => x / n);
+    };
+    const vs = [v(1, 0.1, 0), v(1, 0.15, 0), v(0.95, 0.2, 0), v(0, 1, 0.1), v(0.1, 1, 0), v(0, 0, 1)];
+    const g = groupBySimilarity(vs, 0.9)
+      .map((c) => c.sort())
+      .sort((a, b) => a[0]! - b[0]!);
+    expect(g).toEqual([[0, 1, 2], [3, 4], [5]]);
+    expect(groupBySimilarity([], 0.9)).toEqual([]);
+  });
+});

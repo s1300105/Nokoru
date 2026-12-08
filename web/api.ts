@@ -1,0 +1,96 @@
+/** サーバーとのやりとり。失敗したら、画面に出せる日本語の理由つきで投げる */
+async function call<T>(method: string, url: string, body?: unknown, raw?: Blob | ArrayBuffer): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: raw ? { "Content-Type": "application/octet-stream" } : body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+  } catch {
+    throw new Error("Nokoru のサーバーにつながりません。起動しているか確かめてください。");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && (data as { error?: string }).error) || `うまくいきませんでした（${res.status}）`);
+  return data as T;
+}
+
+export const api = {
+  get: <T,>(url: string) => call<T>("GET", url),
+  post: <T,>(url: string, body: unknown = {}) => call<T>("POST", url, body),
+  put: <T,>(url: string, body: unknown) => call<T>("PUT", url, body),
+  del: <T,>(url: string) => call<T>("DELETE", url),
+  upload: <T,>(url: string, file: Blob) => call<T>("POST", url, undefined, file),
+};
+
+/* ───── 型（サーバーの返す形） ───── */
+export interface MapNode {
+  ref: string;
+  kind: "conv" | "note";
+  label: string;
+  ai: string;
+  day: string;
+  theme: number;
+  x: number;
+  y: number;
+  parent: string | null;
+  folded: boolean;
+  made: boolean;
+  merged: number;
+  noted: boolean;
+}
+export interface MapData {
+  themes: { id: number; name: string; n: number; cx: number; cy: number; r: number }[];
+  nodes: MapNode[];
+  rels: { a: string; b: string; kind: string }[];
+  sources: { note: string; conv: string }[];
+  clues: Record<string, { note: string; kind: string }[]>;
+  counts: { notes: number; convs: number; noted: number };
+}
+export interface Part {
+  key: string;
+  kind: string;
+  label: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  fromConv: number | null;
+}
+export interface Note {
+  id: number;
+  title: string;
+  template: string;
+  status: string;
+  sideConv: number | null;
+  day: string;
+  parts: Part[];
+  links: [string, string][];
+  sources: { id: number; title: string; ai: string; day: string; deleted: boolean }[];
+}
+export interface ConvDetail {
+  id: number;
+  title: string;
+  summary: string;
+  ai: string;
+  source: string;
+  day: string;
+  turns: { id: number; role: "user" | "ai"; text: string; hide: string | null }[];
+}
+export interface Template {
+  id: string;
+  name: string;
+  builtin: boolean;
+  titleHint: string;
+  items: { kind: string; x: number; y: number; w: number; label?: string }[];
+  links: [number, number][];
+}
+
+export function md(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}/.test(day) ? `${Number(day.slice(5, 7))}/${day.slice(8, 10)}` : day;
+}
+
+/** 使われ方の記録（この PC の中だけ） */
+export function track(name: string, data = ""): void {
+  void fetch("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, data }) }).catch(() => {});
+}

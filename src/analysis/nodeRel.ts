@@ -1,0 +1,98 @@
+import type { Ctx } from "../convs/importer.js";
+import { parseRef, ref } from "../convs/store.js";
+import { dot, embedder, fromBlob } from "../embed.js";
+import { LlmError } from "../llm/index.js";
+import { relate } from "../llm/tasks.js";
+import { logReaction } from "../log.js";
+import { UserError } from "../map.js";
+import { noteFullText } from "../notes.js";
+import { cacheGet, cacheSet } from "./compare.js";
+
+/**
+ * 地図の「分析」：押した点から、ほかのすべての点への関係。
+ * わかっているつながり（ノートどうし・手がかり）はそのまま使い、
+ * 近い点だけ軽いモデルに種類を聞く。残りは「同じテーマ」か「遠い」。
+ */
+const GROUP: Record<string, { g: string; s: number }> = {
+  解決の手がかり: { g: "解けそう", s: 0.9 },
+  似たまとめ: { g: "似ている", s: 0.8 },
+  相反するまとめ: { g: "食い違う", s: 0.8 },
+  関連する問い: { g: "問いがつながる", s: 0.7 },
+  同じテーマ: { g: "同じテーマ", s: 0.45 },
+  遠い: { g: "遠い", s: 0.08 },
+};
+const CLUE_AS: Record<string, string> = { 前提: "解決の手がかり", 出発点: "解決の手がかり", 似た例: "似たまとめ", 似た考え: "似たまとめ", 近い話題: "同じテーマ" };
+
+interface P {
+  ref: string;
+  label: string;
+  theme: number;
+  v: Float32Array | null;
+}
+
+export async function nodeAnalysis(ctx: Ctx, r: string) {
+  const { db, llm } = ctx;
+  const target = parseRef(r);
+  if (!target) throw new UserError("点が見つかりません。");
+  const pts: P[] = [
+    ...(db.prepare("SELECT id, title, theme_id, emb FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as {
+      id: number;
+      title: string;
+      theme_id: number;
+      emb: Buffer | null;
+    }[]).map((c) => ({ ref: ref("c", c.id), label: c.title, theme: c.theme_id, v: fromBlob(c.emb) })),
+    ...(db.prepare("SELECT id, title, theme_id, emb FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
+      id: number;
+      title: string;
+      theme_id: number;
+      emb: Buffer | null;
+    }[]).map((n) => ({ ref: ref("n", n.id), label: n.title, theme: n.theme_id, v: fromBlob(n.emb) })),
+  ];
+  const me = pts.find((p) => p.ref === r);
+  if (!me) throw new UserError("点が見つかりません。");
+  const known = new Map<string, string>();
+  if (target.kind === "n") {
+    for (const x of db.prepare("SELECT a, b, kind FROM note_rels WHERE a = ? OR b = ?").all(target.id, target.id) as { a: number; b: number; kind: string }[])
+      known.set(ref("n", x.a === target.id ? x.b : x.a), x.kind);
+    for (const x of db.prepare("SELECT conv_id, kind FROM clues WHERE note_id = ?").all(target.id) as { conv_id: number; kind: string }[])
+      known.set(ref("c", x.conv_id), CLUE_AS[x.kind] ?? "同じテーマ");
+  } else {
+    for (const x of db.prepare("SELECT note_id, kind FROM clues WHERE conv_id = ?").all(target.id) as { note_id: number; kind: string }[])
+      known.set(ref("n", x.note_id), CLUE_AS[x.kind] ?? "同じテーマ");
+  }
+  const stamp = JSON.stringify([pts.length, known.size]);
+  let asked = cacheGet(db, `rel:${r}`, stamp) as Record<string, string> | null;
+  if (!asked) {
+    asked = {};
+    const th = embedder().th.related;
+    const cands = pts
+      .filter((p) => p.ref !== r && !known.has(p.ref) && p.v && me.v)
+      .map((p) => ({ p, s: dot(p.v!, me.v!) }))
+      .filter((x) => x.s >= th)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 8);
+    if (cands.length) {
+      const text = (p: P) => {
+        const pr = parseRef(p.ref)!;
+        if (pr.kind === "n") return noteFullText(db, pr.id);
+        const c = db.prepare("SELECT title, summary FROM convs WHERE id = ?").get(pr.id) as { title: string; summary: string };
+        return `${c.title}\n${c.summary}`;
+      };
+      try {
+        const out = await llm.run(relate, { target: { label: me.label, text: text(me) }, items: cands.map((c, i) => ({ id: i, label: c.p.label, text: text(c.p) })) });
+        for (const x of out.rels) if (cands[x.id] && x.kind !== "なし") asked[cands[x.id]!.p.ref] = x.kind;
+      } catch (err) {
+        if (!(err instanceof LlmError)) throw err;
+      }
+    }
+    cacheSet(db, `rel:${r}`, stamp, asked);
+    logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: relate.version });
+  }
+  return pts
+    .filter((p) => p.ref !== r)
+    .map((p) => {
+      const kind = known.get(p.ref) ?? asked![p.ref] ?? (p.theme === me.theme ? "同じテーマ" : "遠い");
+      const g = GROUP[kind] ?? GROUP["同じテーマ"]!;
+      return { ref: p.ref, kind, g: g.g, s: g.s };
+    });
+}

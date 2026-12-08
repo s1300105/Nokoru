@@ -2,26 +2,29 @@
   "name": "nokoru",
   "version": "0.1.0",
   "private": true,
-  "description": "AIに聞いたことが残る道具（試作）",
+  "description": "AIとの会話を取り込み、地図とノートで考えを残す道具（パイロット版）",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "start": "tsx src/server.ts",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch --include \"web/**/*\" src/server.ts",
     "demo": "tsx scripts/demo.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "@fontsource/zen-kaku-gothic-new": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/noto-sans-jp": "^5.3.2",
+    "@fontsource/noto-serif-jp": "^5.3.2",
+    "@huggingface/transformers": "^4.3.2",
     "better-sqlite3": "^13.2.0",
-    "cytoscape": "^3.35.0",
+    "esbuild": "^0.28.2",
     "express": "^5.3.0",
-    "yaml": "^2.9.1",
-    "zod": "^4.6.7"
+    "fflate": "^0.8.4",
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

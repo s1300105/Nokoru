@@ -1,220 +1,383 @@
-import express, { type Request, type Response } from "express";
+import { build } from "esbuild";
+import express, { type NextFunction, type Request, type Response } from "express";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, config, isDateString, today } from "./config.js";
-import { getDb, type DB } from "./db.js";
-import { EngineError } from "./engine/integrate.js";
-import { ingest } from "./ingest.js";
-import type { LlmProvider } from "./llm/index.js";
-import { BRIEF_SECTIONS, buildBrief, briefOptions, type BriefSection } from "./repo/brief.js";
-import { getGraph } from "./repo/graph.js";
-import { getDay, getNode, getOrganize, listMountains, nodeExists, pendingCount } from "./repo/read.js";
-import {
-  InputError,
-  addPart,
-  autoPlace,
-  createEdge,
-  logEvent,
-  placePart,
-  rejectEdge,
-  renameMountain,
-  reverseEdge,
-  setEdgeType,
-  setOwnSummary,
-  toggleFlag,
-  toggleStar,
-} from "./repo/write.js";
-import { notFoundPage } from "./views/notfound.js";
-import { dayPage } from "./views/day.js";
-import { ingestPage } from "./views/ingest.js";
-import { mapPage } from "./views/map.js";
-import { nodePage } from "./views/node.js";
-import { organizePage } from "./views/organize.js";
+import { changes, compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
+import { fitList, makeExplain, markWrong, noteFromExplain } from "./analysis/fit.js";
+import { nodeAnalysis } from "./analysis/nodeRel.js";
+import { repeatGroups } from "./analysis/repeats.js";
+import { gaps, themeBrief, themeList } from "./analysis/themes.js";
+import { config, md, ROOT, today } from "./config.js";
+import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
+import { hiddenStub } from "./convs/filler.js";
+import { importConv, type Ctx } from "./convs/importer.js";
+import { parseFile, parsePaste } from "./convs/parse.js";
+import { deleteConvs, readTurns } from "./convs/store.js";
+import { openDb, type DB } from "./db.js";
+import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
+import { createLlm, LlmError, type Llm } from "./llm/index.js";
+import type { Cell } from "./llm/tasks.js";
+import { logEvent, saveFeedback } from "./log.js";
+import { chooseParent, fold, hide, mapView, merge, recordImport, undo, UserError } from "./map.js";
+import { createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type NoteIn } from "./notes.js";
+import { syncEmbeddings } from "./reembed.js";
+import { ensureDataKey } from "./secret.js";
+import { addKind, listKinds, listTemplates, saveTemplate } from "./templates.js";
 
 export interface AppDeps {
-  db?: DB;
-  provider?: LlmProvider;
+  db: DB;
+  llm: Llm;
+  /** 今日の日付（試しのデータや試験で動かすため） */
+  today?: () => string;
 }
 
-/** Web アプリ。あとで外部からの受け口（コネクタなど）を足すときも、ここに経路を足す */
-export function createApp(deps: AppDeps = {}) {
-  const db = () => deps.db ?? getDb();
+/** 画面の部品（web/）を1つのファイルにまとめる */
+async function bundle(): Promise<{ js: string; css: string }> {
+  const r = await build({
+    entryPoints: [path.join(ROOT, "web", "main.tsx")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    jsx: "automatic",
+    jsxImportSource: "preact",
+    target: "es2022",
+    minify: process.env.NODE_ENV === "production",
+    outdir: "out",
+    logLevel: "silent",
+  });
+  const js = r.outputFiles.find((f) => f.path.endsWith(".js"))!.text;
+  const css = r.outputFiles.find((f) => f.path.endsWith(".css"))?.text ?? "";
+  return { js, css };
+}
+
+export async function createApp(deps: AppDeps) {
+  const { db, llm } = deps;
+  const day = deps.today ?? today;
+  const ctx = (): Ctx => ({ db, llm, today: day() });
+  const assets = await bundle();
   const app = express();
   app.disable("x-powered-by");
-  app.use("/static", express.static(path.join(ROOT, "public")));
-  // 見出し用の和文フォントと地図の描画ライブラリ（アプリに同梱。外部のサイトには取りに行かない）
-  app.use(
-    "/static/fonts/zen-kaku-gothic-new",
-    express.static(path.join(ROOT, "node_modules", "@fontsource", "zen-kaku-gothic-new"), { maxAge: "30d" }),
-  );
-  app.get("/static/vendor/cytoscape.min.js", (_req, res) => {
-    res.sendFile(path.join(ROOT, "node_modules", "cytoscape", "dist", "cytoscape.min.js"), { maxAge: "30d" });
-  });
+  app.use("/api", express.json({ limit: "20mb" }));
 
-  const common = () => ({ todayStr: today(), pending: pendingCount(db()) });
-  const notFound = (res: Response) => res.status(404).type("html").send(notFoundPage(common()));
+  app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
+  app.get("/app.css", (_req, res) => void res.type("css").send(assets.css));
+  for (const f of ["inter", "noto-sans-jp", "noto-serif-jp"]) app.use(`/fonts/${f}`, express.static(path.join(ROOT, "node_modules", "@fontsource", f), { maxAge: "30d" }));
+  app.use(express.static(path.join(ROOT, "public")));
 
-  app.get("/", (_req, res) => {
-    res.redirect("/ingest");
-  });
-
-  // ── 入れる：貼り付け ─────────────────────────────
-  app.get("/ingest", (_req, res) => {
-    res.type("html").send(ingestPage(common()));
-  });
-
-  app.post("/ingest", express.urlencoded({ extended: false, limit: "20mb" }), async (req, res) => {
-    const text = typeof req.body?.text === "string" ? req.body.text : "";
-    try {
-      const result = await ingest({ text, entry: "paste" }, { db: db(), provider: deps.provider });
-      if (result.status === "duplicate") res.redirect(303, `/day/${result.date}?notice=dup`);
-      else res.redirect(303, `/day/${result.date}#c${result.conversationId}`);
-    } catch (err) {
-      const known = err instanceof EngineError;
-      if (!known) console.error(err);
-      const message = known ? err.userMessage : `思わぬエラーで、取り込めませんでした：${String(err)}`;
-      res.status(known ? 422 : 500).type("html").send(ingestPage({ ...common(), text, error: message }));
-    }
-  });
-
-  // ── 今日：どのノードの何が増え、何が変わったか ─────────
-  app.get("/day", (_req, res) => {
-    res.redirect(`/day/${today()}`);
-  });
-
-  app.get("/day/:date", (req, res) => {
-    const date = req.params.date;
-    if (!isDateString(date)) return notFound(res);
-    const notice = req.query.notice === "dup" ? "この会話は、今日すでに取り込んであります。新しく増えたものはありません。" : undefined;
-    res.type("html").send(dayPage({ ...common(), date, conversations: getDay(db(), date), notice }));
-  });
-
-  // ── ノード ─────────────────────────────────────
-  app.get("/nodes/:id", (req, res) => {
-    const id = Number(req.params.id);
-    const node = Number.isInteger(id) ? getNode(db(), id) : undefined;
-    if (!node) return notFound(res);
-    // 画面の中身の入れ替え（x-soft）は開いた回数に数えない
-    if (!req.get("x-soft")) logEvent(db(), "node_open", today(), { nodeId: id });
-    const brief = briefOptions(db(), id)!;
-    const briefText = buildBrief(db(), id, { sections: brief.sections, related: brief.related.filter((r) => r.checked).map((r) => r.id) })!;
-    const others = listMountains(db()).flatMap((m) => m.nodes.map((n) => ({ id: n.id, title: n.title, mountain: m.name })));
-    res.type("html").send(nodePage({ ...common(), node, brief, briefText, others }));
-  });
-
-  // ── 整理と地図 ───────────────────────────────────
-  app.get("/organize", (_req, res) => {
-    res.type("html").send(organizePage({ ...common(), view: getOrganize(db()) }));
-  });
-
-  app.get("/map", (_req, res) => {
-    res.type("html").send(mapPage({ ...common(), mountains: listMountains(db()) }));
-  });
-
-  // ── 画面から呼ぶ小さな API ───────────────────────
-  const api = express.Router();
-  api.use(express.json({ limit: "64kb" }));
-  const idParam = (req: Request) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) throw new InputError("番号が正しくありません");
-    return id;
+  const num = (v: unknown) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0) throw new UserError("番号が正しくありません。");
+    return n;
   };
-  const handle = (fn: (req: Request) => unknown) => (req: Request, res: Response) => {
-    try {
-      res.json({ ok: true, ...((fn(req) as object) ?? {}) });
-    } catch (err) {
-      if (err instanceof InputError) res.status(400).json({ ok: false, error: err.message });
-      else {
-        console.error(err);
-        res.status(500).json({ ok: false, error: "思わぬエラーが起きました" });
+  const str = (v: unknown, name: string) => {
+    if (typeof v !== "string") throw new UserError(`${name}がありません。`);
+    return v;
+  };
+
+  /* ───────── 全体 ───────── */
+  app.get("/api/state", (_req, res) => {
+    const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+    res.json({
+      llmMode: llm.mode,
+      model: llm.mode === "mock" ? "mock" : config.model,
+      embedder: embedder().name,
+      today: day(),
+      convs: n("SELECT COUNT(*) n FROM convs WHERE source != 'nokoru'"),
+      notes: n("SELECT COUNT(*) n FROM notes WHERE status = 'saved'"),
+      running: (db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined)?.id ?? null,
+    });
+  });
+
+  /* ───────── 地図 ───────── */
+  app.get("/api/map", (_req, res) => void res.json(mapView(db)));
+  app.post("/api/convs/paste", async (req, res) => {
+    const text = str(req.body?.text, "会話").trim();
+    if (!text) throw new UserError("貼り付ける会話が空です。");
+    const r = await importConv(ctx(), parsePaste(text, day()), { mask: req.body?.mask !== false });
+    const op = r.status === "saved" ? recordImport(db, r.ref) : null;
+    logEvent(db, "import-paste", r.status);
+    res.json({ ...r, op });
+  });
+  app.post("/api/convs/file", express.raw({ type: "*/*", limit: "600mb" }), async (req, res) => {
+    // 地図にファイルを落としたとき：1件ならそのまま置き、たくさんなら「はじめての取り込み」へ
+    const name = String(req.query.name ?? "");
+    const parsed = parseFile(name, new Uint8Array(req.body as Buffer), day());
+    if (parsed.convs.length === 1) {
+      const r = await importConv(ctx(), parsed.convs[0]!, { mask: true });
+      const op = r.status === "saved" ? recordImport(db, r.ref) : null;
+      res.json({ kind: "one", ...r, op });
+      return;
+    }
+    const job = await stage(ctx(), name, new Uint8Array(req.body as Buffer));
+    res.json({ kind: "many", job: job!.id });
+  });
+  app.post("/api/map/merge", (req, res) => void res.json({ op: merge(db, str(req.body?.from, "会話"), str(req.body?.to, "会話")) }));
+  app.post("/api/map/hide", (req, res) => void res.json({ op: hide(db, str(req.body?.ref, "会話")) }));
+  app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "点"), req.body?.parent ? str(req.body.parent, "親") : null) }));
+  app.post("/api/map/fold", (req, res) => {
+    fold(db, str(req.body?.ref, "点"), !!req.body?.folded);
+    res.json({ ok: true });
+  });
+  app.post("/api/ops/:id/undo", (req, res) => {
+    undo(db, num(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get("/api/map/analysis/:ref", async (req, res) => void res.json({ lines: await nodeAnalysis(ctx(), req.params.ref) }));
+
+  /* ───────── はじめての取り込み ───────── */
+  app.post("/api/import/stage", express.raw({ type: "*/*", limit: "600mb" }), async (req, res) => {
+    res.json(await stage(ctx(), String(req.query.name ?? ""), new Uint8Array(req.body as Buffer)));
+  });
+  app.post("/api/import/:id/start", (req, res) => {
+    const keys = Array.isArray(req.body?.keys) ? (req.body.keys as unknown[]).map(String) : [];
+    if (!keys.length) throw new UserError("取り込むテーマを1つ以上選んでください。");
+    res.json(start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
+  });
+  app.get("/api/import/latest", (_req, res) => {
+    const j = db.prepare("SELECT id FROM jobs WHERE status != 'staged' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;
+    res.json(j ? jobView(db, j.id) : null);
+  });
+  app.get("/api/import/:id", (req, res) => {
+    const v = jobView(db, num(req.params.id));
+    if (!v) throw new UserError("取り込みが見つかりません。");
+    res.json(v);
+  });
+
+  /* ───────── 取り込んだ会話 ───────── */
+  app.get("/api/convs", (_req, res) => {
+    const groups = repeatGroups(db);
+    const stuck = new Map<number, number>();
+    for (const g of groups) for (const c of g.convIds) stuck.set(c, (stuck.get(c) ?? 0) + 1);
+    const noted = new Set((db.prepare("SELECT nc.conv_id FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE n.status = 'saved'").all() as { conv_id: number }[]).map((r) => r.conv_id));
+    const convs = (
+      db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'nokoru' ORDER BY day DESC, id DESC").all() as {
+        id: number;
+        title: string;
+        ai: string;
+        source: string;
+        day: string;
+        theme_id: number | null;
+      }[]
+    ).map((c) => ({ id: c.id, title: c.title, ai: c.ai, source: c.source, day: c.day, theme: c.theme_id, open: !noted.has(c.id), stuck: stuck.get(c.id) ?? 0 }));
+    const themes = (db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[])
+      .map((t) => {
+        const mine = convs.filter((c) => c.theme === t.id);
+        return {
+          id: t.id,
+          name: t.name,
+          conv: mine.length,
+          open: mine.filter((c) => c.open).length,
+          stuck: mine.reduce((a, c) => a + c.stuck, 0),
+          notes: (db.prepare("SELECT COUNT(*) n FROM notes WHERE status = 'saved' AND theme_id = ?").get(t.id) as { n: number }).n,
+        };
+      })
+      .filter((t) => t.conv > 0)
+      .sort((a, b) => b.conv - a.conv);
+    const top = groups.find((g) => g.convIds.some((c) => !noted.has(c)));
+    const nextConv = top ? convs.find((c) => c.id === [...top.items].reverse().find((i) => !noted.has(i.convId))?.convId) : null;
+    res.json({
+      themes,
+      convs,
+      next: nextConv ? { ...nextConv, times: top!.items.length, themeName: themes.find((t) => t.id === nextConv.theme)?.name ?? "" } : null,
+    });
+  });
+  app.get("/api/convs/:id", (req, res) => {
+    const id = num(req.params.id);
+    const c = db.prepare("SELECT id, title, summary, ai, source, day, theme_id FROM convs WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    if (!c) throw new UserError("会話が見つかりません。");
+    const turns = readTurns(db, id).map((t) => ({ id: t.id, role: t.role, text: t.hide ? hiddenStub(t.hide, t.text) : t.text, hide: t.hide }));
+    res.json({ ...c, turns });
+  });
+  app.get("/api/convs/:id/past", async (req, res) => {
+    // 前に自分で書いたことを探す：この会話の自分の発言に近い、過去のノートの記述
+    const id = num(req.params.id);
+    const c = db.prepare("SELECT day FROM convs WHERE id = ?").get(id) as { day: string } | undefined;
+    if (!c) throw new UserError("会話が見つかりません。");
+    const { ensurePartEmbs } = await import("./notes.js");
+    await ensurePartEmbs(db);
+    const parts = (
+      db
+        .prepare(
+          `SELECT p.kind, p.label, p.text, p.emb, n.id AS nid, n.title, n.day FROM parts p JOIN notes n ON n.id = p.note_id
+           WHERE n.status = 'saved' AND n.day <= ? AND p.emb IS NOT NULL AND p.text != '' AND p.kind NOT IN ('tl', 'goal')
+           AND n.id NOT IN (SELECT note_id FROM note_convs WHERE conv_id = ?)`,
+        )
+        .all(c.day, id) as { kind: string; label: string; text: string; emb: Buffer; nid: number; title: string; day: string }[]
+    ).map((p) => ({ ...p, v: fromBlob(p.emb)! }));
+    const th = embedder().th.near;
+    const out: unknown[] = [];
+    for (const t of db.prepare("SELECT id, emb FROM turns WHERE conv_id = ? AND role = 'user' AND hide IS NULL AND emb IS NOT NULL").all(id) as { id: number; emb: Buffer }[]) {
+      const v = fromBlob(t.emb)!;
+      let best: (typeof parts)[number] | null = null;
+      let bs = th;
+      for (const p of parts) {
+        const s = dot(p.v, v);
+        if (s >= bs) [bs, best] = [s, p];
       }
+      if (best) out.push({ turnId: t.id, noteId: best.nid, noteTitle: best.title, day: md(best.day), kind: kindName(db, best.kind, best.label), text: best.text });
     }
-  };
-  const str = (v: unknown) => (typeof v === "string" ? v : "");
-
-  api.post("/parts/:id/place", handle((req) => {
-    const nodeId = req.body?.nodeId;
-    const to = nodeId === null ? null : { nodeId: Number(nodeId), slot: str(req.body?.slot) };
-    placePart(db(), idParam(req), to, today());
-  }));
-  api.post("/nodes/:id/auto", handle((req) => ({ placed: autoPlace(db(), idParam(req), today()) })));
-  api.post("/nodes/:id/star", handle((req) => toggleStar(db(), idParam(req), today())));
-  api.post("/nodes/:id/summary", handle((req) => ({ text: setOwnSummary(db(), idParam(req), str(req.body?.text), today()) })));
-  api.post("/nodes/:id/parts", handle((req) => ({ id: addPart(db(), idParam(req), str(req.body?.slot), str(req.body?.text), today()) })));
-  api.get("/nodes/:id/brief", handle((req) => {
-    const id = idParam(req);
-    if (!nodeExists(db(), id)) throw new InputError("ノードが見つかりません");
-    const valid = new Set<string>(BRIEF_SECTIONS.map((s) => s.id));
-    const sections = str(req.query.sections).split(",").filter((s): s is BriefSection => valid.has(s));
-    const related = str(req.query.related).split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
-    return { text: buildBrief(db(), id, { sections, related }) };
-  }));
-  api.post("/edges/:id", handle((req) => {
-    const id = idParam(req);
-    const action = req.body?.action;
-    if (action === "type") setEdgeType(db(), id, req.body?.type, today());
-    else if (action === "reverse") reverseEdge(db(), id, today());
-    else if (action === "reject") rejectEdge(db(), id, today());
-    else throw new InputError("操作が正しくありません");
-  }));
-  api.post("/edges", handle((req) => ({ id: createEdge(db(), Number(req.body?.a), Number(req.body?.b), req.body?.type, today()) })));
-  api.post("/mountains/:id/name", handle((req) => ({ name: renameMountain(db(), idParam(req), str(req.body?.name), today()) })));
-  api.post("/conversations/:id/flag", handle((req) => {
-    const flagged = toggleFlag(db(), idParam(req), today());
-    if (flagged === undefined) throw new InputError("会話が見つかりません");
-    return { flagged };
-  }));
-  // 画面の上だけで起きること（枠を開けた、コピーした）の記録
-  api.post("/events", handle((req) => {
-    const kind = req.body?.kind;
-    if (kind !== "slot_reveal" && kind !== "brief_copy" && kind !== "question_copy") throw new InputError("記録の種類が正しくありません");
-    const nodeId = Number(req.body?.nodeId);
-    if (!Number.isInteger(nodeId) || !nodeExists(db(), nodeId)) throw new InputError("ノードが見つかりません");
-    const detail = req.body?.detail && typeof req.body.detail === "object" ? req.body.detail : {};
-    logEvent(db(), kind, today(), { nodeId, detail });
-  }));
-  api.get("/graph", handle((req) => {
-    const focus = str(req.query.focus)
-      .split(",")
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n > 0);
-    return getGraph(db(), today(), focus.length ? focus : undefined);
-  }));
-  app.use("/api", api);
-
-  app.use((_req, res) => {
-    notFound(res);
+    res.json(out);
   });
+  app.delete("/api/convs/:id", (req, res) => void res.json({ deleted: deleteConvs(db, [num(req.params.id)]) }));
+  app.delete("/api/themes/:id/convs", (req, res) => {
+    const ids = (db.prepare("SELECT id FROM convs WHERE theme_id = ? AND merged_into IS NULL").all(num(req.params.id)) as { id: number }[]).map((r) => r.id);
+    res.json({ deleted: deleteConvs(db, ids) });
+  });
+  app.post("/api/data/delete-convs", (req, res) => {
+    if (req.body?.confirm !== "すべて") throw new UserError("確認の言葉が違います。");
+    const ids = (db.prepare("SELECT id FROM convs WHERE merged_into IS NULL").all() as { id: number }[]).map((r) => r.id);
+    res.json({ deleted: deleteConvs(db, ids) });
+  });
+  app.get("/api/export", (_req, res) => {
+    const convs = (db.prepare("SELECT id, source, ai, title, summary, theme_id, day, hidden, merged_into, parent FROM convs ORDER BY id").all() as { id: number }[]).map((c) => ({
+      ...c,
+      turns: readTurns(db, c.id)
+        .filter((t) => t.convId === c.id)
+        .map((t) => ({ role: t.role, text: t.text, hide: t.hide })),
+    }));
+    const notes = (db.prepare("SELECT id FROM notes ORDER BY id").all() as { id: number }[]).map((n) => getNote(db, n.id));
+    const all = (sql: string) => db.prepare(sql).all();
+    res.setHeader("Content-Disposition", `attachment; filename="nokoru-${day()}.json"`);
+    res.json({
+      exportedAt: new Date().toISOString(),
+      themes: all("SELECT id, name FROM themes"),
+      convs,
+      notes,
+      noteRelations: all("SELECT a, b, kind FROM note_rels"),
+      clues: all("SELECT conv_id, note_id, kind FROM clues"),
+      templates: all("SELECT name, body FROM templates"),
+      customParts: all("SELECT name, swatch FROM custom_kinds"),
+      explanations: all("SELECT question, cause, said, why, form, paras, made_day, wrong FROM explains"),
+      reactions: all("SELECT * FROM reactions"),
+      usage: all("SELECT name, data, at FROM events"),
+      feedback: all("SELECT text, screen, at FROM feedback"),
+    });
+  });
+
+  /* ───────── ノート ───────── */
+  app.get("/api/notes", (req, res) => void res.json(listNotes(db, String(req.query.q ?? ""))));
+  app.post("/api/notes", (req, res) => {
+    const id = createNote(db, day(), { template: String(req.body?.template ?? ""), sideConv: req.body?.sideConv ? num(req.body.sideConv) : null });
+    res.json({ id });
+  });
+  app.get("/api/notes/:id", (req, res) => {
+    const n = getNote(db, num(req.params.id));
+    if (!n) throw new UserError("ノートが見つかりません。");
+    res.json(n);
+  });
+  app.put("/api/notes/:id", (req, res) => {
+    const b = req.body as NoteIn;
+    updateNote(db, num(req.params.id), {
+      title: String(b?.title ?? ""),
+      template: String(b?.template ?? ""),
+      sideConv: b?.sideConv ? num(b.sideConv) : null,
+      parts: (Array.isArray(b?.parts) ? b.parts : []).map((p) => ({
+        key: String(p.key),
+        kind: String(p.kind),
+        label: String(p.label ?? ""),
+        text: String(p.text ?? ""),
+        x: Number(p.x) || 0,
+        y: Number(p.y) || 0,
+        w: Number(p.w) || 280,
+        fromConv: p.fromConv ? Number(p.fromConv) : null,
+      })),
+      links: (Array.isArray(b?.links) ? b.links : []).map((l) => [String(l[0]), String(l[1])] as [string, string]),
+    });
+    res.json({ ok: true });
+  });
+  app.post("/api/notes/:id/save", async (req, res) => void res.json(await saveNote(ctx(), num(req.params.id))));
+  app.delete("/api/notes/:id", (req, res) => {
+    deleteNote(db, num(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get("/api/templates", (_req, res) => void res.json(listTemplates(db)));
+  app.post("/api/templates", (req, res) => void res.json(saveTemplate(db, String(req.body?.name ?? ""), req.body?.items ?? [], req.body?.links ?? [])));
+  app.get("/api/kinds", (_req, res) => void res.json(listKinds(db)));
+  app.post("/api/kinds", (req, res) => void res.json(addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
+
+  /* ───────── 分析 ───────── */
+  app.get("/api/analysis/fit", (_req, res) => void res.json(fitList(db, day())));
+  app.post("/api/analysis/fit/:key/make", async (req, res) => void res.json(await makeExplain(ctx(), num(req.params.key), !!req.body?.redo)));
+  app.post("/api/analysis/fit/:key/wrong", (req, res) => void res.json(markWrong(db, num(req.params.key), req.body?.wrong !== false, day())));
+  app.post("/api/analysis/fit/:key/note", (req, res) => void res.json({ id: noteFromExplain(db, num(req.params.key), day()) }));
+  app.get("/api/analysis/gaps", (_req, res) => void res.json(gaps(db)));
+  app.get("/api/analysis/changes", async (req, res) => void res.json(await changes(ctx(), req.query.run === "1")));
+  app.get("/api/compare/:id", (req, res) => void res.json(compareState(db, num(req.params.id))));
+  app.post("/api/compare/:id/react", (req, res) => {
+    reactCell(db, num(req.params.id), req.body?.item as CellItem, String(req.body?.reaction ?? ""));
+    res.json({ ok: true });
+  });
+  app.post("/api/compare/:id/:cell", async (req, res) => {
+    const cell = req.params.cell as Cell;
+    if (!["A", "B", "C", "D"].includes(cell)) throw new UserError("知らないマスです。");
+    res.json(await runCell(ctx(), num(req.params.id), cell));
+  });
+  app.get("/api/themes", (_req, res) => void res.json(themeList(db)));
+  app.get("/api/themes/:id/brief", async (req, res) => {
+    const b = await themeBrief(db, num(req.params.id));
+    if (!b) throw new UserError("テーマが見つかりません。");
+    res.json(b);
+  });
+
+  /* ───────── 使われ方・ご意見 ───────── */
+  app.post("/api/events", (req, res) => {
+    logEvent(db, String(req.body?.name ?? ""), String(req.body?.data ?? ""));
+    res.json({ ok: true });
+  });
+  app.post("/api/feedback", (req, res) => {
+    const text = String(req.body?.text ?? "").trim();
+    if (!text) throw new UserError("ご意見を書いてください。");
+    saveFeedback(db, text, String(req.body?.screen ?? ""));
+    res.json({ ok: true });
+  });
+
+  app.use("/api", (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
+  app.get("/{*rest}", (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof UserError || err instanceof LlmError) {
+      res.status(err instanceof LlmError ? 502 : 400).json({ error: err.message });
+      return;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/conversations\.json|JSON|エクスポート|ZIP/.test(msg)) {
+      res.status(400).json({ error: msg });
+      return;
+    }
+    console.error(err);
+    res.status(500).json({ error: "うまくいきませんでした。もう一度お試しください。" });
+  });
+
+  resumeJobs(ctx());
   return app;
 }
 
-// 直接起動されたときだけ待ち受ける
+/* ───────── 直接起動したとき（npm start） ───────── */
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  // 古い Node.js では SQLite の部品が落ちて、何も言わずに止まることがある。先に知らせる
-  if (Number(process.versions.node.split(".")[0]) < 22) {
+  const major = Number(process.versions.node.split(".")[0]);
+  if (major < 22) {
     console.error(`Node.js 22 以上が必要です（今は ${process.version}）。README の「Node.js を用意する」を見てください。`);
     process.exit(1);
   }
-  const port = config.port;
-  const mode =
-    process.env.LLM_MODE === "mock"
-      ? "mock（API を呼びません。samples/ の会話を貼ると決まった結果になります）"
-      : `${process.env.LLM_PROVIDER || "anthropic"} / ${process.env.LLM_MODEL || "claude-haiku-5-5"}`;
-  // 既定ではこの PC からしか開けない（認証がないため）
+  console.log("Nokoru を起動しています…");
+  ensureDataKey();
+  const db = openDb(config.dbPath);
+  await prepareEmbedder();
+  await syncEmbeddings(db);
+  const llm = createLlm();
+  const app = await createApp({ db, llm });
   const host = process.env.HOST || "127.0.0.1";
-  // Express 5 は、待ち受けに失敗したときもこの関数を呼ぶ（ポートがほかで使われているときなど）
-  createApp().listen(port, host, (err?: NodeJS.ErrnoException) => {
+  app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {
       console.error(
         err.code === "EADDRINUSE"
-          ? `ポート ${port} はほかのプログラムが使っています。.env の PORT を変えるか、そのプログラムを止めてください。`
+          ? `ポート ${config.port} はほかのプログラムが使っています。別のポートで起動してください（例：PORT=3100 npm start）。`
           : `サーバーを起動できませんでした: ${err.message}`,
       );
       process.exit(1);
     }
-    console.log(`Nokoru: http://localhost:${port}`);
-    console.log(`  今日の日付: ${today()}${process.env.APP_TODAY ? "（APP_TODAY で上書き中）" : ""}`);
-    console.log(`  要約エンジン: ${mode}`);
-    console.log(`  データ: ${config.dbPath}`);
+    console.log(`Nokoru: http://localhost:${config.port}`);
+    console.log(`  AI: ${llm.mode === "mock" ? "mock（API を呼びません）" : config.model}`);
+    console.log(`  埋め込み: ${embedder().name}`);
   });
 }

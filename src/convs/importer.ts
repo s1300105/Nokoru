@@ -1,0 +1,122 @@
+import { nowIso } from "../config.js";
+import type { DB } from "../db.js";
+import { dot, embedder, fromBlob, toBlob } from "../embed.js";
+import { LlmError, type Llm } from "../llm/index.js";
+import { nameConv, type NameConvOut } from "../llm/tasks.js";
+import { fingerprint, type RawConv } from "./parse.js";
+import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName } from "./store.js";
+
+export interface Ctx {
+  db: DB;
+  llm: Llm;
+  today: string;
+}
+
+export interface ImportResult {
+  status: "saved" | "duplicate";
+  id: number;
+  ref: string;
+  masked: number;
+  hidden: number;
+  /** AI に名前を付けてもらえなかったときの理由 */
+  warning?: string;
+}
+
+/** 会話の中身を表す文（埋め込み用）：題と、隠していない自分の発言 */
+export function convEmbedText(raw: { title?: string; turns: RawConv["turns"] }): string {
+  const user = raw.turns.filter((t) => t.role === "user" && !t.hide).map((t) => t.text);
+  return [raw.title ?? "", ...user].join("\n").slice(0, 1200);
+}
+
+/**
+ * 会話を1つ、○ として地図に置く。
+ *   1. 二重取り込みを確かめる
+ *   2. 埋め込みで、近いテーマと、手がかりになりそうなノートを探す
+ *   3. 軽いモデルを1回呼び、名前・1〜2文の要約・テーマ・手がかりの種類を決める
+ *   4. テーマの円の中で、似た点の近くに置く
+ */
+export async function importConv(
+  ctx: Ctx,
+  raw: RawConv,
+  opts: { mask: boolean; themeId?: number | null } = { mask: true },
+): Promise<ImportResult> {
+  const { db, llm } = ctx;
+  const fp = fingerprint(raw.turns);
+  const dup = (
+    raw.extId
+      ? db.prepare("SELECT id FROM convs WHERE source = ? AND ext_id = ?").get(raw.source, raw.extId)
+      : db.prepare("SELECT id FROM convs WHERE fingerprint = ?").get(fp)
+  ) as { id: number } | undefined;
+  const hidden = raw.turns.filter((t) => t.hide).length;
+  if (dup) return { status: "duplicate", id: dup.id, ref: ref("c", dup.id), masked: 0, hidden };
+
+  const e = embedder();
+  const userIdx = raw.turns.map((t, i) => ({ t, i })).filter(({ t }) => t.role === "user" && !t.hide);
+  const [convEmb, ...userEmbs] = await e.embed([convEmbedText(raw), ...userIdx.map(({ t }) => t.text)]);
+  const embs = new Map(userIdx.map(({ i }, k) => [i, userEmbs[k]!]));
+
+  const near = opts.themeId ? null : nearestTheme(db, convEmb!);
+  const notes = (
+    db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND emb IS NOT NULL").all() as { id: number; title: string; emb: Buffer }[]
+  )
+    .map((n) => ({ ...n, s: dot(fromBlob(n.emb)!, convEmb!) }))
+    .filter((n) => n.s >= e.th.related)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 5)
+    .map((n) => ({ id: n.id, title: n.title, s: n.s, text: noteText(db, n.id) }));
+
+  const { text, masked } = convForAi(raw.turns, raw.ai, opts.mask);
+  const themes = (db.prepare("SELECT name FROM themes ORDER BY id").all() as { name: string }[]).map((t) => t.name);
+  let out: NameConvOut;
+  let warning: string | undefined;
+  let namedBy = llm.modelFor(nameConv as never);
+  try {
+    out = await llm.run(nameConv, { text, themes, notes });
+  } catch (err) {
+    if (!(err instanceof LlmError)) throw err;
+    out = nameConv.mock({ text, themes, notes: [] });
+    warning = `AI に名前を付けてもらえなかったので、仮の名前で置きました（${err.message}）`;
+    namedBy = "";
+  }
+  if (raw.title && raw.source !== "paste" && !namedBy) out.title = raw.title;
+
+  const now = nowIso();
+  return db.transaction(() => {
+    // 埋め込みで近いテーマがはっきりしていればそこへ。そうでなければ AI が選んだ（または付けた）テーマへ
+    const themeId = opts.themeId ?? (near && near.sim >= e.th.near ? near.id : themeByName(db, out.theme, now));
+    const pos = placeIn(db, themeId, convEmb!);
+    const id = Number(
+      db
+        .prepare(
+          `INSERT INTO convs(source, ai, ext_id, fingerprint, title, summary, theme_id, day, imported_at, x, y, emb, named_by, prompt_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(raw.source, raw.ai, raw.extId ?? null, fp, out.title, out.summary, themeId, raw.day, now, pos.x, pos.y, toBlob(convEmb!), namedBy, nameConv.version)
+        .lastInsertRowid,
+    );
+    insertTurns(db, id, raw.turns, embs);
+    const known = new Map(notes.map((n) => [n.id, n.s]));
+    let parent: string | null = null;
+    for (const c of out.clues) {
+      if (!known.has(c.note)) continue;
+      db.prepare("INSERT OR IGNORE INTO clues(conv_id, note_id, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+        id,
+        c.note,
+        c.kind,
+        known.get(c.note)!,
+        "embedding+llm",
+        namedBy || "rule",
+        nameConv.version,
+      );
+      // 前提になるノートがあれば、そのノートを親にする
+      if (c.kind === "前提" && !parent) parent = ref("n", c.note);
+    }
+    if (parent) db.prepare("UPDATE convs SET parent = ? WHERE id = ?").run(parent, id);
+    return { status: "saved" as const, id, ref: ref("c", id), masked, hidden, warning };
+  })();
+}
+
+export function noteText(db: DB, noteId: number): string {
+  const parts = db.prepare("SELECT kind, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(noteId) as { kind: string; text: string }[];
+  return parts.map((p) => p.text).join(" ／ ");
+}

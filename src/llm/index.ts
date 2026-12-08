@@ -1,25 +1,40 @@
+import { config } from "../config.js";
 import { AnthropicProvider } from "./anthropic.js";
-import { MockProvider } from "./mock.js";
-import type { LlmProvider } from "./types.js";
+import type { Task } from "./tasks.js";
+import { LlmError, type LlmProvider } from "./types.js";
 
-export * from "./types.js";
-
-export const DEFAULT_MODEL = "claude-haiku-5-5";
+export { LlmError } from "./types.js";
 
 /**
- * 環境変数から提供元を選ぶ。提供元を差し替えるときは、ここだけを直す。
- * - LLM_MODE=mock    : API を呼ばずに固定の結果を返す
- * - LLM_PROVIDER     : 提供元（今は anthropic のみ）
- * - LLM_MODEL        : モデル名（既定は claude-haiku-5-5）
+ * AI に仕事を頼む窓口。mock のときは API を呼ばず、仕事ごとの決まった規則で返す。
  */
-export function getProvider(): LlmProvider {
-  if (process.env.LLM_MODE === "mock") return new MockProvider();
-  const provider = process.env.LLM_PROVIDER || "anthropic";
-  const model = process.env.LLM_MODEL || DEFAULT_MODEL;
-  switch (provider) {
-    case "anthropic":
-      return new AnthropicProvider(model);
-    default:
-      throw new Error(`LLM_PROVIDER=${provider} にはまだ対応していません（対応: anthropic）`);
-  }
+export interface Llm {
+  readonly mode: "live" | "mock";
+  modelFor(task: Task<never, unknown>): string;
+  run<I, O>(task: Task<I, O>, input: I): Promise<O>;
+}
+
+export function createLlm(mode = config.llmMode, provider: LlmProvider = new AnthropicProvider()): Llm {
+  return {
+    mode,
+    modelFor: (task) => (mode === "mock" ? "mock" : task.heavy ? config.explainModel : config.model),
+    async run<I, O>(task: Task<I, O>, input: I): Promise<O> {
+      if (mode === "mock") return task.mock(input);
+      const res = await provider.generateJson({
+        model: task.heavy ? config.explainModel : config.model,
+        system: task.system,
+        user: task.user(input),
+        jsonSchema: task.schema,
+        maxOutputTokens: task.maxTokens,
+        effort: task.effort,
+      });
+      if (res.stop === "refusal") throw new LlmError("AI がこの依頼を断りました。内容を変えて、もう一度お試しください。");
+      if (res.stop === "max_tokens") throw new LlmError("AI の返事が長すぎて途中で切れました。もう一度お試しください。");
+      try {
+        return task.check(res.json);
+      } catch {
+        throw new LlmError("AI の返事の形が想定と違いました。もう一度お試しください。");
+      }
+    },
+  };
 }

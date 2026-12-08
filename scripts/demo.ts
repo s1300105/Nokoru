@@ -1,20 +1,28 @@
-// 試しに触るためのデータを入れて起動する（npm run demo）。
-// samples/ の4つの会話を、今日から数えて 44日前・13日前・昨日・今日 に貼ったことにして data/demo.sqlite に入れる。
-// samples/05-sync.txt は入れずに残しておく（画面で貼って、取り込みを実演するため）。
-// 要約エンジンは mock（API を呼ばない）。普段のデータ（data/nokoru.sqlite）には触らない。起動のたびに作り直す。
-//
-// npm は、スクリプトが失敗しても何も言わずに終わることがある。だから最初に一行出し、失敗したら理由と終了コードを出す。
-// アプリの部品は、その一行を出したあとで読み込む（読み込みで失敗しても分かるように）。
-import { readFileSync, rmSync } from "node:fs";
+/**
+ * 試し用：作り話の会話とノートを入れた Nokoru を起動する。
+ *   npm run demo
+ *
+ * - データは data/demo.sqlite（起動のたびに作り直す）。ふだんのデータ（data/nokoru.sqlite）には触らない。
+ * - AI は mock（API を呼ばない・料金はかからない）。答えは決まった形の仮のものです。
+ * - 日付は、今日から数えて入れ直す（いちばん新しい会話が昨日）。
+ */
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-
-console.log("Nokoru：試しのデータを作っています…");
-console.log(`  Node.js ${process.version}`);
-
-let started = false;
-process.on("exit", (code) => {
-  if (code !== 0 && !started) console.error(`\n途中で止まりました（終了コード ${code}）。上に出ている内容を教えてください。`);
-});
+import { makeExplain } from "../src/analysis/fit.js";
+import { repeatGroups } from "../src/analysis/repeats.js";
+import { addDays, config, daysBetween, nowIso, ROOT, today } from "../src/config.js";
+import { importConv, type Ctx } from "../src/convs/importer.js";
+import { parseFile } from "../src/convs/parse.js";
+import { themeByName } from "../src/convs/store.js";
+import { openDb } from "../src/db.js";
+import { embedder, prepareEmbedder } from "../src/embed.js";
+import { createLlm } from "../src/llm/index.js";
+import { chooseParent } from "../src/map.js";
+import { createNote, saveNote, type PartIn } from "../src/notes.js";
+import { syncEmbeddings } from "../src/reembed.js";
+import { setDataKey } from "../src/secret.js";
+import { createApp } from "../src/server.js";
+import { SAMPLE } from "./make-sample.js";
 
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 22) {
@@ -22,52 +30,118 @@ if (major < 22) {
   process.exit(1);
 }
 
-try {
-  const { addDays, config, ROOT, today } = await import("../src/config.js");
-  const { openDb } = await import("../src/db.js");
-  const { ingest } = await import("../src/ingest.js");
-  const { MockProvider } = await import("../src/llm/mock.js");
-  const { createApp } = await import("../src/server.js");
+console.log("Nokoru（試し用）を準備しています…");
+// 試し用のデータだけに使う、決まった鍵（ふだんの鍵は .env にある）
+setDataKey("6e6f6b6f72752d64656d6f2d6b65792d6f6e6c792d666f722d64656d6f2d2121");
+const file = path.join(ROOT, "data", "demo.sqlite");
+for (const f of [file, `${file}-wal`, `${file}-shm`]) if (existsSync(f)) rmSync(f);
+const db = openDb(file);
+await prepareEmbedder();
+await syncEmbeddings(db, () => {});
+const llm = createLlm("mock");
+const day0 = today();
+const ctx = (d: string): Ctx => ({ db, llm, today: d });
 
-  const file = path.join(ROOT, "data", "demo.sqlite");
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+/* ───── 会話（サンプルのエクスポートを読み、日付を今日に合わせる） ───── */
+const parsed = parseFile("conversations.json", readFileSync(path.join(ROOT, "public", "samples", "chatgpt-export.json")), day0);
+const latest = parsed.convs.map((c) => c.day).sort().at(-1)!;
+const shift = daysBetween(latest, addDays(day0, -1));
+const convId = new Map<string, number>();
+const themeOf = new Map(SAMPLE.map((s) => [s.title, s.theme]));
 
-  const db = openDb(file);
-  const provider = new MockProvider();
-  const plan: [string, number][] = [
-    ["01-sqlite", -44],
-    ["03-yen", -13],
-    ["02-wal-again", -1],
-    ["04-rates", 0],
-  ];
-  for (const [name, offset] of plan) {
-    const day = addDays(today(), offset);
-    const text = readFileSync(path.join(ROOT, "samples", `${name}.txt`), "utf8");
-    const r = await ingest({ text }, { db, provider, today: day });
-    console.log(`  ${day}  samples/${name}.txt → ${r.status === "saved" ? "取り込みました" : "増えたものはありません"}`);
-  }
-
-  const host = process.env.HOST || "127.0.0.1";
-  // Express 5 は、待ち受けに失敗したときもこの関数を呼ぶ（そのときは下の error で知らせる）
-  const server = createApp({ db, provider }).listen(config.port, host, (err?: Error) => {
-    if (err) return;
-    started = true;
-    console.log(`Nokoru（試しのデータ）: http://localhost:${config.port}`);
-    console.log(`  要約エンジン: mock（API を呼びません）`);
-    console.log(`  データ: ${file}（起動のたびに作り直します）`);
-    console.log("  取り込みを実演するときは、samples/05-sync.txt の中身を「取り込む」に貼ってください");
-    console.log("  止めるときは Ctrl+C（もう一度 npm run demo を実行すると、最初の状態に戻ります）");
-  });
-  server.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EADDRINUSE") {
-      console.error(`ポート ${config.port} はほかのプログラムが使っています。別のポートで起動してください（例：PORT=3100 npm run demo）。`);
-    } else {
-      console.error("サーバーを起動できませんでした:", err);
-    }
-    process.exit(1);
-  });
-} catch (err) {
-  console.error("試しのデータを作れませんでした:");
-  console.error(err);
-  process.exit(1);
+/* ───── ノート（作り話）。d は今日から何日前に書いたか ───── */
+interface N {
+  d: number;
+  title: string;
+  conv?: string;
+  parts: [kind: string, text: string][];
 }
+const NOTES: N[] = [
+  { d: 37, title: "円高と株価のきほん", conv: "円高と株価のきほん", parts: [["sum", "円高になると、日本の株は下がる。"], ["reason", "輸出企業の利益が減るから。"], ["q", "円高でも上がる株はある？"]] },
+  {
+    d: 21,
+    title: "為替と株価の動き",
+    conv: "為替と日経平均",
+    parts: [["goal", "為替と日経平均の動きを見比べる"], ["sum", "為替と株価の動きには、あまり関係がないように見えた。"], ["basis", "為替が動いた日でも、株価が動かない日があった。"], ["q", "関係が見えないのは、見ている期間が短いから？"]],
+  },
+  { d: 29, title: "会議メモ", conv: "会議が長引く原因", parts: [["sum", "会議の前に問いを1つ決めておくと、話がずれにくい。"], ["basis", "問いを決めた会議は、時間内に結論が出た。"]] },
+  { d: 26, title: "ランニングの距離", conv: "ランニングの距離", parts: [["sum", "週に3回、5kmずつ走るのが続けやすい。"], ["q", "距離を伸ばすなら、何週間ごとに増やす？"]] },
+  { d: 24, title: "献立の決め方", conv: "献立の決め方", parts: [["sum", "週末に1週間分の献立を決めると、平日が楽になる。"], ["reason", "平日の夕方に考える時間が一番しんどいから。"]] },
+  {
+    d: 7,
+    title: "決算の週のメモ",
+    conv: "決算シーズンの見方",
+    parts: [["sum", "決算発表が続いた週。個別株の動きが指数より大きく感じた。"], ["q", "決算の週は、指数より個別株を見たほうがいい？"], ["ng", "どの決算を見ればいいかまでは調べられなかった。"]],
+  },
+  {
+    d: 5,
+    title: "膝の違和感",
+    conv: "膝が張るとき",
+    parts: [["sum", "走った翌日に膝が張る。距離より速さの問題かもしれない。"], ["basis", "ゆっくり走った日は、翌日に張りが出なかった。"], ["q", "走る前と後、どちらのストレッチが効く？"]],
+  },
+];
+
+type Ev = { day: string; run: () => Promise<void> };
+const events: Ev[] = [];
+for (const c of parsed.convs) {
+  c.day = addDays(c.day, shift);
+  events.push({
+    day: c.day,
+    run: async () => {
+      const name = themeOf.get(c.title ?? "") ?? "その他";
+      const r = await importConv(ctx(c.day), c, { mask: true, themeId: themeByName(db, name, nowIso()) });
+      convId.set(c.title ?? "", r.id);
+    },
+  });
+}
+const noteId = new Map<string, number>();
+for (const n of NOTES) {
+  const d = addDays(day0, -n.d);
+  events.push({
+    day: d,
+    run: async () => {
+      const cols = [40, 420, 800];
+      const parts: PartIn[] = n.parts.map(([kind, text], i) => ({
+        key: `p${i}`,
+        kind,
+        label: "",
+        text,
+        x: cols[i % 3]!,
+        y: 130 + Math.floor(i / 3) * 210,
+        w: 320,
+        fromConv: null,
+      }));
+      const id = createNote(db, d, { title: n.title, sideConv: n.conv ? (convId.get(n.conv) ?? null) : null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
+      await saveNote(ctx(d), id);
+      noteId.set(n.title, id);
+    },
+  });
+}
+events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+for (const e of events) await e.run();
+
+// 「円高と株価のきほん」を「為替と株価の動き」の親にする
+chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
+
+// 「会議を時間内に終わらせる」の聞き直しには、Nokoru が作った説明（点線の ○）を入れておく
+const meeting = repeatGroups(db).find((g) => g.items.some((i) => i.title.includes("会議")));
+if (meeting) await makeExplain(ctx(addDays(day0, -16)), meeting.key, false);
+
+const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+console.log(
+  `  会話 ${count("SELECT COUNT(*) n FROM convs WHERE source != 'nokoru'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
+);
+
+const app = await createApp({ db, llm, today: () => day0 });
+const port = config.port;
+app.listen(port, "127.0.0.1", (err?: NodeJS.ErrnoException) => {
+  if (err) {
+    console.error(
+      err.code === "EADDRINUSE" ? `ポート ${port} はほかのプログラムが使っています。別のポートで起動してください（例：PORT=3100 npm run demo）。` : `起動できませんでした: ${err.message}`,
+    );
+    process.exit(1);
+  }
+  console.log(`Nokoru（試し用）: http://localhost:${port}`);
+  console.log(`  AI: mock（API を呼びません） ・ 埋め込み: ${embedder().name}`);
+  console.log("  止めるときは Ctrl+C");
+});

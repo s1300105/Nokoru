@@ -1,0 +1,270 @@
+import { nowIso } from "./config.js";
+import type { Ctx } from "./convs/importer.js";
+import { nearestTheme, placeIn, ref, themeByName } from "./convs/store.js";
+import type { DB } from "./db.js";
+import { dot, embedder, fromBlob, toBlob } from "./embed.js";
+import { LlmError } from "./llm/index.js";
+import { relate } from "./llm/tasks.js";
+import { logReaction } from "./log.js";
+import { UserError } from "./map.js";
+
+export const KIND_NAME: Record<string, string> = {
+  goal: "ゴール",
+  reason: "理由",
+  basis: "根拠",
+  q: "問い",
+  sum: "まとめ",
+  ng: "できなかったこと",
+  tl: "見出し",
+  ts: "メモ",
+  none: "会話から",
+};
+
+export interface PartIn {
+  key: string;
+  kind: string;
+  label: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  fromConv: number | null;
+}
+
+export interface NoteIn {
+  title: string;
+  template: string;
+  sideConv: number | null;
+  parts: PartIn[];
+  links: [string, string][];
+}
+
+export function kindName(db: DB, kind: string, label = ""): string {
+  if (label) return label;
+  if (KIND_NAME[kind]) return KIND_NAME[kind]!;
+  const m = /^u(\d+)$/.exec(kind);
+  if (m) return (db.prepare("SELECT name FROM custom_kinds WHERE id = ?").get(Number(m[1])) as { name: string } | undefined)?.name ?? "部品";
+  return "部品";
+}
+
+export function createNote(db: DB, day: string, init: Partial<NoteIn> = {}): number {
+  const now = nowIso();
+  const id = Number(
+    db
+      .prepare("INSERT INTO notes(title, template, side_conv, created_at, updated_at, day) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(init.title ?? "", init.template ?? "", init.sideConv ?? null, now, now, day).lastInsertRowid,
+  );
+  if (init.parts || init.links) updateNote(db, id, { title: init.title ?? "", template: init.template ?? "", sideConv: init.sideConv ?? null, parts: init.parts ?? [], links: init.links ?? [] });
+  return id;
+}
+
+export function updateNote(db: DB, id: number, n: NoteIn): void {
+  const exists = db.prepare("SELECT id FROM notes WHERE id = ?").get(id);
+  if (!exists) throw new UserError("ノートが見つかりません。");
+  db.transaction(() => {
+    // 中身が変わらない部品は、埋め込みをそのまま残す
+    const old = new Map(
+      (db.prepare("SELECT key, text, emb FROM parts WHERE note_id = ?").all(id) as { key: string; text: string; emb: Buffer | null }[]).map((p) => [p.key, p]),
+    );
+    db.prepare("UPDATE notes SET title = ?, template = ?, side_conv = ?, updated_at = ? WHERE id = ?").run(
+      n.title.slice(0, 200),
+      n.template.slice(0, 60),
+      n.sideConv,
+      nowIso(),
+      id,
+    );
+    db.prepare("DELETE FROM parts WHERE note_id = ?").run(id);
+    db.prepare("DELETE FROM part_links WHERE note_id = ?").run(id);
+    const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, from_conv, emb) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const p of n.parts.slice(0, 200)) {
+      const o = old.get(p.key);
+      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.fromConv, o && o.text === p.text ? o.emb : null);
+    }
+    const keys = new Set(n.parts.map((p) => p.key));
+    const lins = db.prepare("INSERT INTO part_links(note_id, a, b) VALUES (?, ?, ?)");
+    for (const [a, b] of n.links) if (keys.has(a) && keys.has(b) && a !== b) lins.run(id, a, b);
+  })();
+}
+
+export function getNote(db: DB, id: number) {
+  const n = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as
+    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null }
+    | undefined;
+  if (!n) return null;
+  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, from_conv FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
+    key: string;
+    kind: string;
+    label: string;
+    text: string;
+    x: number;
+    y: number;
+    w: number;
+    from_conv: number | null;
+  }[];
+  const links = (db.prepare("SELECT a, b FROM part_links WHERE note_id = ?").all(id) as { a: string; b: string }[]).map((l) => [l.a, l.b]);
+  return {
+    id: n.id,
+    title: n.title,
+    template: n.template,
+    status: n.status,
+    sideConv: n.side_conv,
+    day: n.day,
+    theme: n.theme_id,
+    parts: parts.map((p) => ({ key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, fromConv: p.from_conv })),
+    links,
+    sources: noteSources(db, id),
+  };
+}
+
+export function noteSources(db: DB, id: number) {
+  return (db.prepare("SELECT conv_id FROM note_convs WHERE note_id = ?").all(id) as { conv_id: number }[]).map((s) => {
+    const c = db.prepare("SELECT id, title, ai, day, hidden FROM convs WHERE id = ?").get(s.conv_id) as
+      | { id: number; title: string; ai: string; day: string }
+      | undefined;
+    return c ? { id: c.id, title: c.title, ai: c.ai, day: c.day, deleted: false } : { id: s.conv_id, title: "元の会話は削除済み", ai: "", day: "", deleted: true };
+  });
+}
+
+/** 埋め込みのない部品（あとから書き換えたもの）に埋め込みを付ける */
+export async function ensurePartEmbs(db: DB): Promise<void> {
+  const rows = db
+    .prepare("SELECT p.id, p.text FROM parts p JOIN notes n ON n.id = p.note_id WHERE n.status = 'saved' AND p.emb IS NULL AND p.text != ''")
+    .all() as { id: number; text: string }[];
+  if (!rows.length) return;
+  const embs = await embedder().embed(rows.map((r) => r.text));
+  const up = db.prepare("UPDATE parts SET emb = ? WHERE id = ?");
+  rows.forEach((r, i) => up.run(toBlob(embs[i]!), r.id));
+}
+
+export function noteFullText(db: DB, id: number): string {
+  const n = db.prepare("SELECT title FROM notes WHERE id = ?").get(id) as { title: string };
+  const parts = db.prepare("SELECT text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(id) as { text: string }[];
+  return [n.title, ...parts.map((p) => p.text)].join("\n");
+}
+
+/**
+ * 「ノートとして保存」：● として地図に置き、横に開いていた会話（○）とつなぐ。
+ * ほかのノートとのつながりは、埋め込みで候補を選び、軽いモデルで種類を決める。
+ */
+export async function saveNote(ctx: Ctx, id: number) {
+  const { db, llm } = ctx;
+  const note = getNote(db, id);
+  if (!note) throw new UserError("ノートが見つかりません。");
+  if (!note.title.trim() && !note.parts.some((p) => p.text.trim())) throw new UserError("書いてから保存してください。");
+  const first = note.status !== "saved";
+  const e = embedder();
+  const textParts = note.parts.filter((p) => p.text.trim());
+  const [emb, ...partEmbs] = await e.embed([noteFullText(db, id), ...textParts.map((p) => p.text)]);
+
+  const sourceIds = [...new Set([note.sideConv, ...note.parts.map((p) => p.fromConv)].filter((x): x is number => !!x))].filter((cid) =>
+    db.prepare("SELECT 1 FROM convs WHERE id = ?").get(cid),
+  );
+  const src = sourceIds.length
+    ? (db.prepare("SELECT id, theme_id, x, y, merged_into FROM convs WHERE id = ?").get(sourceIds[0]) as {
+        id: number;
+        theme_id: number;
+        x: number;
+        y: number;
+        merged_into: number | null;
+      })
+    : null;
+  const now = nowIso();
+  const day = first ? ctx.today : note.day;
+
+  db.transaction(() => {
+    let themeId = note.theme;
+    let pos: { x: number; y: number } | null = null;
+    if (first || !themeId) {
+      if (src?.theme_id) {
+        themeId = src.theme_id;
+        pos = placeIn(db, themeId, emb!, { x: src.x, y: src.y });
+      } else {
+        const near = nearestTheme(db, emb!);
+        themeId = near && near.sim >= e.th.related ? near.id : themeByName(db, "その他", now);
+        pos = placeIn(db, themeId, emb!);
+      }
+    }
+    db.prepare("UPDATE notes SET status = 'saved', day = ?, theme_id = ?, emb = ?, updated_at = ? WHERE id = ?").run(day, themeId, toBlob(emb!), now, id);
+    if (pos) db.prepare("UPDATE notes SET x = ?, y = ? WHERE id = ?").run(pos.x, pos.y, id);
+    const up = db.prepare("UPDATE parts SET emb = ? WHERE note_id = ? AND key = ?");
+    textParts.forEach((p, i) => up.run(toBlob(partEmbs[i]!), id, p.key));
+    for (const cid of sourceIds) db.prepare("INSERT OR IGNORE INTO note_convs(note_id, conv_id) VALUES (?, ?)").run(id, cid);
+  })();
+
+  // ほかのノートとのつながり
+  let warning = "";
+  const cands = (
+    db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND id != ? AND emb IS NOT NULL").all(id) as { id: number; title: string; emb: Buffer }[]
+  )
+    .map((n) => ({ id: n.id, title: n.title, s: dot(fromBlob(n.emb)!, emb!) }))
+    .filter((n) => n.s >= e.th.related)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 4);
+  db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
+  if (cands.length) {
+    try {
+      const out = await llm.run(relate, {
+        target: { label: note.title, text: noteFullText(db, id) },
+        items: cands.map((c) => ({ id: c.id, label: c.title, text: noteFullText(db, c.id) })),
+      });
+      const score = new Map(cands.map((c) => [c.id, c.s]));
+      for (const r of out.rels) {
+        if (r.kind === "なし" || !score.has(r.id)) continue;
+        db.prepare("INSERT OR REPLACE INTO note_rels(a, b, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+          id,
+          r.id,
+          r.kind,
+          score.get(r.id)!,
+          "embedding+llm",
+          llm.modelFor(relate as never),
+          relate.version,
+        );
+      }
+    } catch (err) {
+      if (!(err instanceof LlmError)) throw err;
+      warning = `ほかのノートとのつながりは、あとで作ります（${err.message}）`;
+    }
+  }
+  logReaction(db, { stype: "note", target: ref("n", id), reaction: first ? "saved" : "resaved" });
+  return { ref: ref("n", id), first, sources: sourceIds.length, warning };
+}
+
+export function listNotes(db: DB, q = "") {
+  const rows = db.prepare("SELECT id, title, day, theme_id FROM notes WHERE status = 'saved' ORDER BY day DESC, id DESC").all() as {
+    id: number;
+    title: string;
+    day: string;
+    theme_id: number | null;
+  }[];
+  const themes = new Map((db.prepare("SELECT id, name FROM themes").all() as { id: number; name: string }[]).map((t) => [t.id, t.name]));
+  const needle = q.trim();
+  return rows
+    .map((n) => {
+      const parts = db.prepare("SELECT kind, label, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(n.id) as {
+        kind: string;
+        label: string;
+        text: string;
+      }[];
+      return {
+        id: n.id,
+        title: n.title || "（題なし）",
+        day: n.day,
+        theme: n.theme_id ? themes.get(n.theme_id) ?? "" : "",
+        sum: (parts.find((p) => p.kind === "sum") ?? parts[0])?.text ?? "",
+        parts: parts.map((p) => ({ kind: p.kind, name: kindName(db, p.kind, p.label), text: p.text })),
+        sources: noteSources(db, n.id),
+      };
+    })
+    .filter((n) => !needle || (n.title + n.parts.map((p) => p.text).join("")).includes(needle));
+}
+
+export function deleteNote(db: DB, id: number): void {
+  db.transaction(() => {
+    const r = ref("n", id);
+    db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
+    db.prepare("DELETE FROM clues WHERE note_id = ?").run(id);
+    db.prepare("UPDATE convs SET parent = NULL WHERE parent = ?").run(r);
+    db.prepare("UPDATE notes SET parent = NULL WHERE parent = ?").run(r);
+    db.prepare("DELETE FROM notes WHERE id = ?").run(id);
+  })();
+}

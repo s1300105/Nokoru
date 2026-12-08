@@ -10,11 +10,31 @@ const envFile = path.join(ROOT, ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 export const config = {
+  envFile,
   get port() {
     return Number(process.env.PORT ?? 3000);
   },
   get dbPath() {
     return process.env.DB_PATH ?? path.join(ROOT, "data", "nokoru.sqlite");
+  },
+  /** live: Anthropic の API を呼ぶ ／ mock: 呼ばずに決まった規則で返す */
+  get llmMode(): "live" | "mock" {
+    return process.env.LLM_MODE === "mock" ? "mock" : "live";
+  },
+  /** 名前・要約・関係の判定に使う軽いモデル */
+  get model() {
+    return process.env.LLM_MODEL || "claude-haiku-5-5";
+  },
+  /** 効く説明を作るモデル（既定は上と同じ） */
+  get explainModel() {
+    return process.env.LLM_MODEL_EXPLAIN || this.model;
+  },
+  /** local: 手元で動く埋め込みモデル ／ ngram: 文字の並びだけで比べる簡易版 */
+  get embedding(): "local" | "ngram" {
+    return process.env.EMBEDDING === "ngram" ? "ngram" : "local";
+  },
+  get modelDir() {
+    return process.env.MODEL_DIR ?? path.join(ROOT, "data", "models");
   },
 };
 
@@ -36,13 +56,9 @@ export function today(): string {
     return override;
   }
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-/** 日付に日数を足す（YYYY-MM-DD 同士の計算） */
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -52,4 +68,13 @@ export function addDays(date: string, days: number): string {
 /** 2つの日付の差（日数。b - a） */
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** 12/01 のような短い日付 */
+export function md(day: string): string {
+  return `${Number(day.slice(5, 7))}/${day.slice(8, 10)}`;
 }
