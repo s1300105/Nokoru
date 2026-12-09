@@ -110,9 +110,31 @@ html,body{margin:0}
 }
 @media (prefers-reduced-motion: reduce){.rd .cs i{animation:none}}
 
-/* 見出しは1種類。一覧の画面は真ん中の列（.wrap）、作業の画面は横いっぱい（.top の下に .work） */
+/* 見出しは1種類。一覧の画面は真ん中の列（.wrap）、作業の画面は横いっぱい（.top の下に .wpage） */
 .h1{margin:0;font-family:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;font-size:26px;line-height:1.35;font-weight:600;letter-spacing:.02em;color:#1E1B17;overflow-wrap:anywhere}
 .top a.cr{color:inherit;text-decoration:none}
 .top a.cr:hover{text-decoration:underline}
-.work{width:100%;padding:8px clamp(16px,3vw,40px) 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;overflow-wrap:anywhere}
+.wpage{width:100%;padding:8px clamp(16px,3vw,40px) 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;overflow-wrap:anywhere}
 .impp.dn{top:calc(100% + 8px);bottom:auto}
+
+/* 部品の形。中の文字が形からはみ出さないよう、形ごとに内側の余白を変える（余白は部品の幅に対する割合：cqw） */
+.s-page .blk[class*=" sh-"]{box-sizing:border-box;container-type:inline-size}
+.s-page .blk.sh-round{border-radius:20px}
+.s-page .blk.sh-pill{border-radius:999px}
+.s-page .blk.sh-pill .bin{padding:4px 16px}
+.s-page .blk.sh-ellipse{border-radius:50%}
+.s-page .blk.sh-ellipse .bin{padding:11cqw 15cqw}
+.s-page .blk.sh-bubble{border-radius:16px;margin-bottom:10px}
+.s-page .blk.sh-bubble::after{content:"";position:absolute;left:26px;bottom:-7px;width:12px;height:12px;background:#FBF9F4;border:solid;border-width:0 1px 1px 0;border-color:inherit;transform:rotate(45deg)}
+.s-page .blk.sv{background:transparent;border-color:transparent!important;box-shadow:none!important;isolation:isolate}
+.s-page .blk.sv .shp{pointer-events:none;position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);z-index:-1;overflow:visible;filter:drop-shadow(0 2px 5px rgba(15,15,15,.07))}
+.s-page .blk.sh-sticky .bin{padding-bottom:8px}
+.s-page .blk.sh-hexagon .bin{padding:2px 9cqw}
+.s-page .blk.sh-diamond .bin{padding:17cqw 24cqw}
+.s-page .blk.sh-slant .bin{padding:2px 8cqw}
+.s-page .blk.sh-arrow .bin{padding:2px 12cqw 2px 0}
+.s-page .blk:is(.sh-ellipse,.sh-diamond) :is(.bin,textarea){text-align:center}
+.s-page .shps{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.s-page .shb{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid transparent;border-radius:6px;background:transparent;color:#6B665C;cursor:pointer;padding:0}
+.s-page .shb:hover{background:rgba(38,35,30,.06)}
+.s-page .shb[aria-checked=true]{border-color:#1E1B17;color:#1E1B17;background:#FBF9F4}

@@ -257,7 +257,7 @@ export async function createApp(deps: AppDeps) {
       noteRelations: all("SELECT a, b, kind FROM note_rels"),
       clues: all("SELECT conv_id, note_id, kind FROM clues"),
       templates: all("SELECT name, body FROM templates"),
-      customParts: all("SELECT name, swatch FROM custom_kinds"),
+      customParts: all("SELECT name, swatch, shape FROM custom_kinds"),
       explanations: all("SELECT question, cause, said, why, form, paras, made_day, wrong FROM explains"),
       reactions: all("SELECT * FROM reactions"),
       usage: all("SELECT name, data, at FROM events"),
@@ -304,13 +304,13 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/templates", (_req, res) => void res.json(listTemplates(db)));
   app.post("/api/templates", (req, res) => void res.json(saveTemplate(db, String(req.body?.name ?? ""), req.body?.items ?? [], req.body?.links ?? [])));
   app.get("/api/kinds", (_req, res) => void res.json(listKinds(db)));
-  app.post("/api/kinds", (req, res) => void res.json(addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
+  app.post("/api/kinds", (req, res) => void res.json(addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
   app.put("/api/templates/:id", (req, res) =>
     void res.json(updateTemplate(db, String(req.params.id), String(req.body?.name ?? ""), req.body?.items ?? undefined, req.body?.links ?? undefined)),
   );
   app.delete("/api/templates/:id", (req, res) => void res.json(deleteTemplate(db, String(req.params.id))));
   app.post("/api/templates/restore", (req, res) => void res.json(restoreTemplate(db, req.body)));
-  app.put("/api/kinds/:id", (req, res) => void res.json(updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
+  app.put("/api/kinds/:id", (req, res) => void res.json(updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
   app.delete("/api/kinds/:id", (req, res) => void res.json(deleteKind(db, num(req.params.id))));
   app.post("/api/kinds/restore", (req, res) => void res.json(restoreKind(db, req.body)));
 

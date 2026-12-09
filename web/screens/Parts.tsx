@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, type Template } from "../api";
 import { KINDS, STANDARD, SWATCH, type CustomKind } from "../kinds";
 import type { Route } from "../route";
-import { IconBin, toast } from "../ui";
+import { IconBin, ShapeIcon, toast } from "../ui";
 
 /**
  * 部品と雛形：一覧。部品も雛形も同じ形で扱う。
@@ -13,11 +13,11 @@ import { IconBin, toast } from "../ui";
 const Dot = ({ c }: { c?: string }) => (c ? <i class="kd" aria-hidden="true" style={`background:${c}`} /> : null);
 
 /** 自分で作った札。押すと直す画面へ。ごみ箱ですぐ削除する（「元に戻す」で戻せる） */
-function Mine(props: { name: string; dot?: string; href: string; onDelete: () => Promise<void> }) {
+function Mine(props: { name: string; dot?: string; shape?: string; href: string; onDelete: () => Promise<void> }) {
   return (
     <span class="kc mine">
       <a href={props.href} title="直す">
-        <Dot c={props.dot} />
+        {props.shape && props.dot ? <ShapeIcon shape={props.shape} fill={props.dot} stroke={props.dot} size={15} /> : <Dot c={props.dot} />}
         <span>{props.name}</span>
       </a>
       <button class="ki" type="button" aria-label={`「${props.name}」を削除`} title="削除" onClick={() => props.onDelete().catch((e: Error) => toast(e.message))}>
@@ -61,6 +61,7 @@ export function Parts({ route }: { route: Route }) {
                 key={c.id}
                 name={c.name}
                 dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot}
+                shape={c.shape}
                 href={`#/part/${c.id}`}
                 onDelete={async () => {
                   const k = await api.del<CustomKind>(`/api/kinds/${c.id}`);

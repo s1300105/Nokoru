@@ -1,13 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
-import { SWATCH, type CustomKind } from "../kinds";
+import { SHAPES, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
-import { Crumb, toast } from "../ui";
+import { Crumb, ShapeBg, shapeClass, ShapeIcon, toast } from "../ui";
 import { useNarrow } from "./Page";
 
 /**
  * 部品を作る・直す画面。雛形を作る画面（#/template）と同じ形：
- * 上の帯の左に道具（色）、右に「やめる」「保存」。紙の上に名前の欄と、ノートに置いたときの見た目。
+ * 上の帯の左に道具（色と形）、右に「やめる」「保存」。紙の上に名前の欄と、ノートに置いたときの見た目。
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
@@ -17,11 +17,13 @@ export function PartEdit({ route }: { route: Route }) {
   const narrow = useNarrow();
   const [name, setName] = useState("");
   const [sw, setSw] = useState("pink");
+  const [shape, setShape] = useState("rect");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setName("");
     setSw("pink");
+    setShape("rect");
     if (!id) return;
     api
       .get<CustomKind[]>("/api/kinds")
@@ -30,6 +32,7 @@ export function PartEdit({ route }: { route: Route }) {
         if (!k) return toast("この部品は見つかりません。");
         setName(k.name);
         setSw(k.swatch);
+        setShape(k.shape);
       })
       .catch((e: Error) => toast(e.message));
   }, [id]);
@@ -37,8 +40,8 @@ export function PartEdit({ route }: { route: Route }) {
   const save = async () => {
     setBusy(true);
     try {
-      if (id) await api.put(`/api/kinds/${id}`, { name, swatch: sw });
-      else await api.post("/api/kinds", { name, swatch: sw });
+      if (id) await api.put(`/api/kinds/${id}`, { name, swatch: sw, shape });
+      else await api.post("/api/kinds", { name, swatch: sw, shape });
       go("#/parts?k");
     } catch (e) {
       toast((e as Error).message);
@@ -65,6 +68,14 @@ export function PartEdit({ route }: { route: Route }) {
               onClick={() => setSw(k)}
               style={`background:${w.dot};border:2px solid ${sw === k ? "#1E1B17" : "transparent"};box-shadow:inset 0 0 0 2px #F6F3EC`}
             />
+          ))}
+        </div>
+        <span aria-hidden="true" style="width:1px;height:22px;background:#DCD6C9;margin:0 6px" />
+        <div class="shps" role="radiogroup" aria-label="部品の形">
+          {SHAPES.map(([k, n]) => (
+            <button key={k} class="shb" type="button" role="radio" aria-checked={shape === k} aria-label={n} title={n} onClick={() => setShape(k)}>
+              <ShapeIcon shape={k} />
+            </button>
           ))}
         </div>
         <span style="flex:1" />
@@ -98,14 +109,17 @@ export function PartEdit({ route }: { route: Route }) {
                 onKeyDown={(e) => e.key === "Enter" && name.trim() && void save()}
               />
               <div
-                class="blk"
+                class={`blk${shapeClass(shape)}`}
                 aria-hidden="true"
-                style={`${narrow ? "position:static;flex:none" : "left:40px;top:130px;width:300px"};border:1px solid #DCD6C9;box-shadow:0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)`}
+                style={`${narrow ? "position:relative;flex:none" : "left:40px;top:130px;width:300px"};border:1px solid #DCD6C9;box-shadow:0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)`}
               >
-                <div style="padding:8px 8px 2px">
-                  <span style={`display:inline-block;font-size:12px;font-weight:500;padding:3px 6px;border-radius:4px;background:${st.bg};color:${st.ink}`}>{shown}</span>
+                <ShapeBg shape={shape} stroke="#DCD6C9" />
+                <div class="bin">
+                  <div style="padding:8px 8px 2px">
+                    <span style={`display:inline-block;font-size:12px;font-weight:500;padding:3px 6px;border-radius:4px;background:${st.bg};color:${st.ink}`}>{shown}</span>
+                  </div>
+                  <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{shown}を書く</p>
                 </div>
-                <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{shown}を書く</p>
               </div>
             </div>
           </div>

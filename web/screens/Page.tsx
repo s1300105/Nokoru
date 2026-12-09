@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track, type ConvDetail, type Note, type Part, type Template } from "../api";
-import { KINDS, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
+import { KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
-import { Busy, Crumb, toast } from "../ui";
+import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -820,15 +820,18 @@ export function Page({ route }: { route: Route }) {
               )}
               {parts.map((p) => {
                 const st = styleOf(p.kind, custom);
+                const shape = shapeOf(p.kind, custom);
                 const me = linkFrom === p.key;
                 const linked = linkFrom && links.some(([a, b]) => (a === linkFrom && b === p.key) || (b === linkFrom && a === p.key));
                 const frame = `border:1px solid ${me ? "#2F5D8C" : "#DCD6C9"};box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
                 return (
                   <div
                     key={p.key}
-                    class="blk"
-                    style={narrow ? `position:static;flex:none;order:${rank.get(p.key)};${frame}` : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${frame}`}
+                    class={`blk${shapeClass(shape)}`}
+                    style={narrow ? `position:relative;flex:none;order:${rank.get(p.key)};${frame}` : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${frame}`}
                   >
+                    <ShapeBg shape={shape} stroke={me ? "#2F5D8C" : "#DCD6C9"} />
+                    <div class="bin">
                     <div style="display:flex;align-items:center;gap:4px;padding:6px 6px 2px 4px">
                       {!narrow && (
                         <button
@@ -924,6 +927,7 @@ export function Page({ route }: { route: Route }) {
                         会話から
                       </span>
                     )}
+                    </div>
                   </div>
                 );
               })}

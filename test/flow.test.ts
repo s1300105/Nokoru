@@ -195,10 +195,12 @@ describe("部品と雛形", () => {
     const ctx = setup();
     const k = addKind(ctx.db, "仮説", "pink");
     const id = createNote(ctx.db, ctx.today, { title: "仮説のノート", parts: [{ ...part("p0", `u${k.id}`, "円高だと下がる？", 0), label: "仮説" }], links: [] });
-    expect(updateKind(ctx.db, k.id, "見立て", "yellow")).toEqual({ id: k.id, name: "見立て", swatch: "yellow" });
+    expect(k.shape).toBe("rect");
+    expect(updateKind(ctx.db, k.id, "見立て", "yellow", "diamond")).toEqual({ id: k.id, name: "見立て", swatch: "yellow", shape: "diamond" });
+    expect(addKind(ctx.db, "x", "pink", "star").shape).toBe("rect");
     const gone = deleteKind(ctx.db, k.id);
-    expect(listKinds(ctx.db)).toEqual([]);
-    expect(restoreKind(ctx.db, gone)).toEqual({ id: k.id, name: "見立て", swatch: "yellow" });
+    expect(listKinds(ctx.db).map((x) => x.name)).toEqual(["x"]);
+    expect(restoreKind(ctx.db, gone)).toEqual({ id: k.id, name: "見立て", swatch: "yellow", shape: "diamond" });
     deleteKind(ctx.db, k.id);
     const p0 = getNote(ctx.db, id)!.parts[0]!;
     expect([p0.label, p0.text]).toEqual(["仮説", "円高だと下がる？"]);

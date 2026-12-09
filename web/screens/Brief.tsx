@@ -92,7 +92,7 @@ export function Brief({ route }: { route: Route }) {
     return (
       <>
         <Crumb />
-        <div class="work">
+        <div class="wpage">
           <h1 class="h1">テーマ別の要点</h1>
           <p class="err">{err}</p>
         </div>
@@ -102,7 +102,7 @@ export function Brief({ route }: { route: Route }) {
     return (
       <>
         <Crumb />
-        <div class="work">
+        <div class="wpage">
           <div style="display:flex;flex-direction:column;gap:6px">
             <h1 class="h1">テーマ別の要点</h1>
             <p class="sub">保存したノートがまだありません。ノートを保存すると、テーマごとの要点がここにまとまります。</p>
@@ -114,7 +114,7 @@ export function Brief({ route }: { route: Route }) {
   return (
     <>
       <Crumb />
-      <div class="work">
+      <div class="wpage">
         <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px">
           <div style="display:flex;flex-direction:column;gap:6px">
             <h1 class="h1">テーマ別の要点</h1>

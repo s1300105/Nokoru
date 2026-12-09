@@ -235,6 +235,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE themes ADD COLUMN cx REAL;
   ALTER TABLE themes ADD COLUMN cy REAL;
   `,
+  `
+  -- 自分で作った部品の形（rect は今までどおりの長方形）
+  ALTER TABLE custom_kinds ADD COLUMN shape TEXT NOT NULL DEFAULT 'rect';
+  `,
 ];
 
 export function openDb(file: string): DB {

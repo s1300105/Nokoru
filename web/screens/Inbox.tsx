@@ -100,7 +100,7 @@ export function Inbox() {
   const frame = (body: ComponentChildren) => (
     <>
       <Crumb up={["#/", "ホーム"]} here="取り込んだ会話" />
-      <div class="work">{body}</div>
+      <div class="wpage">{body}</div>
     </>
   );
 

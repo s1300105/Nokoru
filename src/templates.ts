@@ -170,17 +170,28 @@ export function restoreTemplate(db: DB, t: Template): Template {
 }
 
 export const SWATCHES = ["pink", "brown", "yellow", "gray"] as const;
+/** 部品の形。中に文字を書くので、文字が入る形だけ */
+export const SHAPES = ["rect", "round", "pill", "ellipse", "bubble", "sticky", "hexagon", "diamond", "slant", "arrow"] as const;
 
-export function listKinds(db: DB) {
-  return db.prepare("SELECT id, name, swatch FROM custom_kinds ORDER BY id").all() as { id: number; name: string; swatch: string }[];
+export type Kind = { id: number; name: string; swatch: string; shape: string };
+
+export function listKinds(db: DB): Kind[] {
+  return db.prepare("SELECT id, name, swatch, shape FROM custom_kinds ORDER BY id").all() as Kind[];
 }
 
-export function addKind(db: DB, name: string, swatch: string) {
-  const n = name.trim().slice(0, 16);
+/** 名前・色・形をそろえる（色と形は知らないものなら、いちばんふつうのものにする） */
+function clean(name: string, swatch: string, shape: string) {
+  const n = String(name ?? "").trim().slice(0, 16);
   if (!n) throw new UserError("部品の名前を入れてください。");
   const s = (SWATCHES as readonly string[]).includes(swatch) ? swatch : "gray";
-  const id = Number(db.prepare("INSERT INTO custom_kinds(name, swatch) VALUES (?, ?)").run(n, s).lastInsertRowid);
-  return { id, name: n, swatch: s };
+  const h = (SHAPES as readonly string[]).includes(shape) ? shape : "rect";
+  return [n, s, h] as const;
+}
+
+export function addKind(db: DB, name: string, swatch: string, shape = "rect"): Kind {
+  const [n, s, h] = clean(name, swatch, shape);
+  const id = Number(db.prepare("INSERT INTO custom_kinds(name, swatch, shape) VALUES (?, ?, ?)").run(n, s, h).lastInsertRowid);
+  return { id, name: n, swatch: s, shape: h };
 }
 
 function kindRow(db: DB, id: number): number {
@@ -188,12 +199,10 @@ function kindRow(db: DB, id: number): number {
   return id;
 }
 
-/** 名前と色を直す。すでにノートに置いた部品は、見出しはそのまま、色は新しい色になる */
-export function updateKind(db: DB, id: number, name: string, swatch: string) {
-  const n = name.trim().slice(0, 16);
-  if (!n) throw new UserError("部品の名前を入れてください。");
-  const s = (SWATCHES as readonly string[]).includes(swatch) ? swatch : "gray";
-  db.prepare("UPDATE custom_kinds SET name = ?, swatch = ? WHERE id = ?").run(n, s, kindRow(db, id));
+/** 名前・色・形を直す。すでにノートに置いた部品は、見出しはそのまま、色と形は新しいものになる */
+export function updateKind(db: DB, id: number, name: string, swatch: string, shape = "rect"): Kind {
+  const [n, s, h] = clean(name, swatch, shape);
+  db.prepare("UPDATE custom_kinds SET name = ?, swatch = ?, shape = ? WHERE id = ?").run(n, s, h, kindRow(db, id));
   return listKinds(db).find((k) => k.id === id)!;
 }
 
@@ -204,11 +213,11 @@ export function deleteKind(db: DB, id: number) {
   return k;
 }
 
-/** 削除した部品を、同じ番号で戻す（ノートに置いた部品の色も戻る） */
-export function restoreKind(db: DB, k: { id: number; name: string; swatch: string }) {
+/** 削除した部品を、同じ番号で戻す（ノートに置いた部品の色と形も戻る） */
+export function restoreKind(db: DB, k: Kind) {
   const id = Number(k?.id);
   if (!Number.isInteger(id) || id <= 0) throw new UserError("戻せませんでした。");
-  const s = (SWATCHES as readonly string[]).includes(k.swatch) ? k.swatch : "gray";
-  db.prepare("INSERT OR IGNORE INTO custom_kinds(id, name, swatch) VALUES (?, ?, ?)").run(id, String(k.name).slice(0, 16), s);
+  const [n, s, h] = clean(k.name, k.swatch, k.shape);
+  db.prepare("INSERT OR IGNORE INTO custom_kinds(id, name, swatch, shape) VALUES (?, ?, ?, ?)").run(id, n, s, h);
   return listKinds(db).find((x) => x.id === id)!;
 }

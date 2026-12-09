@@ -31,6 +31,26 @@ export interface CustomKind {
   id: number;
   name: string;
   swatch: string;
+  shape: string;
+}
+
+/** 部品の形（自分で作った部品だけ選べる。最初からある部品は長方形） */
+export const SHAPES: [key: string, name: string][] = [
+  ["rect", "長方形"],
+  ["round", "角丸"],
+  ["pill", "カプセル"],
+  ["ellipse", "楕円"],
+  ["bubble", "吹き出し"],
+  ["sticky", "付箋"],
+  ["hexagon", "六角形"],
+  ["diamond", "ひし形"],
+  ["slant", "平行四辺形"],
+  ["arrow", "矢印"],
+];
+
+export function shapeOf(kind: string, custom: CustomKind[] = []): string {
+  const m = /^u(\d+)$/.exec(kind);
+  return (m && custom.find((k) => k.id === Number(m[1]))?.shape) || "rect";
 }
 
 export function styleOf(kind: string, custom: CustomKind[] = []): KindStyle {

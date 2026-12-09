@@ -84,7 +84,7 @@ export function Analysis({ route }: { route: Route }) {
   return (
     <>
     <Crumb />
-    <div class="work" ref={ref}>
+    <div class="wpage" ref={ref}>
       <div style="display:flex;flex-direction:column;gap:18px">
         <h1 class="h1">分析</h1>
         <div class="seg" role="tablist" aria-label="分析の種類" style={narrow ? "border-radius:20px" : undefined}>

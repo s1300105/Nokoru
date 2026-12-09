@@ -114,7 +114,7 @@ export function Compare({ route }: { route: Route }) {
           </a>
         )}
       </Crumb>
-      <div class="work" style="gap:24px">
+      <div class="wpage" style="gap:24px">
         <div style="display:flex;flex-direction:column;gap:6px">
           <h1 class="h1">過去と比べる</h1>
           {notes && notes.length > 0 && (
