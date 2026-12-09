@@ -30,7 +30,7 @@ const ACCENT = "#A8432A";
 const FAINT = "#8E887C";
 
 /** 地図を動かさない場所（メニュー・分析・取り込み・知らせの帯） */
-const KEEP = ".menu,.panel,.imp,.bar2";
+const KEEP = ".menu,.panel,.imp,.bar2,.lg";
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
 /** テーマの円どうしのすきま（サーバーの並べ方と同じ） */
 const GAP = 26;
@@ -87,6 +87,8 @@ export function Home({ route }: { route: Route }) {
   const [ask, setAsk] = useState<{ ref: string; theme: number } | null>(null);
   // 円ごと運んでいるテーマの中心（見えている地図の座標）
   const [tHold, setTHold] = useState<{ id: number; cx: number; cy: number } | null>(null);
+  // 狭い画面では、線の凡例は押したときだけ出す
+  const [lgOpen, setLgOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
@@ -685,6 +687,15 @@ export function Home({ route }: { route: Route }) {
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
   const lineage = cur ? [par ? `親 ${short(g.byRef.get(par)!.label, 14)}` : "", kidN ? `子 ${kidN}` : ""].filter(Boolean).join(" ・ ") : "";
   const c = data.counts;
+  // 凡例に出す線：地図に出ている種類だけ
+  const relKinds = new Set(data.rels.map((e) => e.kind));
+  const lineKeys: { label: string; c: string; w: number; dash?: string }[] = [
+    ...Object.entries(REL_OF_KIND)
+      .filter(([kind]) => relKinds.has(kind))
+      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2 })),
+    ...(data.sources.length ? [{ label: "ノートの元の会話", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
+  ];
+  const madeN = data.nodes.filter((n) => n.made).length;
   const dim = cur && (anOn || lk || hp) ? 0.55 : 1;
   const freshNode = fresh ? g.byRef.get(fresh) : undefined;
   const showAn = (r: string) => {
@@ -1042,31 +1053,56 @@ export function Home({ route }: { route: Route }) {
         </div>
       )}
 
-      {/* 凡例 */}
+      {/* 凡例：1行目は点、2行目は線（地図に出ている種類だけ） */}
       {!empty && (
-        <div class="lg" aria-label={`ノート ${c.notes}、AIとの会話 ${c.convs}、ノートにした会話 ${c.noted}`}>
-          <span>
-            <i style="background:#26231E" />
-            ノート {c.notes}
-          </span>
-          <span>
-            <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-            AIとの会話 {c.convs}
-          </span>
-          <span>
-            親
-            <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
-              <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
-            </svg>
-            子
-          </span>
-          <span style="color:#6B665C">ノートにした会話</span>
-          <span class="bar" aria-hidden="true">
-            <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
-          </span>
-          <span style="color:#6B665C">
-            {c.noted} / {c.convs}
-          </span>
+        <div class="lg" role="group" aria-label="凡例" onClick={(e) => e.stopPropagation()}>
+          <div class="lr">
+            <span>
+              <i style="background:#26231E" />
+              ノート {c.notes}
+            </span>
+            <span>
+              <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
+              AIとの会話 {c.convs}
+            </span>
+            {madeN > 0 && (
+              <span>
+                <i style="background:#F6F3EC;border:1.5px dashed #26231E;width:12px;height:12px;box-sizing:border-box" />
+                Nokoru の説明
+              </span>
+            )}
+            <span>
+              親
+              <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
+                <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
+              </svg>
+              子
+            </span>
+            <span style="color:#6B665C">ノートにした会話</span>
+            <span class="bar" aria-hidden="true">
+              <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
+            </span>
+            <span style="color:#6B665C">
+              {c.noted} / {c.convs}
+            </span>
+            {lineKeys.length > 0 && (
+              <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>
+                線の見方
+              </button>
+            )}
+          </div>
+          {lineKeys.length > 0 && (
+            <div class={`lr l2${lgOpen ? " open" : ""}`}>
+              {lineKeys.map((k) => (
+                <span key={k.label}>
+                  <svg width="18" height="6" viewBox="0 0 18 6" aria-hidden="true">
+                    <line x1="1" y1="3" x2="17" y2="3" stroke={k.c} stroke-width={k.w} stroke-dasharray={k.dash} stroke-linecap="round" />
+                  </svg>
+                  {k.label}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
