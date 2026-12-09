@@ -7,6 +7,7 @@ import { Busy, toast } from "../ui";
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
  * 下書きは自動で保存。「ノートとして保存」で地図に ● が置かれる。
+ * 見た目は UI案（新規ページ／会話を横に開いて整理）のまま。design.css の .s-page を使う。
  */
 
 const PH: Record<string, string> = {
@@ -21,6 +22,10 @@ const PH: Record<string, string> = {
   none: "自分の言葉で1〜2行にまとめ直す",
 };
 const SET_KINDS = ["sum", "basis", "q", "reason", "goal", "ng"];
+
+/** 画面には出さず、読み上げにだけ使うラベル（UI案のとおり） */
+const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
+const NARROW = "(max-width: 720px)";
 
 interface ConvItem {
   id: number;
@@ -40,14 +45,68 @@ interface Past {
 
 const newKey = () => `b${Math.random().toString(36).slice(2, 9)}`;
 
-function AutoText(props: { value: string; placeholder: string; label: string; onInput: (v: string) => void }) {
+/** スマホ幅か（UI案にない。部品を縦に並べ、会話を上に置く） */
+function useNarrow(): boolean {
+  const [n, setN] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const m = window.matchMedia(NARROW);
+    const on = () => setN(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return n;
+}
+
+/* ───── UI案の小さな図 ───── */
+const IconPlus = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
+const IconDoc = () => (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <rect x="3" y="2" width="10" height="12" rx="1.5" />
+    <path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+  </svg>
+);
+const IconGrip = () => (
+  <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
+    <circle cx="3" cy="3" r="1.2" />
+    <circle cx="7" cy="3" r="1.2" />
+    <circle cx="3" cy="7" r="1.2" />
+    <circle cx="7" cy="7" r="1.2" />
+    <circle cx="3" cy="11" r="1.2" />
+    <circle cx="7" cy="11" r="1.2" />
+  </svg>
+);
+const IconLink = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <path d="M6.5 9.5l3-3" />
+    <path d="M7 4.5l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5L10.5 8" />
+    <path d="M9 11.5l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5L5.5 8" />
+  </svg>
+);
+const IconX = () => (
+  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);
+
+function AutoText(props: {
+  value: string;
+  placeholder: string;
+  label: string;
+  style: { fontSize: string; fontWeight: number };
+  onInput: (v: string) => void;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [props.value]);
+  }, [props.value, props.style.fontSize]);
   return (
     <textarea
       ref={ref}
@@ -55,6 +114,7 @@ function AutoText(props: { value: string; placeholder: string; label: string; on
       aria-label={props.label}
       placeholder={props.placeholder}
       value={props.value}
+      style={props.style}
       onInput={(e) => props.onInput(e.currentTarget.value)}
     />
   );
@@ -63,6 +123,7 @@ function AutoText(props: { value: string; placeholder: string; label: string; on
 export function Page({ route }: { route: Route }) {
   const param = route.path[1] ?? "new";
   const convParam = Number(route.q.get("conv") ?? 0) || null;
+  const narrow = useNarrow();
   const [noteId, setNoteId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [title, setTitle] = useState("");
@@ -89,7 +150,7 @@ export function Page({ route }: { route: Route }) {
   const [shown, setShown] = useState<Record<number, boolean>>({});
   const [convList, setConvList] = useState<ConvItem[] | null>(null);
   const [pq, setPq] = useState("");
-  const [sel, setSel] = useState<{ text: string; top: number; left: number } | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
   // 雛形・部品づくり
   const [newTpl, setNewTpl] = useState("");
   const [newName, setNewName] = useState("");
@@ -347,15 +408,14 @@ export function Page({ route }: { route: Route }) {
     const s = window.getSelection();
     const t = String(s ?? "").trim();
     if (!t || !s || s.rangeCount === 0) return setSel(null);
-    const r = s.getRangeAt(0).getBoundingClientRect();
-    setSel({ text: t.slice(0, 240), top: Math.min(r.bottom + 8, window.innerHeight - 50), left: Math.max(8, Math.min(r.left, window.innerWidth - 330)) });
+    setSel(t.slice(0, 240));
   };
 
   if (err && !loaded)
     return (
       <div class="page">
         <p class="err">{err}</p>
-        <a class="btn" href="#/page/new">
+        <a class="btn" href="#/page/new" style="align-self:flex-start">
           新規ページ
         </a>
       </div>
@@ -370,146 +430,224 @@ export function Page({ route }: { route: Route }) {
   const showStart = loaded && !started && !convOn;
   const filtered = (convList ?? []).filter((c) => !pq.trim() || c.title.includes(pq.trim()));
   const kindOpts = [...SET_KINDS.map((k) => ({ v: k, name: KINDS[k]!.name })), ...custom.map((c) => ({ v: `u${c.id}`, name: c.name }))];
+  const toggle = (k: "tpl" | "pal" | "pick") => setPop(pop === k ? "" : k);
+  // スマホ幅では小窓を上の帯の幅いっぱいに出す（はみ出さないように）
+  const anchor = narrow ? "position:static" : "position:relative";
+  const popAt = narrow ? "left:12px;right:12px;width:auto" : "";
+  const made = (source: string | undefined) => source === "nokoru";
 
   return (
-    <div class="pg">
-      <div class="pg-top">
-        <div style={{ position: "relative" }}>
-          <button type="button" class="btn small" aria-expanded={pop === "tpl"} onClick={() => setPop(pop === "tpl" ? "" : "tpl")}>
-            {tplName} ▾
+    <>
+      <div class="bar" style={narrow ? "position:relative" : ""}>
+        <div style={anchor}>
+          <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
+            <IconDoc />
+            <span style="overflow:hidden;text-overflow:ellipsis;max-width:16em">{tplName}</span>
+            <i class="cv" aria-hidden="true" />
           </button>
           {pop === "tpl" && (
-            <div class="pop" role="menu" aria-label="白紙か雛形を選ぶ">
-              <button class="opt" role="menuitem" type="button" onClick={() => useTemplate(null)}>
-                白紙
-              </button>
-              <div class="lbl">雛形</div>
-              {templates.map((t) => (
-                <button key={t.id} class="opt" role="menuitem" type="button" onClick={() => useTemplate(t)}>
-                  {t.name}
-                  {!t.builtin && <small>自分の雛形</small>}
+            <div role="menu" aria-label="白紙か雛形を選ぶ" class="pop" style={popAt}>
+              <div class="popl">
+                <button class="pi" role="menuitem" type="button" onClick={() => useTemplate(null)}>
+                  白紙
                 </button>
-              ))}
-              <div class="sep" />
-              <details>
-                <summary>今の形を雛形にする</summary>
-                <div style={{ display: "flex", gap: "6px" }}>
-                  <input
-                    type="text"
-                    aria-label="雛形の名前"
-                    placeholder="雛形の名前"
-                    value={newTpl}
-                    onInput={(e) => setNewTpl(e.currentTarget.value)}
-                    style={{ flex: 1, minWidth: 0 }}
-                  />
-                  <button type="button" class="btn small" disabled={!newTpl.trim() || !parts.length} onClick={saveTemplate}>
-                    保存
+                <div class="sh">雛形</div>
+                {templates.map((t) => (
+                  <button key={t.id} class="pi" role="menuitem" type="button" onClick={() => useTemplate(t)}>
+                    {t.name}
+                    {!t.builtin && <span class="m">自分の雛形</span>}
                   </button>
-                </div>
-              </details>
+                ))}
+                <details class="fold" style="margin-top:6px;padding:0 10px 4px">
+                  <summary>今の形を雛形にする</summary>
+                  <div style="display:flex;gap:6px;padding:6px 0 2px">
+                    <label for="tp-name" style={SR}>
+                      雛形の名前
+                    </label>
+                    <input
+                      id="tp-name"
+                      type="text"
+                      placeholder="雛形の名前"
+                      value={newTpl}
+                      onInput={(e) => setNewTpl(e.currentTarget.value)}
+                      style="flex:1;min-width:0;min-height:34px;font-size:14px"
+                    />
+                    <button class="btn" type="button" disabled={!newTpl.trim() || !parts.length} onClick={saveTemplate} style="min-height:34px">
+                      保存
+                    </button>
+                  </div>
+                </details>
+              </div>
             </div>
           )}
         </div>
-        <div style={{ position: "relative" }}>
-          <button type="button" class="btn small" aria-expanded={pop === "pal"} onClick={() => setPop(pop === "pal" ? "" : "pal")}>
-            ＋ 部品
+        <div style={anchor}>
+          <button class="tb" type="button" aria-expanded={pop === "pal"} onClick={() => toggle("pal")}>
+            <IconPlus />
+            <span>部品</span>
           </button>
           {pop === "pal" && (
-            <div class="pop" role="dialog" aria-label="部品を追加">
-              {STANDARD.map((k) => (
-                <PalItem key={k} kind={k} name={KINDS[k]!.name} dot={KINDS[k]!.dot} onAdd={() => add(k)} />
-              ))}
-              <div class="lbl">自分で作った部品</div>
-              {custom.map((c) => (
-                <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
-              ))}
-              <details>
-                <summary>部品を作る</summary>
-                <div style={{ display: "grid", gap: "8px" }}>
-                  <input type="text" aria-label="部品の名前" placeholder="仮説、感想 など" value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
-                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }} role="radiogroup" aria-label="部品の色">
-                    {Object.entries(SWATCH).map(([k, w]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        role="radio"
-                        aria-checked={sw === k}
-                        aria-label={w.name}
-                        onClick={() => setSw(k)}
-                        style={{
-                          width: "22px",
-                          height: "22px",
-                          borderRadius: "50%",
-                          background: w.dot,
-                          border: `2px solid ${sw === k ? "#1E1B17" : "transparent"}`,
-                          padding: 0,
-                        }}
-                      />
-                    ))}
-                    <span style={{ flex: 1 }} />
-                    <button type="button" class="btn small" disabled={!newName.trim()} onClick={makePart}>
+            <div role="dialog" aria-label="部品を追加" class="pop" style={popAt}>
+              <div class="popl">
+                {STANDARD.map((k) => (
+                  <PalItem key={k} kind={k} name={KINDS[k]!.name} dot={KINDS[k]!.dot} onAdd={() => add(k)} />
+                ))}
+                <div class="sh">自分で作った部品</div>
+                {custom.map((c) => (
+                  <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
+                ))}
+                <details class="fold" style="margin-top:6px;padding:0 10px 4px">
+                  <summary>部品を作る</summary>
+                  <div style="padding:8px 0 4px;display:flex;flex-direction:column;gap:10px">
+                    <label for="np-name" style={SR}>
+                      部品の名前
+                    </label>
+                    <input
+                      id="np-name"
+                      type="text"
+                      placeholder="仮説、感想 など"
+                      value={newName}
+                      onInput={(e) => setNewName(e.currentTarget.value)}
+                      style="min-height:34px;font-size:14px"
+                    />
+                    <div role="radiogroup" aria-label="部品の色" style="display:flex;gap:12px;padding:2px">
+                      {Object.entries(SWATCH).map(([k, w]) => (
+                        <button
+                          key={k}
+                          class="sw"
+                          type="button"
+                          role="radio"
+                          aria-checked={sw === k}
+                          aria-label={w.name}
+                          onClick={() => setSw(k)}
+                          style={`background:${w.dot};border:2px solid ${sw === k ? "#1E1B17" : "transparent"};box-shadow:inset 0 0 0 2px #FBF9F4`}
+                        />
+                      ))}
+                    </div>
+                    <button class="btn" type="button" disabled={!newName.trim()} onClick={makePart} style="min-height:34px">
                       作る
                     </button>
                   </div>
-                </div>
-              </details>
+                </details>
+              </div>
             </div>
           )}
         </div>
-        <div style={{ position: "relative" }}>
-          <button type="button" class="btn small" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => setPop(pop === "pick" ? "" : "pick")}>
-            <i class="dot o" aria-hidden="true" />
-            会話を横に開く
+        <div style={anchor}>
+          <button class="tb" type="button" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+            <i class="hol" aria-hidden="true" />
+            <span>会話を横に開く</span>
           </button>
           {pop === "pick" && (
-            <div class="pop" role="dialog" aria-label="会話を選ぶ">
-              <input type="search" aria-label="会話を探す" placeholder="会話を探す" value={pq} onInput={(e) => setPq(e.currentTarget.value)} />
-              {!convList && <Busy text="読み込んでいます" />}
-              {convList && !filtered.length && <p class="meta">会話がありません</p>}
-              {filtered.slice(0, 60).map((c) => (
-                <button
-                  key={c.id}
-                  class="opt"
-                  type="button"
-                  style={{ fontWeight: c.id === sideConv ? 700 : 400 }}
-                  onClick={() => {
-                    edit();
-                    setSideConv(c.id);
-                    setPop("");
-                  }}
-                >
-                  <i class={`dot ${c.source === "nokoru" ? "k" : "o"}`} aria-hidden="true" />
-                  <span>{c.title}</span>
-                  <small>
-                    {c.ai} ・ {md(c.day)}
-                  </small>
-                </button>
-              ))}
+            <div role="dialog" aria-label="会話を選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
+              <label for="cv-q" style={SR}>
+                会話を探す
+              </label>
+              <input
+                id="cv-q"
+                type="search"
+                placeholder="会話を探す"
+                value={pq}
+                onInput={(e) => setPq(e.currentTarget.value)}
+                style="width:100%;min-height:36px;font-size:14px;margin-bottom:6px"
+              />
+              <div class="popl">
+                {!convList && (
+                  <div style="padding:0 10px">
+                    <Busy text="読み込んでいます" />
+                  </div>
+                )}
+                {convList && !filtered.length && (
+                  <p class="sub" style="padding:8px 10px">
+                    会話がありません
+                  </p>
+                )}
+                {filtered.slice(0, 60).map((c) => (
+                  <button
+                    key={c.id}
+                    class="pi"
+                    type="button"
+                    style={`font-weight:${c.id === sideConv ? 700 : 400}`}
+                    onClick={() => {
+                      edit();
+                      setSideConv(c.id);
+                      setPop("");
+                    }}
+                  >
+                    <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
+                    <span class="m">
+                      {c.ai} ・ {md(c.day)}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
-        <span class="sp" />
-        <span class="saving" aria-live="polite">
+        <span style="flex:1" />
+        <span style="font-size:12px;color:#8E887C" aria-live="polite">
           {saving === "saving" ? "保存しています…" : saving === "dirty" ? "" : started || convOn ? "下書きは自動で保存" : ""}
         </span>
-        <button type="button" class="btn primary" disabled={busy || !loaded} onClick={save}>
+        <button class="btn pri" type="button" disabled={busy || !loaded} onClick={save}>
           {status === "saved" ? "保存し直す" : "ノートとして保存"}
         </button>
       </div>
 
-      <div class="pg-body">
+      {savedInfo && (
+        <div
+          role="status"
+          style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 20px;border-bottom:1px solid #E4DFD3;background:#EFEBE2"
+        >
+          <span style="display:inline-flex;align-items:center;gap:10px;font-size:14px;color:#1E1B17">
+            <svg width="58" height="20" aria-hidden="true">
+              {savedInfo.withConv && (
+                <>
+                  <circle cx="9" cy="10" r="6" fill="#F6F3EC" stroke="#8E887C" stroke-width="1.5" />
+                  <line x1="16" y1="10" x2="40" y2="10" stroke="#8E887C" stroke-dasharray="2 3" />
+                </>
+              )}
+              <circle cx="48" cy="10" r="7" fill="#26231E" />
+            </svg>
+            {savedInfo.withConv ? "ノートになり、横に開いていた会話とつながりました" : "ノートになりました"}
+          </span>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <a class="btn q" href={`#/compare/${noteId}`}>
+              過去と比べる
+            </a>
+            <a class="btn pri" href={`#/?focus=n${noteId}`}>
+              地図で見る
+            </a>
+          </div>
+          {savedInfo.warning && (
+            <span class="sub" style="flex-basis:100%">
+              {savedInfo.warning}
+            </span>
+          )}
+        </div>
+      )}
+      {err && loaded && (
+        <p class="err" role="alert" style="padding:10px 20px;border-bottom:1px solid #E4DFD3">
+          {err}
+        </p>
+      )}
+
+      <div class="work" style={narrow ? "flex-direction:column" : ""}>
         {convOn && (
-          <aside class="conv-side" aria-label="AIとの会話">
-            <div class="ch">
-              <i class={`dot ${conv?.source === "nokoru" ? "k" : "o"}`} aria-hidden="true" style={{ marginTop: "6px" }} />
-              <div>
-                <h3>{conv?.title ?? "…"}</h3>
-                <span class="meta">{conv ? `${conv.ai} ・ ${md(conv.day)}` : ""}</span>
+          <aside class="conv" aria-label="AIとの会話" style={narrow ? "flex:none;max-height:42vh;border-right:0;border-bottom:1px solid #E4DFD3" : ""}>
+            <div style="display:flex;align-items:flex-start;gap:10px;padding:16px 12px 10px 20px">
+              <i class={made(conv?.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(conv?.source) ? "#26231E" : "#8E887C"};margin-top:7px`} />
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span class="serif" style="font-size:17px;font-weight:600;color:#1E1B17;line-height:1.45">
+                  {conv?.title ?? "…"}
+                </span>
+                <span style="font-size:12px;color:#6B665C">{conv ? `${conv.ai} ・ ${md(conv.day)}` : ""}</span>
               </div>
               <button
+                class="btn q"
                 type="button"
-                class="x"
                 aria-label="会話を閉じる"
+                style="min-height:32px;padding:0 8px"
                 onClick={() => {
                   edit();
                   setSideConv(null);
@@ -519,8 +657,8 @@ export function Page({ route }: { route: Route }) {
               </button>
             </div>
             {pasts.length > 0 && (
-              <div class="tools">
-                <button type="button" class="chip" aria-pressed={look} onClick={() => setLook(!look)}>
+              <div style="padding:0 20px 10px">
+                <button class="mini" type="button" aria-pressed={look} onClick={() => setLook(!look)}>
                   前に自分で書いたことを探す
                 </button>
               </div>
@@ -529,20 +667,23 @@ export function Page({ route }: { route: Route }) {
               {!conv && <Busy text="読み込んでいます" />}
               {conv?.turns.map((t) => {
                 const p = look ? pastOf.get(t.id) : undefined;
+                const me = t.role === "user";
                 return (
-                  <div key={t.id} class={`msg ${t.role}${t.hide ? " noise" : ""}`}>
-                    <div class="who">{t.role === "user" ? "あなた" : conv.ai}</div>
-                    <div class="tx">{t.text}</div>
+                  <div key={t.id} class="msg" style={`opacity:${t.hide ? 0.45 : 1}`}>
+                    <span class="who" style={`color:${me ? "#1E1B17" : "#6B665C"}`}>
+                      {me ? "あなた" : conv.ai}
+                    </span>
+                    <p style={`margin:0;font-size:${me ? "14px" : "13.5px"};line-height:1.75;color:${me ? "#1E1B17" : "#4A4539"};font-weight:${me ? 600 : 400}`}>{t.text}</p>
                     {p && (
-                      <div class="past">
-                        <div class="veil">
-                          <span>
+                      <div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:6px;background:#E8E2D5">
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
+                          <span style="font-size:12px;color:#8A2B22">
                             {p.day} の「{p.noteTitle}」に自分で書いています
                           </span>
                           {!shown[t.id] && (
                             <button
+                              class="mini"
                               type="button"
-                              class="link"
                               onClick={() => {
                                 setShown({ ...shown, [t.id]: true });
                                 track("past-reveal");
@@ -553,8 +694,8 @@ export function Page({ route }: { route: Route }) {
                           )}
                         </div>
                         {shown[t.id] && (
-                          <p style={{ margin: "4px 0 0" }}>
-                            <b style={{ fontWeight: 600 }}>{p.kind}：</b>
+                          <p style="margin:0;font-size:13px;line-height:1.6;color:#4A4539">
+                            <b style="font-weight:600">{p.kind}：</b>
                             {p.text}
                           </p>
                         )}
@@ -564,218 +705,243 @@ export function Page({ route }: { route: Route }) {
                 );
               })}
             </div>
+            {sel && (
+              <div class="selbar" role="status">
+                <span>「{sel.length > 26 ? `${sel.slice(0, 26)}…` : sel}」</span>
+                <button
+                  class="btn"
+                  type="button"
+                  style="min-height:32px;background:#F6F3EC;border-color:#F6F3EC;color:#1E1B17"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    addQuote(sel);
+                    window.getSelection()?.removeAllRanges();
+                    setSel(null);
+                  }}
+                >
+                  ＋ ノートに入れる
+                </button>
+              </div>
+            )}
           </aside>
         )}
 
-        <div class="canvas-wrap">
-          <div
-            class="canvas"
-            ref={canvas}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const k = e.dataTransfer?.getData("text/plain") ?? "";
-              const r = canvas.current!.getBoundingClientRect();
-              const x = Math.round(e.clientX - r.left - 120);
-              const y = Math.round(e.clientY - r.top - 24);
-              if (k.startsWith("kind:")) add(k.slice(5), x, y);
-              else if (k.trim()) addQuote(k.trim().slice(0, 240), x, y);
-            }}
-          >
-            <label for="pg-title" style={{ position: "absolute", left: "-9999px" }}>
-              タイトル
-            </label>
-            <input
-              id="pg-title"
-              class="title"
-              type="text"
-              placeholder={titleHint}
-              value={title}
-              onInput={(e) => {
-                edit();
-                setTitle(e.currentTarget.value);
+        <div class="stagew">
+          <div class="cvs">
+            <div
+              class="board"
+              ref={canvas}
+              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : ""}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const k = e.dataTransfer?.getData("text/plain") ?? "";
+                const r = canvas.current!.getBoundingClientRect();
+                const x = Math.round(e.clientX - r.left - 120);
+                const y = Math.round(e.clientY - r.top - 24);
+                if (k.startsWith("kind:")) add(k.slice(5), x, y);
+                else if (k.trim()) addQuote(k.trim().slice(0, 240), x, y);
               }}
-            />
-            {savedInfo && (
-              <div class="saved-note" role="status">
-                <span>
-                  <i class="dot f" style={{ marginRight: "8px", verticalAlign: "middle" }} />
-                  <b>{savedInfo.withConv ? "ノートになり、横に開いていた会話とつながりました" : "ノートになりました"}</b>
-                </span>
-                <a class="link" href={`#/compare/${noteId}`}>
-                  過去と比べる
-                </a>
-                <a class="link" href={`#/?focus=n${noteId}`}>
-                  地図で見る
-                </a>
-                {savedInfo.warning && <span class="meta">{savedInfo.warning}</span>}
-              </div>
-            )}
-            {err && loaded && (
-              <p class="err canvas-err">
-                {err}
-              </p>
-            )}
-            <svg class="links" aria-hidden="true">
-              {links.map(([a, b]) => {
-                const p = byKey.get(a);
-                const q = byKey.get(b);
-                if (!p || !q) return null;
-                return <line key={`${a}-${b}`} x1={p.x + p.w / 2} y1={p.y + 50} x2={q.x + q.w / 2} y2={q.y + 50} stroke="#B4AC9C" stroke-width={1.5} />;
-              })}
-            </svg>
-            {started && parts.length === 0 && (
-              <div class="empty-parts">
-                <button type="button" class="btn" onClick={() => setPop("pal")}>
-                  ＋ 部品を置く
-                </button>
-                {convOn && <p class="meta">左の会話の文を選んで「＋ ノートに入れる」と、ここに置かれます。</p>}
-              </div>
-            )}
-            {parts.map((p) => {
-              const st = styleOf(p.kind, custom);
-              const me = linkFrom === p.key;
-              const linked = linkFrom && links.some(([a, b]) => (a === linkFrom && b === p.key) || (b === linkFrom && a === p.key));
-              return (
-                <div
-                  key={p.key}
-                  class={`blk ${p.kind}${me ? " linking" : ""}`}
-                  style={{ left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, order: rank.get(p.key), "--dot": st.dot, "--bg2": st.bg, "--ink2": st.ink }}
-                >
-                  <div class="bh">
-                    <button
-                      type="button"
-                      class="grip"
-                      aria-label="この部品を動かす"
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-                        drag.current = { key: p.key, dx: e.clientX - p.x, dy: e.clientY - p.y };
-                        setParts((ps) => [...ps.filter((x) => x.key !== p.key), p]);
-                      }}
-                      onPointerMove={onMove}
-                      onPointerUp={onUp}
-                    >
-                      ⋮⋮
-                    </button>
-                    <input class="name" type="text" aria-label="部品の名前" placeholder={st.name} value={p.label} onInput={(e) => upd(p.key, { label: e.currentTarget.value })} />
-                    {p.kind === "none" && (
-                      <select
-                        aria-label="部品の種類"
-                        value=""
-                        onChange={(e) => {
-                          const v = e.currentTarget.value;
-                          if (v) upd(p.key, { kind: v, label: nameOf(v) });
+            >
+              <label for="pg-title" style={SR}>
+                タイトル
+              </label>
+              <input
+                id="pg-title"
+                class="ttl serif"
+                type="text"
+                placeholder={titleHint}
+                value={title}
+                style={narrow ? "position:static;width:100%;font-size:22px;flex:none" : ""}
+                onInput={(e) => {
+                  edit();
+                  setTitle(e.currentTarget.value);
+                }}
+              />
+              <svg width="1600" height="1100" aria-hidden="true" style={narrow ? "display:none" : "position:absolute;inset:0;pointer-events:none"}>
+                {links.map(([a, b]) => {
+                  const p = byKey.get(a);
+                  const q = byKey.get(b);
+                  if (!p || !q) return null;
+                  return (
+                    <line
+                      key={`${a}-${b}`}
+                      x1={p.x + p.w / 2}
+                      y1={p.y + 50}
+                      x2={q.x + q.w / 2}
+                      y2={q.y + 50}
+                      stroke="#C4BCAC"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                  );
+                })}
+              </svg>
+              {started && parts.length === 0 && (
+                <>
+                  <button class="ghost" type="button" style={narrow ? "position:static;width:auto;flex:none;order:1" : ""} onClick={() => toggle("pal")}>
+                    <IconPlus />
+                    <span>部品</span>
+                  </button>
+                  {convOn && (
+                    <p class="sub" style={narrow ? "order:1" : "position:absolute;left:40px;top:228px;width:280px"}>
+                      左の会話の文を選んで「＋ ノートに入れる」と、ここに置かれます。
+                    </p>
+                  )}
+                </>
+              )}
+              {parts.map((p) => {
+                const st = styleOf(p.kind, custom);
+                const me = linkFrom === p.key;
+                const linked = linkFrom && links.some(([a, b]) => (a === linkFrom && b === p.key) || (b === linkFrom && a === p.key));
+                const frame = `border:1px solid ${me ? "#2F5D8C" : "#DCD6C9"};box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
+                return (
+                  <div
+                    key={p.key}
+                    class="blk"
+                    style={narrow ? `position:static;flex:none;order:${rank.get(p.key)};${frame}` : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${frame}`}
+                  >
+                    <div style="display:flex;align-items:center;gap:4px;padding:6px 6px 2px 4px">
+                      {!narrow && (
+                        <button
+                          class="ib"
+                          type="button"
+                          aria-label="この部品を動かす"
+                          style="cursor:grab;touch-action:none;min-width:22px;padding:0 2px"
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+                            drag.current = { key: p.key, dx: e.clientX - p.x, dy: e.clientY - p.y };
+                            setParts((ps) => [...ps.filter((x) => x.key !== p.key), p]);
+                          }}
+                          onPointerMove={onMove}
+                          onPointerUp={onUp}
+                        >
+                          <IconGrip />
+                        </button>
+                      )}
+                      <input
+                        class="lab"
+                        type="text"
+                        aria-label="部品の名前"
+                        placeholder={st.name}
+                        value={p.label}
+                        style={`background:${st.bg};color:${st.ink}`}
+                        onInput={(e) => upd(p.key, { label: e.currentTarget.value })}
+                      />
+                      {p.kind === "none" && (
+                        <select
+                          aria-label="部品の種類"
+                          value=""
+                          style="min-height:26px;font-size:12px;padding:0 4px"
+                          onChange={(e) => {
+                            const v = e.currentTarget.value;
+                            if (v) upd(p.key, { kind: v, label: nameOf(v) });
+                          }}
+                        >
+                          <option value="">種類を選ぶ</option>
+                          {kindOpts.map((o) => (
+                            <option key={o.v} value={o.v}>
+                              {o.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <span style="flex:1" />
+                      {!linkFrom && (
+                        <button class="ib" type="button" aria-label="ほかの部品と線でつなぐ" onClick={() => setLinkFrom(p.key)}>
+                          <IconLink />
+                        </button>
+                      )}
+                      {linkFrom && !me && (
+                        <button class="ib" type="button" style="background:#1E1B17;color:#FBF9F4;padding:0 8px" onClick={() => toggleLink(p.key)}>
+                          {linked ? "線を外す" : "ここにつなぐ"}
+                        </button>
+                      )}
+                      <button
+                        class="ib"
+                        type="button"
+                        aria-label="この部品を削除"
+                        onClick={() => {
+                          edit();
+                          setParts(parts.filter((x) => x.key !== p.key));
+                          setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
+                          setLinkFrom("");
                         }}
                       >
-                        <option value="">種類を選ぶ</option>
-                        {kindOpts.map((o) => (
-                          <option key={o.v} value={o.v}>
-                            {o.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {!linkFrom && (
-                      <button type="button" class="bt" aria-label="ほかの部品と線でつなぐ" title="線でつなぐ" onClick={() => setLinkFrom(p.key)}>
-                        ⌁
+                        <IconX />
                       </button>
+                    </div>
+                    <AutoText
+                      label={`${p.label || st.name}の内容`}
+                      value={p.text}
+                      placeholder={PH[p.kind] ?? `${st.name}を書く`}
+                      style={p.kind === "tl" ? { fontSize: "20px", fontWeight: 700 } : { fontSize: "15px", fontWeight: 400 }}
+                      onInput={(v) => upd(p.key, { text: v })}
+                    />
+                    {p.fromConv && p.kind !== "none" && (
+                      <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
+                        <i class="hol" aria-hidden="true" style="width:8px;height:8px" />
+                        会話から
+                      </span>
                     )}
-                    {linkFrom && !me && (
-                      <button type="button" class="target" onClick={() => toggleLink(p.key)}>
-                        {linked ? "線を外す" : "ここにつなぐ"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      class="bt"
-                      aria-label="この部品を削除"
-                      onClick={() => {
-                        edit();
-                        setParts(parts.filter((x) => x.key !== p.key));
-                        setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
-                        setLinkFrom("");
-                      }}
-                    >
-                      ×
-                    </button>
                   </div>
-                  <AutoText
-                    label={`${p.label || st.name}の内容`}
-                    value={p.text}
-                    placeholder={PH[p.kind] ?? `${st.name}を書く`}
-                    onInput={(v) => upd(p.key, { text: v })}
-                  />
-                  {p.fromConv && p.kind !== "none" && (
-                    <span class="foot">
-                      <i class="dot o" style={{ width: "6px", height: "6px" }} aria-hidden="true" />
-                      会話から
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-            {showStart && (
-              <div class="slips" role="dialog" aria-label="書きはじめ方を選ぶ">
-                <button type="button" class="slip" onClick={() => useTemplate(null)}>
+                );
+              })}
+            </div>
+          </div>
+          {linkFrom && (
+            <div class="flt" role="status">
+              <span>つなぐ相手を押す</span>
+              <button class="btn q" type="button" style="min-height:30px;color:#F6F3EC" onClick={() => setLinkFrom("")}>
+                やめる
+              </button>
+            </div>
+          )}
+          {showStart && (
+            <div class="start" role="dialog" aria-label="書きはじめ方を選ぶ" style={narrow ? "padding:16px;box-sizing:border-box" : ""}>
+              <div class="slips">
+                <button class="slip" type="button" style={narrow ? "width:150px;height:120px" : ""} onClick={() => useTemplate(null)}>
+                  <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="#26231E" stroke-width="1.4" aria-hidden="true">
+                    <rect x="7" y="4" width="18" height="24" rx="2" />
+                  </svg>
                   白紙から書く
                 </button>
-                <div>
-                  <button type="button" class="slip" aria-expanded={startTpl} onClick={() => setStartTpl(!startTpl)}>
-                    雛形を使う
-                  </button>
-                  {startTpl && (
-                    <div class="slip-tpls">
-                      {templates.map((t) => (
-                        <button key={t.id} type="button" class="btn" style={{ justifyContent: "flex-start" }} onClick={() => useTemplate(t)}>
-                          {t.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <button class="slip" type="button" aria-expanded={startTpl} style={narrow ? "width:150px;height:120px" : ""} onClick={() => setStartTpl(!startTpl)}>
+                  <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="#26231E" stroke-width="1.4" aria-hidden="true">
+                    <rect x="7" y="4" width="18" height="24" rx="2" />
+                    <rect x="10" y="8" width="12" height="4" rx="1" />
+                    <rect x="10" y="15" width="5" height="9" rx="1" />
+                    <rect x="17" y="15" width="5" height="9" rx="1" />
+                  </svg>
+                  雛形を使う
+                </button>
               </div>
-            )}
-          </div>
+              {startTpl && (
+                <div class="tpls">
+                  {templates.map((t) => (
+                    <button key={t.id} type="button" onClick={() => useTemplate(t)}>
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
-
-      {linkFrom && (
-        <div class="mapbar" role="status" style={{ position: "fixed", top: "auto", bottom: "24px" }}>
-          <span>つなぐ相手を押す</span>
-          <button type="button" class="btn small" onClick={() => setLinkFrom("")}>
-            やめる
-          </button>
-        </div>
-      )}
-      {sel && convOn && (
-        <div class="selbar" role="status" style={{ top: `${sel.top}px`, left: `${sel.left}px` }}>
-          <span>「{sel.text.length > 26 ? `${sel.text.slice(0, 26)}…` : sel.text}」</span>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              addQuote(sel.text);
-              window.getSelection()?.removeAllRanges();
-              setSel(null);
-            }}
-          >
-            ＋ ノートに入れる
-          </button>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
 function PalItem({ kind, name, dot, onAdd }: { kind: string; name: string; dot: string; onAdd: () => void }) {
   return (
     <button
+      class="pi pal"
       type="button"
-      class="opt"
       draggable
       onDragStart={(e) => {
         e.dataTransfer?.setData("text/plain", `kind:${kind}`);
@@ -783,9 +949,11 @@ function PalItem({ kind, name, dot, onAdd }: { kind: string; name: string; dot: 
       }}
       onClick={onAdd}
     >
-      <i class="dot" style={{ background: dot }} aria-hidden="true" />
-      <span>{name}</span>
-      <small aria-hidden="true">⋮⋮</small>
+      <span aria-hidden="true" style={`width:10px;height:10px;border-radius:3px;flex:none;background:${dot}`} />
+      <span style="flex:1">{name}</span>
+      <span class="gr" aria-hidden="true">
+        <IconPlus />
+      </span>
     </button>
   );
 }

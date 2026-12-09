@@ -1,9 +1,10 @@
-import { useEffect, useState } from "preact/hooks";
+import { Fragment, type RefObject } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
 import { Busy, Marks, toast } from "../ui";
 
-/** 分析：効く説明 ／ 会話だけのところ ／ 考えが変わったところ */
+/** 分析：効く説明 ／ 会話だけのところ ／ 考えが変わったところ（UI案「分析」の見た目） */
 
 interface Explain {
   id: number;
@@ -55,33 +56,58 @@ const CHG_COLOR: Record<string, [string, string]> = {
   逆になった: ["#FBE4E1", "#8A2B22"],
   理由が増えた: ["#E4F0E2", "#2B5A2E"],
 };
+const INK = "#26231E";
+const FAINT = "#B4AC9C";
+const RED = "#A8432A";
+
+/** 中身の幅が狭いとき（スマホなど）は、一覧と中身を縦に積む */
+const NARROW = 780;
+function useNarrow(): [RefObject<HTMLDivElement | null>, boolean] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setNarrow(el.clientWidth < NARROW);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, narrow];
+}
 
 export function Analysis({ route }: { route: Route }) {
   const tab = (route.path[1] as "fit" | "gap" | "chg") || "fit";
+  const [ref, narrow] = useNarrow();
   return (
-    <div class="page">
-      <div class="head">
-        <h1>分析</h1>
-        <div class="chips" role="tablist" aria-label="分析の種類">
+    <div class="wrap" ref={ref} style={narrow ? "padding:28px clamp(16px,4vw,32px) 48px;overflow-wrap:anywhere" : undefined}>
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <h1 class="serif" style="margin:0;font-size:26px;font-weight:600;color:#1E1B17">
+          分析
+        </h1>
+        <div class="seg" role="tablist" aria-label="分析の種類" style={narrow ? "border-radius:20px" : undefined}>
           {TABS.map(([k, name]) => (
-            <button key={k} type="button" class="chip" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
+            <button key={k} type="button" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
               {name}
             </button>
           ))}
         </div>
       </div>
-      {tab === "fit" && <Fit />}
-      {tab === "gap" && <Gaps />}
+      {tab === "fit" && <Fit narrow={narrow} />}
+      {tab === "gap" && <Gaps narrow={narrow} />}
       {tab === "chg" && <Changes />}
     </div>
   );
 }
 
-function Fit() {
+function Fit({ narrow }: { narrow: boolean }) {
   const [items, setItems] = useState<FitItem[] | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<number | null>(null);
   const [busy, setBusy] = useState<{ key: number; text: string } | null>(null);
+  const dt = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api
@@ -120,58 +146,76 @@ function Fit() {
       toast((e as Error).message);
     }
   };
+  // 縦に積んでいるときは、選んだ中身が見えるところまで送る
+  const pick = (key: number) => {
+    setSel(key);
+    if (narrow) requestAnimationFrame(() => dt.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
 
-  if (err) return <p class="err">{err}</p>;
-  if (!items) return <Busy text="読み込んでいます" />;
-  if (!items.length)
+  if (err || !items || !items.length)
     return (
-      <p class="muted">
-        ちがう会話で同じことを聞いているところは、まだ見つかっていません。会話を取り込むと、ここに並びます。
-      </p>
+      <div role="tabpanel" aria-label="効く説明">
+        {err ? (
+          <p class="err">{err}</p>
+        ) : !items ? (
+          <Busy text="読み込んでいます" />
+        ) : (
+          <p class="sub" style="font-size:14px">
+            ちがう会話で同じことを聞いているところは、まだ見つかっていません。会話を取り込むと、ここに並びます。
+          </p>
+        )}
+      </div>
     );
 
   const it = items.find((x) => x.key === sel) ?? items[0]!;
   const ex = it.explain;
   const isBusy = busy?.key === it.key;
   const tone = it.tone;
-  const FAINT = "#B4AC9C";
-  const RED = "#A8432A";
 
   return (
-    <div class="fit">
-      <div class="fit-list" role="listbox" aria-label="何度も聞いていること">
-        {items.map((x) => (
-          <button key={x.key} type="button" role="option" aria-selected={x.key === it.key} onClick={() => setSel(x.key)}>
-            <span class="q">{x.q}</span>
-            <span>
-              <Marks marks={x.marks} label={`${x.asked} 回聞いた${x.explain ? "、説明あり" : ""}`} />
-              {(x.tone === "ok" || x.tone === "again") && (
-                <span class="st" style={{ color: x.tone === "again" ? RED : "inherit" }}>
-                  {x.tone === "ok" ? "残った" : "また聞いた"}
-                </span>
-              )}
-            </span>
-          </button>
-        ))}
+    <div class="md" role="tabpanel" aria-label="効く説明" style={narrow ? "flex-direction:column" : undefined}>
+      <div class="ml" role="listbox" aria-label="何度も聞いていること" style={narrow ? "flex:none" : undefined}>
+        {items.map((x) => {
+          const st = x.tone === "ok" ? "残った" : x.tone === "again" ? "また聞いた" : "";
+          return (
+            <button key={x.key} class="mi" type="button" role="option" aria-selected={x.key === it.key} onClick={() => pick(x.key)}>
+              <span class="qq serif">{x.q}</span>
+              <span class="mr">
+                <Marks marks={x.marks} label={`${x.asked} 回聞いた${x.explain ? "、説明あり" : ""}`} />
+                {st && (
+                  <span class="st" style={`color:${x.tone === "again" ? RED : INK}`}>
+                    {st}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      <div class="fit-d">
-        <div>
-          <h2>{it.q}</h2>
-          <div style={{ display: "flex", gap: "10px", alignItems: "center", margin: "6px 0" }}>
-            <Marks marks={it.marks} />
-            <span class="meta">{it.meta}</span>
+      <div class="dt" ref={dt} style={narrow ? "padding:20px 0 8px;border-left:0;min-height:0;scroll-margin-top:64px" : undefined}>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <h2 class="serif" style="margin:0;font-size:23px;font-weight:600;line-height:1.45;color:#1E1B17">
+            {it.q}
+          </h2>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;color:#6B665C">
+            <span class="cs" aria-hidden="true">
+              {it.marks.map((m, i) => (
+                <i key={i} class={m} />
+              ))}
+            </span>
+            <span>{it.meta}</span>
           </div>
-          <details>
+          <details class="fold">
             <summary>聞いた会話</summary>
-            <div style={{ display: "grid", gap: "2px" }}>
+            <div style="display:flex;flex-direction:column;gap:6px;padding:4px 0 2px">
               {it.where.map((w, i) => (
-                <div key={i} style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                  <i class="dot o" aria-hidden="true" />
-                  <a href={`#/?focus=c${w.convId}`} style={{ textDecoration: "none" }}>
+                <div key={i} class="it">
+                  <i class="o" aria-hidden="true" style="width:10px;height:10px" />
+                  <a href={`#/?focus=c${w.convId}`} style="color:inherit;text-decoration:none">
                     {w.t}
                   </a>
-                  <span class="meta">{w.m}</span>
+                  <span class="w" style="white-space:nowrap">{w.m}</span>
                 </div>
               ))}
             </div>
@@ -180,17 +224,19 @@ function Fit() {
 
         {!ex && !it.wrong && !isBusy && (
           <div>
-            <button type="button" class="btn primary" onClick={() => make(it, false)}>
-              <i class="dot k" style={{ background: "transparent", borderColor: "#FBF9F4" }} aria-hidden="true" />
+            <button class="btn pri" type="button" onClick={() => make(it, false)} style="min-height:46px;padding:0 22px;font-size:15px;gap:10px">
+              <i class="k" aria-hidden="true" style="border-color:#F6F3EC" />
               効く説明を作る
             </button>
           </div>
         )}
+
         {isBusy && <Busy text={busy!.text} n={it.asked} />}
+
         {it.wrong && !isBusy && (
-          <div class="acts" role="status">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px;color:#4A4539" role="status">
             <span>「ちがう」と記録しました</span>
-            <button type="button" class="link" onClick={() => wrong(it, false)}>
+            <button class="btn q" type="button" onClick={() => wrong(it, false)} style="text-decoration:underline">
               元に戻す
             </button>
           </div>
@@ -198,74 +244,82 @@ function Fit() {
 
         {ex && !isBusy && (
           <>
-            <div class="cause" style={{ display: "grid", gap: "14px" }}>
-              <div>
-                <span class="lab">止まっている原因</span>
-                <p>{ex.cause}</p>
-                {ex.said.map((q, i) => (
-                  <span key={i} class="quote">
-                    {q.day ? md(q.day) : ""}「{q.text}」
-                  </span>
-                ))}
+            <div class="two" style={narrow ? "grid-template-columns:minmax(0,1fr);gap:18px" : undefined}>
+              <div class="blk">
+                <span class="lb">止まっている原因</span>
+                <p class="tx">{ex.cause}</p>
+                {ex.said.length > 0 && (
+                  <div class="qs">
+                    {ex.said.map((q, i) => (
+                      <span key={i} class="qc">
+                        {q.day ? md(q.day) : ""}「{q.text}」
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div>
-                <span class="lab">これまでの説明が効かなかった理由</span>
-                <p style={{ fontFamily: "var(--sans)", fontSize: "14.5px", margin: "4px 0 0" }}>{ex.why}</p>
+              <div class="blk">
+                <span class="lb">これまでの説明が効かなかった理由</span>
+                <p class="tx">{ex.why}</p>
               </div>
             </div>
-            <div class="made">
-              <div class="mh">
-                <i class="dot k" aria-hidden="true" />
-                <b style={{ fontFamily: "var(--serif)" }}>Nokoru が作った説明</b>
-                <span class="tag" style={{ background: "#ECE7DC", color: "#4A4539" }}>
-                  {ex.form}の形
-                </span>
+            <div class="box">
+              <div class="bh">
+                <i class="k" aria-hidden="true" />
+                <span>Nokoru が作った説明</span>
+                <span class="form">{ex.form}の形</span>
               </div>
               {ex.paras.map((p, i) => (
-                <p key={i}>{p}</p>
+                <p key={i} class="ex serif">
+                  {p}
+                </p>
               ))}
-              <div class="mf">
-                {ex.start.kind !== "none" && (
-                  <span class="meta">
-                    <i class={`dot ${ex.start.kind === "note" ? "f" : "o"}`} style={{ width: "7px", height: "7px", marginRight: "6px" }} aria-hidden="true" />
+              <div class="bf">
+                {ex.start.kind !== "none" && ex.start.label && (
+                  <span class="fromc">
+                    <i class={ex.start.kind === "note" ? "f" : "o"} aria-hidden="true" style="width:10px;height:10px" />
                     {ex.start.label}
                   </span>
                 )}
-                <span class="sp" />
+                <span style="flex:1" />
                 {tone !== "ok" && (
-                  <button type="button" class="btn ghost small" onClick={() => wrong(it, true)}>
+                  <button class="btn q" type="button" onClick={() => wrong(it, true)}>
                     ちがう
                   </button>
                 )}
                 {tone !== "ok" && (
-                  <button type="button" class="btn small" onClick={() => make(it, true)}>
+                  <button class="btn" type="button" onClick={() => make(it, true)}>
                     別の形で作り直す
                   </button>
                 )}
                 {tone !== "ok" ? (
-                  <button type="button" class="btn small primary" onClick={() => toNote(it)}>
+                  <button class="btn pri" type="button" onClick={() => toNote(it)}>
                     {tone === "again" ? "ノートを直す" : "ノートにする"}
                   </button>
                 ) : (
                   ex.noteId && (
-                    <a class="btn small" href={`#/page/${ex.noteId}`}>
+                    <a class="btn" href={`#/page/${ex.noteId}`}>
                       ノートを見る
                     </a>
                   )
                 )}
               </div>
             </div>
-            <div>
-              <span class="lab">そのあと</span>
-              <div class="timeline" style={{ marginTop: "6px" }}>
-                <span style={{ color: tone === "new" ? FAINT : "inherit", display: "inline-flex", gap: "6px", alignItems: "center" }}>
-                  <i class={`dot ${ex.noteId ? "f" : "o"}`} aria-hidden="true" />
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <span class="lb">そのあと</span>
+              <div class="tl" style="flex-wrap:wrap;row-gap:6px">
+                <span class="ts" style={`color:${tone === "new" ? FAINT : INK}${narrow ? ";white-space:normal" : ""}`}>
+                  <i class={ex.noteId ? "f" : "o"} aria-hidden="true" style="width:10px;height:10px" />
                   {it.after.t1}
                 </span>
-                <i class="arrow" aria-hidden="true" />
-                <span style={{ color: tone === "again" ? RED : tone === "new" ? FAINT : "#4A4539" }}>{it.after.t2}</span>
-                <i class="arrow" aria-hidden="true" />
-                <span style={{ color: tone === "ok" ? "inherit" : FAINT, fontWeight: tone === "ok" ? 600 : 400 }}>{it.after.t3}</span>
+                <i class="ln" aria-hidden="true" />
+                <span class="ts" style={`color:${tone === "again" ? RED : tone === "new" ? FAINT : "#4A4539"}${narrow ? ";white-space:normal" : ""}`}>
+                  {it.after.t2}
+                </span>
+                <i class="ln" aria-hidden="true" />
+                <span class="ts" style={`color:${tone === "ok" ? INK : FAINT};font-weight:${tone === "ok" ? 600 : 400}${narrow ? ";white-space:normal" : ""}`}>
+                  {it.after.t3}
+                </span>
               </div>
             </div>
           </>
@@ -275,7 +329,7 @@ function Fit() {
   );
 }
 
-function Gaps() {
+function Gaps({ narrow }: { narrow: boolean }) {
   const [gaps, setGaps] = useState<Gap[] | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -285,36 +339,58 @@ function Gaps() {
       .then(setGaps)
       .catch((e: Error) => setErr(e.message));
   }, []);
-  if (err) return <p class="err">{err}</p>;
-  if (!gaps) return <Busy text="読み込んでいます" />;
-  if (!gaps.length) return <p class="muted">会話だけで終わっているところはありません。</p>;
+  if (err || !gaps || !gaps.length)
+    return (
+      <div role="tabpanel" aria-label="会話だけで終わっているところ">
+        {err ? (
+          <p class="err">{err}</p>
+        ) : !gaps ? (
+          <Busy text="読み込んでいます" />
+        ) : (
+          <p class="sub" style="font-size:14px">
+            会話だけで終わっているところはありません。
+          </p>
+        )}
+      </div>
+    );
   return (
-    <div role="tabpanel" aria-label="会話だけで終わっているところ">
-      <p class="meta" style={{ marginTop: 0 }}>
-        ● ノート ・ ○ ノートにしていない会話
-      </p>
+    <div class="list" role="tabpanel" aria-label="会話だけで終わっているところ">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:0 4px 12px;font-size:12px;color:#8E887C">
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <i class="f" aria-hidden="true" style="width:10px;height:10px" />
+          ノート
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <i class="o" aria-hidden="true" style="width:10px;height:10px" />
+          ノートにしていない会話
+        </span>
+      </div>
       {gaps.map((g) => (
-        <div key={g.id}>
-          <button type="button" class="gap-row" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)}>
-            <span>{g.name}</span>
-            <Marks marks={[...Array(Math.min(g.notes, 12)).fill("f"), ...Array(Math.min(g.open, 16)).fill("o")]} label={`会話だけ ${g.open}、ノート ${g.notes}`} />
+        <Fragment key={g.id}>
+          <button class="row" type="button" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)} style="min-height:72px;box-sizing:border-box">
+            <span class="th serif">{g.name}</span>
+            <span class="cs" style="flex:1" role="img" aria-label={`会話だけ ${g.open}、ノート ${g.notes}`}>
+              {[...Array<string>(Math.min(g.notes, 12)).fill("f"), ...Array<string>(Math.min(g.open, 16)).fill("o")].map((m, i) => (
+                <i key={i} class={m} aria-hidden="true" />
+              ))}
+            </span>
           </button>
           {open === g.id && (
-            <div class="gap-list">
+            <div class="open" style={narrow ? undefined : "padding-left:104px"}>
               {g.convs.map((c) => (
-                <div key={c.id}>
-                  <i class="dot o" aria-hidden="true" />
-                  <span style={{ flex: 1 }}>{c.t}</span>
-                  <span class="meta">{c.m}</span>
-                  <a class="link" href={`#/page/new?conv=${c.id}`}>
+                <div key={c.id} class="it">
+                  <i class="o" aria-hidden="true" style="width:10px;height:10px" />
+                  <span>{c.t}</span>
+                  <span class="w" style="white-space:nowrap">{c.m}</span>
+                  <a class="btn q" href={`#/page/new?conv=${c.id}`} style="min-height:30px;font-size:13px">
                     ノートにする
                   </a>
                 </div>
               ))}
-              {g.open > g.convs.length && <span class="meta">ほか {g.open - g.convs.length} 件</span>}
+              {g.open > g.convs.length && <span style="font-size:12px;color:#8E887C">ほか {g.open - g.convs.length} 件</span>}
             </div>
           )}
-        </div>
+        </Fragment>
       ))}
     </div>
   );
@@ -338,41 +414,51 @@ function Changes() {
   useEffect(() => {
     void load(false);
   }, []);
-  if (err) return <p class="err">{err}</p>;
-  if (list === undefined) return <Busy text="読み込んでいます" />;
-  if (busy) return <Busy text="同じテーマのノートどうしを読み比べています" />;
-  if (list === null)
+  if (err || list === undefined || busy || !list || !list.length)
     return (
-      <div style={{ display: "grid", gap: "10px", justifyItems: "start" }}>
-        <p class="muted" style={{ margin: 0 }}>
-          同じテーマのノートを古い順に読み比べて、考えが変わったところを探します。
-        </p>
-        <button type="button" class="btn primary" onClick={() => load(true)}>
-          考えの変化を調べる
-        </button>
+      <div role="tabpanel" aria-label="考えが変わったところ">
+        {err ? (
+          <p class="err">{err}</p>
+        ) : list === undefined ? (
+          <Busy text="読み込んでいます" />
+        ) : busy ? (
+          <Busy text="同じテーマのノートどうしを読み比べています" />
+        ) : list === null ? (
+          <div style="display:flex;flex-direction:column;align-items:flex-start;gap:12px">
+            <p class="sub" style="font-size:14px">
+              同じテーマのノートを古い順に読み比べて、考えが変わったところを探します。
+            </p>
+            <button class="btn pri" type="button" onClick={() => load(true)}>
+              考えの変化を調べる
+            </button>
+          </div>
+        ) : (
+          <p class="sub" style="font-size:14px">
+            考えが変わったところは、まだ見つかっていません。
+          </p>
+        )}
       </div>
     );
-  if (!list.length) return <p class="muted">考えが変わったところは、まだ見つかっていません。</p>;
   return (
-    <div role="tabpanel" aria-label="考えが変わったところ">
+    <div class="list" role="tabpanel" aria-label="考えが変わったところ">
       {list.map((c, i) => {
         const [bg, ink] = CHG_COLOR[c.kind] ?? ["#ECE7DC", "#4A4539"];
         return (
           <div key={i} class="chg">
             <span />
-            <span style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-              <span class="tag" style={{ background: bg, color: ink }}>
+            <span style="display:flex;align-items:center;gap:10px">
+              <span class="tag" style={`background:${bg};color:${ink}`}>
                 {c.kind}
               </span>
-              <span class="meta">{c.theme}</span>
+              <span style="font-size:12px;color:#8E887C">{c.theme}</span>
             </span>
             <span class="d">{c.d0}</span>
-            <span class="muted">{c.before}</span>
+            <span class="old serif">{c.before}</span>
             <span class="d">{c.d1}</span>
-            <span style={{ fontWeight: 600 }}>{c.after}</span>
+            <span class="nw serif">{c.after}</span>
             <span />
             <span>
-              <a class="link" href={`#/compare/${c.noteId}`}>
+              <a class="btn q" href={`#/compare/${c.noteId}`} style="min-height:30px;font-size:13px;padding:0 10px;margin-left:-10px">
                 過去と比べる
               </a>
             </span>
