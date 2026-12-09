@@ -18,7 +18,7 @@ import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
-import { chooseParent, fold, hide, mapView, merge, moveNode, moveToTheme, recordImport, undo, UserError } from "./map.js";
+import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
 import { createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
@@ -116,6 +116,10 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "点"), req.body?.parent ? str(req.body.parent, "親") : null) }));
   app.post("/api/map/move", (req, res) => {
     moveNode(db, str(req.body?.ref, "点"), Number(req.body?.x), Number(req.body?.y));
+    res.json({ ok: true });
+  });
+  app.post("/api/map/theme-pos", (req, res) => {
+    moveTheme(db, num(req.body?.theme), Number(req.body?.cx), Number(req.body?.cy));
     res.json({ ok: true });
   });
   app.post("/api/map/theme", (req, res) =>

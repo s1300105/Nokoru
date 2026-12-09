@@ -24,7 +24,7 @@ export interface MapNode {
 }
 
 export function mapView(db: DB) {
-  const themes = db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[];
+  const themes = db.prepare("SELECT id, name, cx, cy FROM themes ORDER BY id").all() as { id: number; name: string; cx: number | null; cy: number | null }[];
   const convs = db.prepare("SELECT * FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as ConvRow[];
   const notes = db.prepare("SELECT id, title, day, theme_id, parent, folded, x, y, pinned FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
     id: number;
@@ -60,7 +60,9 @@ export function mapView(db: DB) {
   for (const c of convs) count.set(c.theme_id!, (count.get(c.theme_id!) ?? 0) + 1);
   for (const n of notes) count.set(n.theme_id, (count.get(n.theme_id) ?? 0) + 1);
   // 点のあるテーマと、空でも「その他」（テーマを決めていない点の入り先・ドラッグで落とせる場所）
-  const circles = packCircles(themes.filter((t) => count.get(t.id) || t.name === OTHER).map((t) => ({ id: t.id, name: t.name, n: count.get(t.id) ?? 0 })));
+  const circles = packCircles(
+    themes.filter((t) => count.get(t.id) || t.name === OTHER).map((t) => ({ id: t.id, name: t.name, n: count.get(t.id) ?? 0, at: t.cx === null || t.cy === null ? null : { x: t.cx, y: t.cy } })),
+  );
   const byTheme = new Map(circles.map((c) => [c.id, c]));
   const at = (theme: number, x: number, y: number) => {
     const c = byTheme.get(theme)!;
@@ -186,14 +188,45 @@ function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number;
   }
 }
 
-/** テーマの塊を、大きいものから順に、重ならないよう渦巻き状に並べる */
-function packCircles(themes: { id: number; name: string; n: number }[]) {
+/** テーマの円どうしのすきま */
+const CIRCLE_GAP = 26;
+const radiusOf = (n: number) => Math.round(46 + 30 * Math.sqrt(n));
+
+/**
+ * テーマの塊を並べる。自分で動かした円（at）はその位置に置き、ほかは大きいものから順に、重ならないよう渦巻き状に並べる。
+ * 動かした円も、点が増えて大きくなり重なったときは、見せるときだけ押し離す。
+ */
+function packCircles(themes: { id: number; name: string; n: number; at: { x: number; y: number } | null }[]) {
   const out: { id: number; name: string; n: number; cx: number; cy: number; r: number }[] = [];
-  const sorted = [...themes].sort((a, b) => b.n - a.n || a.id - b.id);
+  for (const t of themes) if (t.at) out.push({ id: t.id, name: t.name, n: t.n, cx: t.at.x, cy: t.at.y, r: radiusOf(t.n) });
+  for (let it = 0; it < 100; it++) {
+    let moved = false;
+    for (let i = 0; i < out.length; i++)
+      for (let j = i + 1; j < out.length; j++) {
+        const a = out[i]!;
+        const b = out[j]!;
+        const need = a.r + b.r + CIRCLE_GAP;
+        let dx = b.cx - a.cx;
+        let dy = b.cy - a.cy;
+        let d = Math.hypot(dx, dy);
+        if (d >= need - 1) continue; // 丸めの分はゆるす
+        if (d < 0.01) [dx, dy, d] = [1, 0, 1];
+        const push = (need - d) / 2 / d;
+        a.cx -= dx * push;
+        a.cy -= dy * push;
+        b.cx += dx * push;
+        b.cy += dy * push;
+        moved = true;
+      }
+    if (!moved) break;
+  }
+  for (const o of out) [o.cx, o.cy] = [Math.round(o.cx), Math.round(o.cy)];
+  const sorted = themes.filter((t) => !t.at).sort((a, b) => b.n - a.n || a.id - b.id);
   for (const t of sorted) {
-    const r = Math.round(46 + 30 * Math.sqrt(t.n));
+    const r = radiusOf(t.n);
+    const c = { id: t.id, name: t.name, n: t.n, r };
     if (!out.length) {
-      out.push({ ...t, cx: 0, cy: 0, r });
+      out.push({ ...c, cx: 0, cy: 0 });
       continue;
     }
     for (let k = 1; k < 4000; k++) {
@@ -201,8 +234,8 @@ function packCircles(themes: { id: number; name: string; n: number }[]) {
       const d = k * 2.2;
       const cx = Math.round(Math.cos(a) * d * 1.35);
       const cy = Math.round(Math.sin(a) * d);
-      if (out.every((o) => Math.hypot(o.cx - cx, o.cy - cy) >= o.r + r + 26)) {
-        out.push({ ...t, cx, cy, r });
+      if (out.every((o) => Math.hypot(o.cx - cx, o.cy - cy) >= o.r + r + CIRCLE_GAP)) {
+        out.push({ ...c, cx, cy });
         break;
       }
     }
@@ -346,6 +379,25 @@ export function moveToTheme(db: DB, r: string, themeId: number, x: number, y: nu
   })();
   logReaction(db, { stype: "map", target: r, reaction: "theme", userText: String(to.id) });
   return logOp(db, "theme", r, before);
+}
+
+/**
+ * テーマの円ごと動かす（cx, cy は地図の座標）。ほかの円と重なる位置には置けない。
+ * ほかの円は、いま見えている位置のまま止める（1つ動かしたとき、ほかが並べ直されて動かないように）。
+ */
+export function moveTheme(db: DB, themeId: number, cx: number, cy: number): void {
+  const view = mapView(db);
+  const c = view.themes.find((t) => t.id === themeId);
+  if (!c) throw new UserError("テーマが見つかりません。");
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new UserError("位置が正しくありません。");
+  const [x, y] = [Math.round(cx), Math.round(cy)];
+  // 丸めの分だけ 1 ゆるめる
+  if (view.themes.some((o) => o.id !== themeId && Math.hypot(o.cx - x, o.cy - y) < o.r + c.r + CIRCLE_GAP - 1)) throw new UserError("ほかのテーマと重なります。");
+  const set = db.prepare("UPDATE themes SET cx = ?, cy = ? WHERE id = ?");
+  db.transaction(() => {
+    for (const o of view.themes) set.run(o.cx, o.cy, o.id);
+    set.run(x, y, themeId);
+  })();
 }
 
 export function undo(db: DB, opId: number): void {

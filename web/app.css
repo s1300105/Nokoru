@@ -39,6 +39,9 @@ html,body{margin:0}
 .s-home .stage{min-height:100vh;padding:0;overflow:hidden;touch-action:none}
 .s-home .stage>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .s-home .nd{z-index:1}
+/* テーマの名前は、円ごと動かすときのつまみ */
+.s-home .th{pointer-events:auto;cursor:grab;padding:4px 10px;margin-top:-4px;z-index:2;user-select:none;-webkit-user-select:none}
+.s-home .th:active{cursor:grabbing}
 
 /* テーマ別の要点：右の「次の会話に持っていく」（UI案の線と余白。スマホでは上に線） */
 .s-brief .give{border-left:1px solid #E4DFD3;padding:4px 0 16px 28px}

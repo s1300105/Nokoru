@@ -32,6 +32,28 @@ const FAINT = "#8E887C";
 /** 地図を動かさない場所（メニュー・分析・取り込み・知らせの帯） */
 const KEEP = ".menu,.panel,.imp,.bar2";
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
+/** テーマの円どうしのすきま（サーバーの並べ方と同じ） */
+const GAP = 26;
+type Circle = { id: number; cx: number; cy: number; r: number };
+/** 円を (x, y) に置きたいとき、ほかの円と重なるなら、重ならないところまで押し出す。どうしても重なるなら null */
+const clear = (x: number, y: number, r: number, others: Circle[]) => {
+  let p = { x, y };
+  for (let it = 0; it < 40; it++) {
+    let hit = false;
+    for (const o of others) {
+      const need = o.r + r + GAP + 0.5;
+      let dx = p.x - o.cx;
+      let dy = p.y - o.cy;
+      let d = Math.hypot(dx, dy);
+      if (d >= need) continue;
+      if (d < 0.01) [dx, dy, d] = [1, 0, 1];
+      p = { x: o.cx + (dx / d) * need, y: o.cy + (dy / d) * need };
+      hit = true;
+    }
+    if (!hit) return p;
+  }
+  return null;
+};
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
@@ -63,15 +85,27 @@ export function Home({ route }: { route: Route }) {
   // ドラッグ中・確かめ中の点の位置（見えている地図の座標）と、ほかのテーマへ移すかの確かめ
   const [hold, setHold] = useState<{ ref: string; x: number; y: number } | null>(null);
   const [ask, setAsk] = useState<{ ref: string; theme: number } | null>(null);
+  // 円ごと運んでいるテーマの中心（見えている地図の座標）
+  const [tHold, setTHold] = useState<{ id: number; cx: number; cy: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
   const portrait = size.w < size.h * 0.85;
   const data = useMemo(() => {
-    const d = raw && portrait ? flip(raw) : raw;
+    let d = raw && portrait ? flip(raw) : raw;
+    const t0 = d && tHold ? d.themes.find((t) => t.id === tHold.id) : undefined;
+    if (d && tHold && t0) {
+      // 円を運んでいる間は、中の点も同じだけずらす
+      const [dx, dy] = [tHold.cx - t0.cx, tHold.cy - t0.cy];
+      d = {
+        ...d,
+        themes: d.themes.map((t) => (t.id === tHold.id ? { ...t, cx: tHold.cx, cy: tHold.cy } : t)),
+        nodes: d.nodes.map((n) => (n.theme === tHold.id ? { ...n, x: n.x + dx, y: n.y + dy } : n)),
+      };
+    }
     if (!d || !hold) return d;
     return { ...d, nodes: d.nodes.map((n) => (n.ref === hold.ref ? { ...n, x: hold.x, y: hold.y } : n)) };
-  }, [raw, portrait, hold]);
+  }, [raw, portrait, hold, tHold]);
   /** 見せている座標を、保存している向きに戻す（縦長の画面では x と y を入れ替えている） */
   const unflip = (p: { x: number; y: number }) => (portrait ? { x: p.y, y: p.x } : { x: p.x, y: p.y });
 
@@ -173,8 +207,23 @@ export function Home({ route }: { route: Route }) {
   const start = useRef<{ x: number; y: number; vb: VB; dist: number } | null>(null);
   // 点を押したまま動かすと、その点を運ぶ（5px 動くまではふつうに押しただけ）
   const nodeDrag = useRef<{ ref: string; id: number; sx: number; sy: number; x: number; y: number; on: boolean } | null>(null);
+  // テーマの名前を押したまま動かすと、円ごと運ぶ
+  const themeDrag = useRef<{ id: number; pid: number; sx: number; sy: number; cx: number; cy: number; on: boolean } | null>(null);
+  /** 運んでいる円の置き場所（ほかの円と重ならないよう押し出したあと） */
+  const themeAt = (d: NonNullable<typeof themeDrag.current>, e: PointerEvent) => {
+    const t = data?.themes.find((c) => c.id === d.id);
+    if (!t) return null;
+    return clear(d.cx + (e.clientX - d.sx) / scale, d.cy + (e.clientY - d.sy) / scale, t.r, data!.themes.filter((c) => c.id !== d.id));
+  };
   const onDown = (e: PointerEvent) => {
-    if (!vb || nodeDrag.current || (e.target as Element).closest?.(KEEP)) return;
+    if (!vb || nodeDrag.current || themeDrag.current || (e.target as Element).closest?.(KEEP)) return;
+    const th = (e.target as Element).closest?.(".th") as HTMLElement | null;
+    const tc = th ? data?.themes.find((t) => t.id === Number(th.dataset.theme)) : undefined;
+    if (tc && !hold && !tHold && !parFrom && !mergeFrom && pointers.current.size === 0) {
+      themeDrag.current = { id: tc.id, pid: e.pointerId, sx: e.clientX, sy: e.clientY, cx: tc.cx, cy: tc.cy, on: false };
+      moved.current = false;
+      return;
+    }
     const nd = (e.target as Element).closest?.(".nd") as HTMLElement | null;
     const n = nd ? g.byRef.get(nd.dataset.ref ?? "") : undefined;
     if (n && !hold && !parFrom && !mergeFrom && pointers.current.size === 0) {
@@ -189,6 +238,20 @@ export function Home({ route }: { route: Route }) {
     moved.current = false;
   };
   const onMove = (e: PointerEvent) => {
+    const td = themeDrag.current;
+    if (td) {
+      if (e.pointerId !== td.pid) return;
+      if (!td.on && Math.hypot(e.clientX - td.sx, e.clientY - td.sy) < 5) return;
+      if (!td.on) {
+        td.on = true;
+        moved.current = true;
+        box.current?.setPointerCapture?.(e.pointerId);
+        setMenu(false);
+      }
+      const p = themeAt(td, e);
+      if (p) setTHold({ id: td.id, cx: p.x, cy: p.y });
+      return;
+    }
     const nd = nodeDrag.current;
     if (nd) {
       if (e.pointerId !== nd.id) return;
@@ -231,6 +294,27 @@ export function Home({ route }: { route: Route }) {
     setVb({ ...start.current.vb, x: start.current.vb.x - dx / s, y: start.current.vb.y - dy / s });
   };
   const onUp = (e: PointerEvent) => {
+    const td = themeDrag.current;
+    if (td) {
+      if (e.pointerId !== td.pid) return;
+      themeDrag.current = null;
+      if (!td.on) return;
+      const p = e.type === "pointercancel" ? null : themeAt(td, e) ?? (tHold ? { x: tHold.cx, y: tHold.cy } : null);
+      if (!p) return setTHold(null);
+      setTHold({ id: td.id, cx: p.x, cy: p.y });
+      void (async () => {
+        try {
+          const q = unflip(p);
+          await api.post("/api/map/theme-pos", { theme: td.id, cx: q.x, cy: q.y });
+          await load();
+        } catch (err) {
+          toast((err as Error).message);
+        } finally {
+          setTHold(null);
+        }
+      })();
+      return;
+    }
     const nd = nodeDrag.current;
     if (nd) {
       if (e.pointerId !== nd.id) return;
@@ -644,7 +728,7 @@ export function Home({ route }: { route: Route }) {
               r={t.r}
               fill="#EDE8DD"
               opacity={dim}
-              stroke={t.id === overT?.id ? ACCENT : "none"}
+              stroke={t.id === overT?.id ? ACCENT : t.id === tHold?.id ? INK : "none"}
               stroke-width={2}
               stroke-dasharray="6 5"
             />
@@ -697,7 +781,13 @@ export function Home({ route }: { route: Route }) {
         data.themes.map((t) => {
           const p = S(t.cx, t.cy - t.r + 14);
           return (
-            <span key={`t${t.id}`} class="ml serif" style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}`}>
+            <span
+              key={`t${t.id}`}
+              class="ml serif th"
+              data-theme={t.id}
+              title="ドラッグで円ごと動かせます"
+              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}`}
+            >
               {t.name}
             </span>
           );

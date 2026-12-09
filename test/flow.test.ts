@@ -10,10 +10,11 @@ import { groupBySimilarity } from "../src/convs/bulk.js";
 import { importConv } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
-import { chooseParent, hide, mapView, merge, moveNode, moveToTheme, recordImport, undo } from "../src/map.js";
+import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
 import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/notes.js";
 import { seal, unseal } from "../src/secret.js";
-import { openDb } from "../src/db.js";
+import Database from "better-sqlite3";
+import { MIGRATIONS, openDb } from "../src/db.js";
 import { importSample, setup } from "./helpers.js";
 
 const part = (key: string, kind: string, text: string, i: number): PartIn => ({ key, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null });
@@ -108,17 +109,42 @@ describe("地図", () => {
   });
 });
 
+describe("テーマの円を動かす", () => {
+  it("円ごと動き、中の点もついてくる。ほかの円とは重ならず、ほかの円は動かない", async () => {
+    const ctx = setup();
+    await importSample(ctx);
+    const m = mapView(ctx.db);
+    const t = m.themes[0]!;
+    const far = Math.round(Math.max(...m.themes.map((o) => Math.hypot(o.cx, o.cy) + o.r)) + t.r + 100);
+    moveTheme(ctx.db, t.id, far, 0);
+    const m2 = mapView(ctx.db);
+    expect(m2.themes.find((o) => o.id === t.id)).toMatchObject({ cx: far, cy: 0 });
+    for (const o of m.themes) if (o.id !== t.id) expect(m2.themes.find((x) => x.id === o.id)).toMatchObject({ cx: o.cx, cy: o.cy });
+    for (const n of m.nodes.filter((v) => v.theme === t.id)) {
+      const after = m2.nodes.find((v) => v.ref === n.ref)!;
+      expect([after.x - n.x, after.y - n.y]).toEqual([far - t.cx, 0 - t.cy]);
+    }
+    // ほかの円に重なる位置へは置けない
+    const other = m2.themes.find((o) => o.id !== t.id)!;
+    expect(() => moveTheme(ctx.db, t.id, other.cx + 5, other.cy)).toThrow(/重なります/);
+    // 中身が増えて大きくなっても、円どうしは重ならない
+    for (const a of m2.themes) for (const b of m2.themes) if (a.id < b.id) expect(Math.hypot(a.cx - b.cx, a.cy - b.cy)).toBeGreaterThanOrEqual(a.r + b.r + 25);
+    ctx.db.close();
+  });
+});
+
 describe("テーマを決めていない点", () => {
   it("前に入れた、テーマのない点と「分類できなかったもの」は「その他」に入り、地図に載る", () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), "nokoru-")), "t.sqlite");
-    let db = openDb(file);
+    // 「その他」を入れる前（2つめの変更まで）のデータベースを作る
+    let db = new Database(file);
+    db.exec(MIGRATIONS[0]! + MIGRATIONS[1]!);
     const add = (title: string, theme: number | null) =>
       db
         .prepare("INSERT INTO convs(source, ai, fingerprint, title, theme_id, day, imported_at) VALUES ('paste', 'AI', ?, ?, ?, '2026-12-01', '2026-12-01')")
         .run(title, title, theme);
     add("テーマなし", null);
     add("分けられなかった", Number(db.prepare("INSERT INTO themes(name, created_at) VALUES ('分類できなかったもの', '')").run().lastInsertRowid));
-    db.prepare("DELETE FROM themes WHERE name = 'その他'").run();
     db.pragma("user_version = 2");
     db.close();
     db = openDb(file);

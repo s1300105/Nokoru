@@ -12,7 +12,7 @@ export type DB = Database.Database;
  *   ● notes … 新規ページで自分で組んだノート
  * 地図の点は 'c12' / 'n5' のような文字列（ref）で指す。
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
@@ -229,6 +229,11 @@ const MIGRATIONS: string[] = [
   -- 「その他」は空でも地図に出すので、はじめから作っておく
   INSERT INTO themes(name, created_at)
     SELECT 'その他', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS (SELECT 1 FROM themes WHERE name = 'その他');
+  `,
+  `
+  -- 地図でテーマの円を自分で動かしたら、その中心（地図の座標）。NULL なら自動で並べる
+  ALTER TABLE themes ADD COLUMN cx REAL;
+  ALTER TABLE themes ADD COLUMN cy REAL;
   `,
 ];
 
