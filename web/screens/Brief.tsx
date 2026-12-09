@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, md, track } from "../api";
+import { api, track } from "../api";
 import { go, type Route } from "../route";
 import { Busy } from "../ui";
 
@@ -90,134 +90,174 @@ export function Brief({ route }: { route: Route }) {
 
   if (err)
     return (
-      <div class="page">
-        <p class="err">{err}</p>
-      </div>
+      <>
+        <div class="top">
+          <span>テーマ別の要点</span>
+        </div>
+        <div class="page" style="max-width:1200px">
+          <p class="err">{err}</p>
+        </div>
+      </>
     );
   if (themes && themes.length === 0)
     return (
-      <div class="page">
-        <h1>テーマ別の要点</h1>
-        <p class="muted">保存したノートがまだありません。ノートを保存すると、テーマごとの要点がここにまとまります。</p>
-      </div>
+      <>
+        <div class="top">
+          <span>テーマ別の要点</span>
+        </div>
+        <div class="page" style="max-width:1200px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <h1 class="pt">テーマ別の要点</h1>
+            <p class="sub">保存したノートがまだありません。ノートを保存すると、テーマごとの要点がここにまとまります。</p>
+          </div>
+        </div>
+      </>
     );
 
   return (
-    <div class="page">
-      <div class="meta" style={{ marginBottom: "10px" }}>
-        テーマ別の要点{b ? ` / ${b.name}` : ""}
+    <>
+      <div class="top">
+        <span>テーマ別の要点{b ? ` / ${b.name}` : ""}</span>
       </div>
-      <div class="head">
-        <div>
-          <h1>{b ? `${b.name}の要点` : "テーマ別の要点"}</h1>
-          {b && (
-            <p class="meta" style={{ margin: "4px 0 0" }}>
-              ノート {b.count} 件から ・ {md(b.updated)} 更新
-            </p>
-          )}
-        </div>
-        <div class="chips" role="group" aria-label="テーマ">
-          {(themes ?? []).map((t) => (
-            <button key={t.id} type="button" class="chip" aria-pressed={t.id === themeId} onClick={() => go(`#/themes/${t.id}`, true)}>
-              {t.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      {!b && <Busy text="ノートから要点を集めています" />}
-      {b && (
-        <div class="brief">
-          <article>
-            {ORDER.filter((k) => b.secs[k].length).map((k) => (
-              <section key={k}>
-                <h2>
-                  <span class="tag" style={{ background: SEC[k].bg, color: SEC[k].ink, fontSize: "13px", padding: "1px 12px" }}>
-                    {SEC[k].title}
-                  </span>
-                </h2>
-                {b.secs[k].map((i, n) => (
-                  <div key={n} class="it">
-                    <span>{i.text}</span>
-                    <a href={`#/page/${i.noteId}`}>{i.src}</a>
-                  </div>
-                ))}
-              </section>
-            ))}
-            {ORDER.every((k) => !b.secs[k].length) && <p class="muted">このテーマのノートには、まとめ・根拠・問いがまだありません。</p>}
-          </article>
-          <aside class="give" aria-labelledby="cx-give">
-            <h2 id="cx-give">次の会話に持っていく</h2>
-            <div style={{ display: "grid", gap: "4px" }}>
-              <label for="cx-fmt" class="lab">
-                渡し方
-              </label>
-              <select
-                id="cx-fmt"
-                value={fmt}
-                onChange={(e) => {
-                  setFmt(e.currentTarget.value);
-                  setCopied(false);
-                }}
-              >
-                <option value="paste">会話の最初に貼る</option>
-                <option value="project">Claude のプロジェクトの指示に入れる</option>
-                <option value="custom">ChatGPT のカスタム指示に入れる（短め）</option>
-              </select>
-            </div>
-            <div style={{ display: "grid", gap: "4px" }}>
-              <label for="cx-q" class="lab">
-                相談したいこと（任意）
-              </label>
-              <textarea
-                id="cx-q"
-                rows={3}
-                value={q}
-                onInput={(e) => {
-                  setQ(e.currentTarget.value);
-                  setCopied(false);
-                }}
-                placeholder="書くと、最後に「相談したいこと」として入ります"
-              />
-            </div>
-            <details>
-              <summary>オプション</summary>
-              <div style={{ display: "grid", gap: "4px" }}>
-                <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <input
-                    type="checkbox"
-                    checked={incQ}
-                    onChange={() => {
-                      setIncQ(!incQ);
-                      setCopied(false);
-                    }}
-                  />
-                  残っている問いも入れる
-                </label>
-                <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <input
-                    type="checkbox"
-                    checked={incChg}
-                    onChange={() => {
-                      setIncChg(!incChg);
-                      setCopied(false);
-                    }}
-                  />
-                  前と変わったことも入れる
-                </label>
-              </div>
-            </details>
-            <div style={{ display: "grid", gap: "6px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span class="meta">{out.length} 文字</span>
-                <button type="button" class="btn small" onClick={copy}>
-                  {copied ? "コピーしました" : "コピー"}
+      <div class="page" style="max-width:1200px">
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <h1 class="pt">{b ? `${b.name}の要点` : "テーマ別の要点"}</h1>
+            {b && (
+              <p class="sub">
+                ノート {b.count} 件から ・ {b.updated.replace(/-/g, "/")} 更新
+              </p>
+            )}
+          </div>
+          <div role="group" aria-label="テーマ" style="display:flex;flex-wrap:wrap;gap:6px">
+            {(themes ?? []).map((t) => {
+              const on = t.id === themeId;
+              return (
+                <button
+                  key={t.id}
+                  class="fchip"
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => go(`#/themes/${t.id}`, true)}
+                  style={on ? "background:#1E1B17;color:#FBF9F4;border:1px solid #1E1B17" : "background:#FBF9F4;color:#5E594F;border:1px solid #DCD6C9"}
+                >
+                  {t.name}
                 </button>
-              </div>
-              <pre>{out}</pre>
-            </div>
-          </aside>
+              );
+            })}
+          </div>
         </div>
-      )}
-    </div>
+        {!b && <Busy text="ノートから要点を集めています" />}
+        {b && (
+          <div style="display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start">
+            <article style="flex:3 1 460px;min-width:0;display:flex;flex-direction:column">
+              {ORDER.filter((k) => b.secs[k].length).map((k) => (
+                <section key={k} class="sec">
+                  <h2>
+                    <span class="tag" style={`background:${SEC[k].bg};color:${SEC[k].ink}`}>
+                      {SEC[k].title}
+                    </span>
+                  </h2>
+                  {b.secs[k].map((i, n) => (
+                    <div key={n} class="li">
+                      <span>{i.text}</span>
+                      <a class="src" href={`#/page/${i.noteId}`}>
+                        {i.src}
+                      </a>
+                    </div>
+                  ))}
+                </section>
+              ))}
+              {ORDER.every((k) => !b.secs[k].length) && (
+                <p class="sub" style="padding-top:14px">
+                  このテーマのノートには、まとめ・根拠・問いがまだありません。
+                </p>
+              )}
+            </article>
+            <aside
+              aria-labelledby="cx-give"
+              style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px;border-left:1px solid #E4DFD3;padding:4px 0 16px 28px"
+            >
+              <h2 id="cx-give" class="h2">
+                次の会話に持っていく
+              </h2>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <label for="cx-fmt" style="font-size:13px;color:#6B665C">
+                  渡し方
+                </label>
+                <select
+                  id="cx-fmt"
+                  value={fmt}
+                  onChange={(e) => {
+                    setFmt(e.currentTarget.value);
+                    setCopied(false);
+                  }}
+                  style="width:100%"
+                >
+                  <option value="paste">会話の最初に貼る</option>
+                  <option value="project">Claude のプロジェクトの指示に入れる</option>
+                  <option value="custom">ChatGPT のカスタム指示に入れる（短め）</option>
+                </select>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <label for="cx-q" style="font-size:13px;color:#6B665C">
+                  相談したいこと（任意）
+                </label>
+                <textarea
+                  id="cx-q"
+                  value={q}
+                  onInput={(e) => {
+                    setQ(e.currentTarget.value);
+                    setCopied(false);
+                  }}
+                  placeholder="書くと、最後に「相談したいこと」として入ります"
+                  style="min-height:64px;font-size:14px"
+                />
+              </div>
+              <details class="fold">
+                <summary>オプション</summary>
+                <div style="display:flex;flex-direction:column;padding-top:4px">
+                  <label class="ck">
+                    <input
+                      type="checkbox"
+                      checked={incQ}
+                      onChange={() => {
+                        setIncQ(!incQ);
+                        setCopied(false);
+                      }}
+                    />
+                    残っている問いも入れる
+                  </label>
+                  <label class="ck">
+                    <input
+                      type="checkbox"
+                      checked={incChg}
+                      onChange={() => {
+                        setIncChg(!incChg);
+                        setCopied(false);
+                      }}
+                    />
+                    前と変わったことも入れる
+                  </label>
+                </div>
+              </details>
+              <div style="background:#EFEBE2;border-radius:8px;padding:12px 14px 14px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+                  <span style="font-size:12px;color:#6B665C">{out.length} 文字</span>
+                  <button class="btn q" type="button" onClick={copy} style="min-height:30px;font-size:13px">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <rect x="5" y="5" width="9" height="9" rx="2" />
+                      <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" />
+                    </svg>
+                    <span>{copied ? "コピーしました" : "コピー"}</span>
+                  </button>
+                </div>
+                <pre style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.75;color:#26231E;max-height:380px;overflow:auto">{out}</pre>
+              </div>
+            </aside>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

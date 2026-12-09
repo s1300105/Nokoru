@@ -91,150 +91,170 @@ export function Compare({ route }: { route: Route }) {
     }
   };
 
-  const cell = (c: Cell) => (
-    <button type="button" class="cell" aria-pressed={cur === c} onClick={() => run(c)}>
-      <b>{META[c]}</b>
-      <span class={counts?.[c] != null ? "" : "meta"}>{counts?.[c] != null ? `${counts[c]} 件` : "→"}</span>
-    </button>
-  );
+  const cell = (c: Cell) => {
+    const ran = counts?.[c] != null;
+    return (
+      <button class="mc" type="button" aria-pressed={cur === c} onClick={() => run(c)}>
+        <span class="nm serif" style="font-size:16px;font-weight:600;color:#1E1B17">
+          {META[c]}
+        </span>
+        <span style={`font-size:13px;color:${ran ? "#1E1B17" : "#8E887C"}`}>{ran ? `${counts![c]} 件` : "→"}</span>
+      </button>
+    );
+  };
 
   const note = notes?.find((n) => n.id === noteId);
 
   return (
-    <div class="page">
-      <div class="meta" style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
-        <a href="#/analysis" style={{ textDecoration: "none" }}>
-          分析
-        </a>
+    <>
+      <div class="top">
+        <span>
+          <a href="#/analysis" style="color:inherit;text-decoration:none">
+            分析
+          </a>
+        </span>
         {noteId && (
-          <a class="link" href={`#/page/${noteId}`}>
+          <a class="btn q" href={`#/page/${noteId}`}>
             ノートを開く
           </a>
         )}
       </div>
-      <div class="head">
-        <h1>分析：過去と比べる</h1>
-        {notes && notes.length > 0 && (
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <label for="cmp-note" class="lab" style={{ whiteSpace: "nowrap" }}>
-              比べるノート
-            </label>
-            <select id="cmp-note" value={String(noteId ?? "")} onChange={(e) => go(`#/compare/${e.currentTarget.value}`, true)} style={{ maxWidth: "280px", minWidth: 0, flex: 1 }}>
-              {notes.map((n) => (
-                <option key={n.id} value={String(n.id)}>
-                  {n.title}（{md(n.day)}）
-                </option>
-              ))}
-            </select>
-          </div>
+      <div class="page" style="max-width:800px;gap:24px">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <h1 class="pt">分析：過去と比べる</h1>
+          {notes && notes.length > 0 && (
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:6px">
+              <label for="cmp-note" style="font-size:13px;color:#6B665C">
+                比べるノート
+              </label>
+              <select
+                id="cmp-note"
+                value={String(noteId ?? "")}
+                onChange={(e) => go(`#/compare/${e.currentTarget.value}`, true)}
+                style="min-width:280px;max-width:100%"
+              >
+                {notes.map((n) => (
+                  <option key={n.id} value={String(n.id)}>
+                    {n.title}（{md(n.day)}）
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+        {err && <p class="err">{err}</p>}
+        {notes && notes.length === 0 && <p class="sub">保存したノートがまだありません。ノートを保存すると、過去の自分と比べられます。</p>}
+
+        {note && (
+          <>
+            <div class="mx" role="group" aria-label="比べる組み合わせ">
+              <span />
+              <span class="mh">今の問い（会話）</span>
+              <span class="mh">今のノート</span>
+              <span class="mh">過去の問い</span>
+              {cell("A")}
+              {cell("B")}
+              <span class="mh">過去のノート</span>
+              {cell("C")}
+              {cell("D")}
+            </div>
+
+            {busy && <Busy text="過去の問いとノートを読み比べています" />}
+            {cur && items && (
+              <section aria-labelledby="cmp-h" style="display:flex;flex-direction:column;border-bottom:1px solid #E4DFD3">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:10px">
+                  <h2 id="cmp-h" class="h2">
+                    {META[cur]}（{items.length}）
+                  </h2>
+                </div>
+                {items.length === 0 && (
+                  <p class="sub" style="padding:18px 0;border-top:1px solid #E4DFD3">
+                    見つかりませんでした。
+                  </p>
+                )}
+                {items.map((it) => {
+                  const done = it.state && DONE[it.state] ? it.state : "";
+                  const veiled = cur === "C" && !it.state;
+                  const [bg, ink] = COLOR[it.label] ?? ["#ECE7DC", "#4A4539"];
+                  const open = it.pastOpen ? (it.pastOpen.startsWith("n") ? `#/page/${it.pastOpen.slice(1)}` : `#/?focus=${it.pastOpen}`) : "";
+                  return (
+                    <article key={it.key} class="cd" style={`opacity:${done === "dismissed" ? 0.5 : 1}`}>
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                        <span class="tag" style={`background:${bg};color:${ink}`}>
+                          {it.label}
+                        </span>
+                        <span style="font-size:12px;color:#6B665C">{it.meta}</span>
+                        <span style="flex:1" />
+                        {done && (
+                          <span style="display:inline-flex;align-items:center;gap:6px">
+                            <span style="font-size:12px;color:#6B665C">{DONE[done]}</span>
+                            <button class="btn q" type="button" onClick={() => react(it, "reset")} style="min-height:28px">
+                              戻す
+                            </button>
+                          </span>
+                        )}
+                      </div>
+                      <div class="vs">
+                        <span class="who">前の自分</span>
+                        {veiled ? (
+                          <div class="veil">
+                            <span style="flex:1 1 160px">{it.pastFrom}</span>
+                            <button class="btn q" type="button" onClick={() => react(it, "reveal")} style="min-height:30px">
+                              思い出してから開く
+                            </button>
+                          </div>
+                        ) : (
+                          <span style="color:#4A4539">
+                            {it.past} <span style="font-size:12px;color:#6B665C">（{it.pastFrom}）</span>
+                          </span>
+                        )}
+                        <span class="who">今の自分</span>
+                        <span style="color:#1E1B17;font-weight:500">
+                          {it.now} <span style="font-size:12px;font-weight:400;color:#6B665C">（{it.nowFrom}）</span>
+                        </span>
+                      </div>
+                      {!done && !veiled && (
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
+                          <button class="btn q" type="button" onClick={() => react(it, "dismissed")}>
+                            関係ない
+                          </button>
+                          <div style="display:flex;flex-wrap:wrap;gap:6px">
+                            {cur === "B" && (
+                              <>
+                                <button class="btn q" type="button" onClick={() => react(it, "later")}>
+                                  あとで
+                                </button>
+                                <button class="btn pri" type="button" onClick={() => react(it, "solved")}>
+                                  解けた
+                                </button>
+                              </>
+                            )}
+                            {cur === "C" && (
+                              <>
+                                <button class="btn q" type="button" onClick={() => react(it, "forgot")}>
+                                  忘れていた
+                                </button>
+                                <button class="btn pri" type="button" onClick={() => react(it, "kept")}>
+                                  覚えていた
+                                </button>
+                              </>
+                            )}
+                            {(cur === "A" || cur === "D") && open && (
+                              <a class="btn q" href={open}>
+                                {it.pastOpen!.startsWith("n") ? "前のノートを開く" : "前の会話を見る"}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+          </>
         )}
       </div>
-      {err && <p class="err">{err}</p>}
-      {notes && notes.length === 0 && <p class="muted">保存したノートがまだありません。ノートを保存すると、過去の自分と比べられます。</p>}
-
-      {note && (
-        <>
-          <div class="grid2" role="group" aria-label="比べる組み合わせ">
-            <span />
-            <span class="hd">今の問い（会話）</span>
-            <span class="hd">今のノート</span>
-            <span class="side-hd">過去の問い</span>
-            {cell("A")}
-            {cell("B")}
-            <span class="side-hd">過去のノート</span>
-            {cell("C")}
-            {cell("D")}
-          </div>
-
-          {busy && <Busy text="過去の問いとノートを読み比べています" />}
-          {cur && items && (
-            <section aria-labelledby="cmp-h">
-              <h2 id="cmp-h">
-                {META[cur]}（{items.length}）
-              </h2>
-              {items.length === 0 && <p class="muted">見つかりませんでした。</p>}
-              {items.map((it) => {
-                const done = it.state && DONE[it.state] ? it.state : "";
-                const veiled = cur === "C" && !it.state;
-                const [bg, ink] = COLOR[it.label] ?? ["#ECE7DC", "#4A4539"];
-                const open = it.pastOpen ? (it.pastOpen.startsWith("n") ? `#/page/${it.pastOpen.slice(1)}` : `#/?focus=${it.pastOpen}`) : "";
-                return (
-                  <article key={it.key} class="card" style={{ opacity: done === "dismissed" ? 0.5 : 1 }}>
-                    <div class="ch">
-                      <span class="tag" style={{ background: bg, color: ink }}>
-                        {it.label}
-                      </span>
-                      <span class="meta">{it.meta}</span>
-                      <span style={{ flex: 1 }} />
-                      {done && (
-                        <span class="meta">
-                          {DONE[done]}{" "}
-                          <button type="button" class="link" onClick={() => react(it, "reset")}>
-                            戻す
-                          </button>
-                        </span>
-                      )}
-                    </div>
-                    <div class="pn">
-                      <span class="l">前の自分</span>
-                      {veiled ? (
-                        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                          <span class="meta">{it.pastFrom}</span>
-                          <button type="button" class="link" onClick={() => react(it, "reveal")}>
-                            思い出してから開く
-                          </button>
-                        </div>
-                      ) : (
-                        <span>
-                          {it.past} <span class="from">（{it.pastFrom}）</span>
-                        </span>
-                      )}
-                      <span class="l">今の自分</span>
-                      <span>
-                        {it.now} <span class="from">（{it.nowFrom}）</span>
-                      </span>
-                    </div>
-                    {!done && !veiled && (
-                      <div class="ca">
-                        <button type="button" class="btn ghost small" onClick={() => react(it, "dismissed")}>
-                          関係ない
-                        </button>
-                        <div class="acts" style={{ gap: "8px" }}>
-                          {cur === "B" && (
-                            <>
-                              <button type="button" class="btn small" onClick={() => react(it, "later")}>
-                                あとで
-                              </button>
-                              <button type="button" class="btn small primary" onClick={() => react(it, "solved")}>
-                                解けた
-                              </button>
-                            </>
-                          )}
-                          {cur === "C" && (
-                            <>
-                              <button type="button" class="btn small" onClick={() => react(it, "forgot")}>
-                                忘れていた
-                              </button>
-                              <button type="button" class="btn small" onClick={() => react(it, "kept")}>
-                                覚えていた
-                              </button>
-                            </>
-                          )}
-                          {(cur === "A" || cur === "D") && open && (
-                            <a class="btn small" href={open}>
-                              {it.pastOpen!.startsWith("n") ? "前のノートを開く" : "前の会話を見る"}
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </section>
-          )}
-        </>
-      )}
-    </div>
+    </>
   );
 }
