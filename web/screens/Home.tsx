@@ -853,7 +853,7 @@ export function Home({ route }: { route: Route }) {
           {lines
             .filter((l) => l.mark)
             .map((l, i) => (
-              <g key={`m${i}`} transform={`translate(${(l.a.x + l.b.x) / 2} ${(l.a.y + l.b.y) / 2}) scale(${1 / scale})`} opacity={l.op >= 0.5 ? 0.4 : l.op * 0.5}>
+              <g key={`m${i}`} transform={`translate(${(l.a.x + l.b.x) / 2} ${(l.a.y + l.b.y) / 2}) scale(${1 / scale})`} opacity={l.op >= 0.5 ? 0.6 : l.op * 0.7}>
                 <circle r="5" fill="#FBF9F4" stroke={l.c} stroke-width="0.9" />
                 <svg x="-3.3" y="-3.3" width="6.6" height="6.6" viewBox="0 0 10 10" overflow="visible">
                   {markPaths(l.mark!, l.c)}
