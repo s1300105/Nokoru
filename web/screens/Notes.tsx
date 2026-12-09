@@ -1,10 +1,11 @@
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, md } from "../api";
-import type { CustomKind } from "../kinds";
+import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
-import { groupLabel, KindTag } from "../ui";
+import { groupLabel } from "../ui";
 
-/** ノート一覧（と検索）：日付でまとめ、押すと中身がひらく */
+/** ノート一覧（と検索）：日付でまとめ、押すと中身がひらく（UI案「ノート一覧」） */
 
 interface Row {
   id: number;
@@ -57,64 +58,73 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
   }
 
   return (
-    <div class="page">
-      <div class="head">
-        <h1>{search ? "検索" : "ノート"}</h1>
-        <label for="rq" style={{ position: "absolute", left: "-9999px" }}>
+    <div class="wrap">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+        <h1 class="serif" style="margin: 0; font-size: 26px; font-weight: 600; color: #1E1B17">
+          {search ? "検索" : "ノート"}
+        </h1>
+        <label for="rq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">
           ノートを探す
         </label>
-        <input id="rq" ref={input} type="search" placeholder="探す" value={q} onInput={(e) => setQ(e.currentTarget.value)} style={{ width: "min(320px, 100%)" }} />
+        <input id="rq" ref={input} class="srch" type="search" placeholder="探す" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
       {err && <p class="err">{err}</p>}
       {groups.map((g) => (
-        <section key={g.name} aria-label={g.name}>
-          <div class="grp-name">{g.name}</div>
-          {g.rows.map((r) => (
-            <div key={r.id}>
-              <button type="button" class="row" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
-                <span class="d">{md(r.day)}</span>
-                <i class="dot f" aria-hidden="true" style={{ alignSelf: "center" }} />
-                <span style={{ minWidth: 0 }}>
-                  <span class="t">{r.title}</span>
-                  {open !== r.id && r.sum && <span class="s">{r.sum}</span>}
-                </span>
-                <span class="c">{r.theme}</span>
-              </button>
-              {open === r.id && (
-                <div class="open-note">
-                  {r.parts
-                    .filter((p) => p.text && !["tl", "ts"].includes(p.kind))
-                    .map((p, i) => (
-                      <div key={i} class="part-line">
-                        <KindTag kind={p.kind} label={p.name} custom={custom} />
-                        <span>{p.text}</span>
-                      </div>
-                    ))}
-                  {r.sources.length > 0 && (
-                    <span class="meta">
-                      <i class="dot o" style={{ width: "7px", height: "7px", marginRight: "4px" }} aria-hidden="true" />
-                      {r.sources.map((s) => (s.deleted ? s.title : `${s.title}（${s.ai} ・ ${md(s.day)}）`)).join("、")}
-                    </span>
-                  )}
-                  <div class="acts">
-                    <a class="link" href={`#/page/${r.id}`}>
-                      開く
-                    </a>
-                    <a class="link" href={`#/?focus=n${r.id}`}>
-                      地図で見る
-                    </a>
-                    <a class="link" href={`#/compare/${r.id}`}>
-                      過去と比べる
-                    </a>
+        <section key={g.name} class="grp" aria-label={g.name}>
+          <span class="gl">{g.name}</span>
+          {g.rows.map((r) => {
+            const on = open === r.id;
+            return (
+              <Fragment key={r.id}>
+                <button class="row" type="button" aria-expanded={on} onClick={() => setOpen(on ? null : r.id)}>
+                  <span class="d">{md(r.day)}</span>
+                  <i class="dot" aria-hidden="true" />
+                  <span class="t">
+                    <span class="ti serif">{r.title}</span>
+                    {!on && r.sum && <span class="sm">{r.sum}</span>}
+                  </span>
+                  <span class="c">{r.theme}</span>
+                </button>
+                {on && (
+                  <div class="open">
+                    {r.parts
+                      .filter((p) => p.text && !["tl", "ts"].includes(p.kind))
+                      .map((p, i) => {
+                        const s = styleOf(p.kind, custom);
+                        return (
+                          <div key={i} class="pt">
+                            <b style={`background: ${s.bg}; color: ${s.ink}`}>{p.name || s.name}</b>
+                            <span>{p.text}</span>
+                          </div>
+                        );
+                      })}
+                    {r.sources.length > 0 && (
+                      <span style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6B665C">
+                        <i aria-hidden="true" style="width: 18px; border-top: 1.5px dashed #8E887C; display: block; flex: none" />
+                        <i aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; display: block; flex: none; box-shadow: inset 0 0 0 1.5px #8E887C" />
+                        <span style="min-width: 0">{r.sources.map((s) => (s.deleted ? s.title : `${s.title}（${s.ai} ・ ${md(s.day)}）`)).join("、")}</span>
+                      </span>
+                    )}
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px">
+                      <a class="btn" href={`#/page/${r.id}`}>
+                        開く
+                      </a>
+                      <a class="btn q" href={`#/?focus=n${r.id}`}>
+                        地図で見る
+                      </a>
+                      <a class="btn q" href={`#/compare/${r.id}`}>
+                        過去と比べる
+                      </a>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+              </Fragment>
+            );
+          })}
         </section>
       ))}
       {rows && rows.length === 0 && (
-        <p class="muted">
+        <span style="font-size: 14px; line-height: 1.7; color: #8E887C">
           {q.trim() ? (
             "見つかりません"
           ) : (
@@ -122,7 +132,7 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
               まだノートがありません。<a href="#/page/new">新規ページ</a>から書くか、地図の会話 ○ を「ノートにする」と、ここに並びます。
             </>
           )}
-        </p>
+        </span>
       )}
     </div>
   );
