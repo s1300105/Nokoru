@@ -1093,9 +1093,6 @@ export function Home({ route }: { route: Route }) {
             <span style="display:block;font-size:12px;font-weight:400;color:#4A4539;padding-top:4px">{edge.d}</span>
             <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:4px">{edge.ends}</span>
           </span>
-          <button type="button" onClick={() => setEdge(null)}>
-            閉じる
-          </button>
         </div>
       )}
 
