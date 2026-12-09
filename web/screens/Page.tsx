@@ -370,7 +370,7 @@ export function Page({ route }: { route: Route }) {
     try {
       const t = await postTemplate(title.trim());
       toast(`雛形「${t.name}」を作りました`);
-      go("#/parts");
+      go("#/parts?t");
     } catch (e) {
       toast((e as Error).message);
     } finally {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type Template } from "../api";
 import { KINDS, STANDARD, SWATCH, type CustomKind } from "../kinds";
+import type { Route } from "../route";
 import { toast } from "../ui";
 
 /**
@@ -39,7 +40,14 @@ function Mine(props: { name: string; dot?: string; onRename: (n: string) => Prom
         }}
       >
         <Dot c={props.dot} />
-        <input type="text" aria-label="新しい名前" value={v} autoFocus onInput={(e) => setV(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && setMode("")} />
+        <input
+          type="text"
+          aria-label="新しい名前"
+          value={v}
+          autoFocus
+          onInput={(e) => setV(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === "Escape" && setMode("")}
+        />
         <button class="kb pri" type="submit" disabled={!v.trim()}>
           保存
         </button>
@@ -84,15 +92,23 @@ function Mine(props: { name: string; dot?: string; onRename: (n: string) => Prom
   );
 }
 
-export function Parts() {
+export function Parts({ route }: { route: Route }) {
+  // 雛形を作って戻ってきたときは、雛形を開いておく
+  const tplOpen = route.q.has("t");
   const [custom, setCustom] = useState<CustomKind[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [name, setName] = useState("");
   const [sw, setSw] = useState("pink");
 
   useEffect(() => {
-    api.get<CustomKind[]>("/api/kinds").then(setCustom).catch((e: Error) => toast(e.message));
-    api.get<Template[]>("/api/templates").then(setTemplates).catch((e: Error) => toast(e.message));
+    api
+      .get<CustomKind[]>("/api/kinds")
+      .then(setCustom)
+      .catch((e: Error) => toast(e.message));
+    api
+      .get<Template[]>("/api/templates")
+      .then(setTemplates)
+      .catch((e: Error) => toast(e.message));
   }, []);
 
   const makePart = async () => {
@@ -111,91 +127,97 @@ export function Parts() {
         部品と雛形
       </h1>
 
-      <section class="sec" aria-labelledby="pz-k">
-        <h2 id="pz-k" class="h2">
+      <details class="sec">
+        <summary class="h2">
           部品
-        </h2>
-        <div class="kl">
-          {STANDARD.map((k) => (
-            <span key={k} class="kc">
-              <Dot c={KINDS[k]!.dot} />
-              <span>{KINDS[k]!.name}</span>
-            </span>
-          ))}
-          {custom.map((c) => (
-            <Mine
-              key={c.id}
-              name={c.name}
-              dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot}
-              onRename={async (n) => {
-                const k = await api.put<CustomKind>(`/api/kinds/${c.id}`, { name: n });
-                setCustom((cs) => cs.map((x) => (x.id === c.id ? k : x)));
-              }}
-              onDelete={async () => {
-                await api.del(`/api/kinds/${c.id}`);
-                setCustom((cs) => cs.filter((x) => x.id !== c.id));
-              }}
-            />
-          ))}
-        </div>
-        <form
-          class="mk"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim()) void makePart();
-          }}
-        >
-          <input type="text" aria-label="新しい部品の名前" placeholder="新しい部品" value={name} onInput={(e) => setName(e.currentTarget.value)} />
-          <div role="radiogroup" aria-label="部品の色" style="display:flex;gap:10px">
-            {Object.entries(SWATCH).map(([k, w]) => (
-              <button
-                key={k}
-                class="sw"
-                type="button"
-                role="radio"
-                aria-checked={sw === k}
-                aria-label={w.name}
-                onClick={() => setSw(k)}
-                style={`background:${w.dot};border:2px solid ${sw === k ? "#1E1B17" : "transparent"};box-shadow:inset 0 0 0 2px #F6F3EC`}
+          <i class="cv" aria-hidden="true" />
+        </summary>
+        <div class="sb">
+          <div class="kl">
+            {STANDARD.map((k) => (
+              <span key={k} class="kc">
+                <Dot c={KINDS[k]!.dot} />
+                <span>{KINDS[k]!.name}</span>
+              </span>
+            ))}
+            {custom.map((c) => (
+              <Mine
+                key={c.id}
+                name={c.name}
+                dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot}
+                onRename={async (n) => {
+                  const k = await api.put<CustomKind>(`/api/kinds/${c.id}`, { name: n });
+                  setCustom((cs) => cs.map((x) => (x.id === c.id ? k : x)));
+                }}
+                onDelete={async () => {
+                  await api.del(`/api/kinds/${c.id}`);
+                  setCustom((cs) => cs.filter((x) => x.id !== c.id));
+                }}
               />
             ))}
           </div>
-          <button class="btn" type="submit" disabled={!name.trim()}>
-            作る
-          </button>
-        </form>
-      </section>
-
-      <section class="sec" aria-labelledby="pz-t">
-        <h2 id="pz-t" class="h2">
-          雛形
-        </h2>
-        <div class="kl">
-          {templates.map((t) =>
-            t.builtin ? (
-              <span key={t.id} class="kc">
-                {t.name}
-              </span>
-            ) : (
-              <Mine
-                key={t.id}
-                name={t.name}
-                onRename={async (n) => {
-                  const u = await api.put<Template>(`/api/templates/${t.id}`, { name: n });
-                  setTemplates((ts) => ts.map((x) => (x.id === t.id ? u : x)));
-                }}
-                onDelete={async () => {
-                  await api.del(`/api/templates/${t.id}`);
-                  setTemplates((ts) => ts.filter((x) => x.id !== t.id));
-                }}
-              />
-            ),
-          )}
+          <form
+            class="mk"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) void makePart();
+            }}
+          >
+            <input type="text" aria-label="新しい部品の名前" placeholder="新しい部品" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+            <div role="radiogroup" aria-label="部品の色" style="display:flex;gap:10px">
+              {Object.entries(SWATCH).map(([k, w]) => (
+                <button
+                  key={k}
+                  class="sw"
+                  type="button"
+                  role="radio"
+                  aria-checked={sw === k}
+                  aria-label={w.name}
+                  onClick={() => setSw(k)}
+                  style={`background:${w.dot};border:2px solid ${sw === k ? "#1E1B17" : "transparent"};box-shadow:inset 0 0 0 2px #F6F3EC`}
+                />
+              ))}
+            </div>
+            <button class="btn" type="submit" disabled={!name.trim()}>
+              作る
+            </button>
+          </form>
         </div>
-        <a class="btn" href="#/template" style="align-self:flex-start">
-          ＋ 雛形を作る
-        </a>
-      </section>
+      </details>
+
+      <details class="sec" open={tplOpen}>
+        <summary class="h2">
+          雛形
+          <i class="cv" aria-hidden="true" />
+        </summary>
+        <div class="sb">
+          <div class="kl">
+            {templates.map((t) =>
+              t.builtin ? (
+                <span key={t.id} class="kc">
+                  {t.name}
+                </span>
+              ) : (
+                <Mine
+                  key={t.id}
+                  name={t.name}
+                  onRename={async (n) => {
+                    const u = await api.put<Template>(`/api/templates/${t.id}`, { name: n });
+                    setTemplates((ts) => ts.map((x) => (x.id === t.id ? u : x)));
+                  }}
+                  onDelete={async () => {
+                    await api.del(`/api/templates/${t.id}`);
+                    setTemplates((ts) => ts.filter((x) => x.id !== t.id));
+                  }}
+                />
+              ),
+            )}
+          </div>
+          <a class="btn" href="#/template" style="align-self:flex-start">
+            ＋ 雛形を作る
+          </a>
+        </div>
+      </details>
     </div>
   );
 }

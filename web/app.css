@@ -60,8 +60,16 @@ html,body{margin:0}
 /* 枠は地図を隠しすぎない高さまで。入りきらない候補は枠の中でスクロール */
 .s-home .panel.pl{max-height:min(400px,calc(100% - 100px))}
 /* 部品と雛形（UI案にない画面）：部品も雛形も丸い札で並べる。自分で作った札にだけ、名前を変える・消すの印 */
-.s-notes .pz{gap:36px}
-.s-notes .pz .sec{display:flex;flex-direction:column;gap:14px}
+.s-notes .pz{gap:0}
+.s-notes .pz h1{margin-bottom:24px!important}
+.s-notes .pz .sec{border-top:1px solid #E4DFD3;padding:0 0 4px}
+.s-notes .pz .sb{display:flex;flex-direction:column;gap:14px;padding-top:4px}
+.s-notes .pz .sec:last-child{border-bottom:1px solid #E4DFD3}
+.s-notes .pz .sec[open]{padding-bottom:22px}
+.s-notes .pz summary{display:flex;align-items:center;justify-content:space-between;min-height:52px;list-style:none;cursor:pointer;user-select:none}
+.s-notes .pz summary::-webkit-details-marker{display:none}
+.s-notes .pz summary .cv{width:8px;height:8px;border-right:1.5px solid #6B665C;border-bottom:1.5px solid #6B665C;transform:rotate(45deg);margin:0 8px 4px 0;transition:transform .15s}
+.s-notes .pz .sec[open] summary .cv{transform:rotate(-135deg);margin-bottom:-4px}
 .s-notes .pz .kl{display:flex;flex-wrap:wrap;gap:8px}
 .s-notes .pz .kc{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 14px;border:1px solid #DCD6C9;border-radius:999px;font-size:14px;color:#26231E;box-sizing:border-box;max-width:100%}
 .s-notes .pz .kc:has(.ki){padding-right:6px}

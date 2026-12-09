@@ -128,7 +128,7 @@ function App() {
       screen = <Page route={route} />;
       break;
     case "parts":
-      screen = <Parts />;
+      screen = <Parts route={route} />;
       break;
     case "convs":
       screen = <Inbox />;
