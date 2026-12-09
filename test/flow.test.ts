@@ -222,6 +222,30 @@ describe("部品と雛形", () => {
   });
 });
 
+describe("線の種類・囲み・大きさ", () => {
+  it("ノートと雛形に、線の向き・点線・言葉と、囲みと部品の高さが残る", () => {
+    const ctx = setup();
+    const frame: PartIn = { key: "f", kind: "frame", label: "グループ", text: "", x: 20, y: 110, w: 700, h: 300, fromConv: null };
+    const id = createNote(ctx.db, ctx.today, {
+      title: "線と囲み",
+      parts: [frame, part("a", "basis", "根拠", 0), { ...part("b", "sum", "主張", 1), h: 160 }],
+      links: [
+        ["a", "b", { dir: ">", label: "だから" }],
+        ["b", "f", { dir: "<>", dash: true }],
+        ["a", "f", { dir: "x" as never, label: "" }],
+      ],
+    });
+    const n = getNote(ctx.db, id)!;
+    expect(n.parts.map((p) => [p.kind, p.h])).toEqual([["frame", 300], ["basis", 0], ["sum", 160]]);
+    expect(n.links).toEqual([["a", "b", { dir: ">", label: "だから" }], ["b", "f", { dir: "<>", dash: true }], ["a", "f"]]);
+
+    const t = saveTemplate(ctx.db, "線の型", [{ kind: "frame", x: 20, y: 110, w: 700, h: 300, label: "グループ" }, { kind: "q", x: 60, y: 160, w: 200 }], [[1, 0, { dir: "<", label: "  とは " }]]);
+    expect(t.items[0]).toEqual({ kind: "frame", x: 20, y: 110, w: 700, h: 300, label: "グループ" });
+    expect(t.links).toEqual([[1, 0, { dir: "<", label: "とは" }]]);
+    ctx.db.close();
+  });
+});
+
 describe("分析", () => {
   it("聞き直しを見つけ、説明を作り、過去と比べ、テーマの要点をまとめる", async () => {
     const ctx = setup();

@@ -19,7 +19,7 @@ import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
 import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
-import { createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type NoteIn } from "./notes.js";
+import { cleanLink, createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type Link, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
 import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
@@ -290,9 +290,10 @@ export async function createApp(deps: AppDeps) {
         x: Number(p.x) || 0,
         y: Number(p.y) || 0,
         w: Number(p.w) || 280,
+        h: Math.max(0, Number(p.h) || 0),
         fromConv: p.fromConv ? Number(p.fromConv) : null,
       })),
-      links: (Array.isArray(b?.links) ? b.links : []).map((l) => [String(l[0]), String(l[1])] as [string, string]),
+      links: (Array.isArray(b?.links) ? b.links : []).map((l: unknown) => cleanLink(l, String)).filter((l): l is Link => !!l),
     });
     res.json({ ok: true });
   });

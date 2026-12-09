@@ -138,3 +138,31 @@ html,body{margin:0}
 .s-page .shb{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid transparent;border-radius:6px;background:transparent;color:#6B665C;cursor:pointer;padding:0}
 .s-page .shb:hover{background:rgba(38,35,30,.06)}
 .s-page .shb[aria-checked=true]{border-color:#1E1B17;color:#1E1B17;background:#FBF9F4}
+
+/* 囲み：部品をまとめて囲む枠（KJ法の島・マトリクスの区画・ベン図の円など） */
+.s-page .frm{position:absolute;box-sizing:border-box;border:1.5px solid #C4BCAC;border-radius:14px;background:rgba(251,249,244,.35)}
+.s-page .frm.ov{border-radius:50%}
+.s-page .frm.on{border-color:#2F5D8C;box-shadow:0 0 0 3px rgba(43,111,214,.2)}
+.s-page .frm .fh{display:flex;align-items:center;gap:4px;padding:6px 6px 0 4px}
+.s-page .frm.ov .fh{justify-content:center;padding-top:7%}
+.s-page .frm .fl{flex:0 1 auto;min-width:0;width:12em;border:0;background:transparent;padding:2px 6px;font:inherit;font-size:14px;font-weight:600;color:#4A4539;border-radius:4px}
+.s-page .frm:not(.ov) .fl{flex:1 1 auto}
+.s-page .frm .fl:focus-visible{outline:2px solid #2F5D8C;outline-offset:0}
+.s-page .frm .fl::placeholder{color:#A39D90;font-weight:500}
+/* 右下の角：押さえて大きさを変える */
+.s-page .rsz{position:absolute;right:0;bottom:0;width:16px;height:16px;padding:0;border:0;background:transparent;cursor:nwse-resize;touch-action:none;z-index:2}
+.s-page .rsz::before{content:"";position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-right:1.5px solid #B9B2A3;border-bottom:1.5px solid #B9B2A3}
+.s-page .frm.ov .rsz{right:14%;bottom:14%}
+.s-page .blk:not(:hover) .rsz::before,.s-page .frm:not(:hover) .rsz::before{opacity:0}
+.s-page .blk textarea{resize:none}
+/* 線の真ん中の印。言葉があれば言葉の札になる */
+.s-page .lnk{position:absolute;z-index:3;transform:translate(-50%,-50%);min-width:12px;height:12px;padding:0;border:1.5px solid #A39D90;border-radius:999px;background:#F6F3EC;cursor:pointer;font:inherit;font-size:12px;color:#4A4539}
+.s-page .lnk::after{content:"";position:absolute;inset:-8px}
+.s-page .lnk:hover,.s-page .lnk.on{border-color:#26231E}
+.s-page .lnk.t{height:auto;min-height:22px;padding:1px 8px;border-color:#DCD6C9;white-space:nowrap}
+.s-page .lpop{width:230px;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:1px}
+.s-page .lpop .lrow{display:flex;flex-direction:column;gap:1px;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid #E4DFD3}
+.s-page .lpop .ck{width:14px;height:14px;flex:none;box-sizing:border-box;border:1.5px solid #A39D90;border-radius:50%}
+.s-page .lpop .ck.sq{border-radius:3px}
+.s-page .lpop [aria-checked=true] .ck{border:4.5px solid #26231E}
+.s-page .lpop .sh{padding:6px 10px 4px}

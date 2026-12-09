@@ -239,6 +239,14 @@ export const MIGRATIONS: string[] = [
   -- 自分で作った部品の形（rect は今までどおりの長方形）
   ALTER TABLE custom_kinds ADD COLUMN shape TEXT NOT NULL DEFAULT 'rect';
   `,
+  `
+  -- 部品の高さ（0 は中身に合わせる）。囲み（kind が frame・oval）は高さを持つ
+  ALTER TABLE parts ADD COLUMN h REAL NOT NULL DEFAULT 0;
+  -- 線の向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）・点線・線の上の言葉
+  ALTER TABLE part_links ADD COLUMN dir TEXT NOT NULL DEFAULT '';
+  ALTER TABLE part_links ADD COLUMN dash INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE part_links ADD COLUMN label TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DB {

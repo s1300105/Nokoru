@@ -1,6 +1,7 @@
 import { nowIso } from "./config.js";
 import type { DB } from "./db.js";
 import { UserError } from "./map.js";
+import { cleanLink, type Link } from "./notes.js";
 
 /**
  * 新規ページの雛形と部品。最初は白紙。AI は雛形を勧めない。
@@ -11,6 +12,8 @@ export interface TItem {
   x: number;
   y: number;
   w: number;
+  /** 高さ（囲みと、大きさを変えた部品だけ） */
+  h?: number;
   label?: string;
 }
 export interface Template {
@@ -19,7 +22,7 @@ export interface Template {
   builtin: boolean;
   titleHint: string;
   items: TItem[];
-  links: [number, number][];
+  links: Link<number>[];
 }
 
 export const BUILTIN: Template[] = [
@@ -40,42 +43,47 @@ export const BUILTIN: Template[] = [
     ],
   },
   {
+    // 根拠 →（限定）→ 主張。論拠は「根拠から主張へ」の筋を支え、裏付けが論拠を支える。反証は主張の例外
+    // 線を線につなぐことはできないので、論拠は筋の途中にある「限定」へつなぐ
     id: "b-toulmin",
     name: "トゥールミン",
     builtin: true,
     titleHint: "何を主張するか",
     items: [
-      { kind: "basis", x: 40, y: 150, w: 280, label: "根拠" },
-      { kind: "sum", x: 470, y: 150, w: 300, label: "主張" },
-      { kind: "reason", x: 40, y: 370, w: 280, label: "論拠" },
-      { kind: "ts", x: 470, y: 370, w: 300, label: "限定" },
-      { kind: "ng", x: 470, y: 560, w: 300, label: "反証" },
+      { kind: "basis", x: 40, y: 150, w: 260, label: "根拠" },
+      { kind: "ts", x: 390, y: 150, w: 200, label: "限定" },
+      { kind: "sum", x: 680, y: 150, w: 280, label: "主張" },
+      { kind: "reason", x: 360, y: 380, w: 260, label: "論拠" },
+      { kind: "basis", x: 360, y: 600, w: 260, label: "裏付け" },
+      { kind: "ng", x: 680, y: 380, w: 280, label: "反証" },
     ],
     links: [
-      [0, 1],
-      [2, 0],
-      [3, 1],
-      [4, 1],
+      [0, 1, { dir: ">", label: "だから" }],
+      [1, 2, { dir: ">" }],
+      [3, 1, { dir: ">", dash: true, label: "なぜなら" }],
+      [4, 3, { dir: ">", label: "支える" }],
+      [5, 2, { dir: ">", dash: true, label: "ただし" }],
     ],
   },
   {
+    // カードを1枚に1つずつ書き、似たものを囲みにまとめて表札（囲みの名前）をつける。囲みどうしの関係を線で描き、最後に文章にする
+    // カードと囲みは増やして使う（囲みを動かすと中のカードも動く。囲みの中に囲みも入れられる）
     id: "b-kj",
     name: "KJ法",
     builtin: true,
     titleHint: "何を整理するか",
     items: [
-      { kind: "tl", x: 40, y: 120, w: 300, label: "見出し" },
-      { kind: "ts", x: 40, y: 200, w: 300 },
-      { kind: "ts", x: 40, y: 330, w: 300 },
-      { kind: "tl", x: 420, y: 120, w: 300, label: "見出し" },
-      { kind: "ts", x: 420, y: 200, w: 300 },
-      { kind: "ts", x: 420, y: 330, w: 300 },
-      { kind: "sum", x: 200, y: 500, w: 360, label: "全体から見えたこと" },
+      { kind: "frame", x: 40, y: 130, w: 440, h: 300, label: "" },
+      { kind: "ts", x: 70, y: 190, w: 180, label: "カード" },
+      { kind: "ts", x: 270, y: 190, w: 180, label: "カード" },
+      { kind: "ts", x: 70, y: 310, w: 180, label: "カード" },
+      { kind: "frame", x: 600, y: 130, w: 440, h: 300, label: "" },
+      { kind: "ts", x: 630, y: 190, w: 180, label: "カード" },
+      { kind: "ts", x: 830, y: 190, w: 180, label: "カード" },
+      { kind: "ts", x: 630, y: 310, w: 180, label: "カード" },
+      { kind: "sum", x: 40, y: 510, w: 1000, label: "文章にまとめる" },
     ],
-    links: [
-      [0, 6],
-      [3, 6],
-    ],
+    links: [[0, 4, { dir: ">" }]],
   },
   {
     id: "b-feynman",
@@ -116,14 +124,18 @@ export function listTemplates(db: DB): Template[] {
     name: r.name,
     builtin: false,
     titleHint: "",
-    ...(JSON.parse(r.body) as { items: TItem[]; links: [number, number][] }),
+    ...(JSON.parse(r.body) as { items: TItem[]; links: Link<number>[] }),
   }));
   return [...BUILTIN, ...mine];
 }
 
-const tplBody = (items: TItem[], links: [number, number][]) => JSON.stringify({ items: items.map(({ kind, x, y, w, label }) => ({ kind, x, y, w, label })), links });
+const tplBody = (items: TItem[], links: unknown[]) =>
+  JSON.stringify({
+    items: items.slice(0, 400).map(({ kind, x, y, w, h, label }) => ({ kind: String(kind), x: Number(x) || 0, y: Number(y) || 0, w: Number(w) || 280, ...(Number(h) > 0 ? { h: Number(h) } : {}), label })),
+    links: links.map((l) => cleanLink(l, Number)).filter((l) => !!l),
+  });
 
-export function saveTemplate(db: DB, name: string, items: TItem[], links: [number, number][]): Template {
+export function saveTemplate(db: DB, name: string, items: TItem[], links: Link<number>[]): Template {
   const n = name.trim().slice(0, 30) || "自分の雛形";
   const id = db.prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)").run(n, tplBody(items, links), nowIso()).lastInsertRowid;
   return listTemplates(db).find((t) => t.id === `u-${id}`)!;
@@ -138,7 +150,7 @@ function mineId(db: DB, id: string): number {
 }
 
 /** 名前と、部品の並び（渡したときだけ）を直す。直しても、その雛形から書いたノートは変わらない */
-export function updateTemplate(db: DB, id: string, name: string, items?: TItem[], links?: [number, number][]): Template {
+export function updateTemplate(db: DB, id: string, name: string, items?: TItem[], links?: Link<number>[]): Template {
   const n = name.trim().slice(0, 30);
   if (!n) throw new UserError("雛形の名前を入れてください。");
   const row = mineId(db, id);

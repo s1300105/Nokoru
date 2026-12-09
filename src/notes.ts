@@ -18,7 +18,33 @@ export const KIND_NAME: Record<string, string> = {
   tl: "見出し",
   ts: "メモ",
   none: "会話から",
+  frame: "囲み",
+  oval: "囲み",
 };
+
+/** 線の種類。dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
+export interface LinkStyle {
+  dir?: "" | ">" | "<" | "<>";
+  dash?: boolean;
+  label?: string;
+}
+export type Link<K = string> = [K, K] | [K, K, LinkStyle];
+
+const DIRS = ["", ">", "<", "<>"];
+/** 線の種類をそろえる。ふつうの線（向きなし・実線・言葉なし）なら undefined */
+export function cleanStyle(s: unknown): LinkStyle | undefined {
+  const o = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
+  const dir = DIRS.includes(String(o.dir ?? "")) ? (String(o.dir ?? "") as LinkStyle["dir"]) : "";
+  const dash = !!o.dash;
+  const label = String(o.label ?? "").trim().slice(0, 20);
+  if (!dir && !dash && !label) return undefined;
+  return { ...(dir ? { dir } : {}), ...(dash ? { dash } : {}), ...(label ? { label } : {}) };
+}
+export function cleanLink<K>(l: unknown, key: (v: unknown) => K): Link<K> | null {
+  if (!Array.isArray(l) || l.length < 2) return null;
+  const st = cleanStyle(l[2]);
+  return st ? [key(l[0]), key(l[1]), st] : [key(l[0]), key(l[1])];
+}
 
 export interface PartIn {
   key: string;
@@ -28,6 +54,7 @@ export interface PartIn {
   x: number;
   y: number;
   w: number;
+  h?: number;
   fromConv: number | null;
 }
 
@@ -36,7 +63,7 @@ export interface NoteIn {
   template: string;
   sideConv: number | null;
   parts: PartIn[];
-  links: [string, string][];
+  links: Link[];
 }
 
 export function kindName(db: DB, kind: string, label = ""): string {
@@ -75,14 +102,15 @@ export function updateNote(db: DB, id: number, n: NoteIn): void {
     );
     db.prepare("DELETE FROM parts WHERE note_id = ?").run(id);
     db.prepare("DELETE FROM part_links WHERE note_id = ?").run(id);
-    const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, from_conv, emb) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    for (const p of n.parts.slice(0, 200)) {
+    const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, h, from_conv, emb) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const p of n.parts.slice(0, 400)) {
       const o = old.get(p.key);
-      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.fromConv, o && o.text === p.text ? o.emb : null);
+      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.h ?? 0, p.fromConv, o && o.text === p.text ? o.emb : null);
     }
     const keys = new Set(n.parts.map((p) => p.key));
-    const lins = db.prepare("INSERT INTO part_links(note_id, a, b) VALUES (?, ?, ?)");
-    for (const [a, b] of n.links) if (keys.has(a) && keys.has(b) && a !== b) lins.run(id, a, b);
+    const lins = db.prepare("INSERT INTO part_links(note_id, a, b, dir, dash, label) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const [a, b, st] of n.links)
+      if (keys.has(a) && keys.has(b) && a !== b) lins.run(id, a, b, st?.dir ?? "", st?.dash ? 1 : 0, st?.label ?? "");
   })();
 }
 
@@ -91,7 +119,7 @@ export function getNote(db: DB, id: number) {
     | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null }
     | undefined;
   if (!n) return null;
-  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, from_conv FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
+  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
     key: string;
     kind: string;
     label: string;
@@ -99,9 +127,12 @@ export function getNote(db: DB, id: number) {
     x: number;
     y: number;
     w: number;
+    h: number;
     from_conv: number | null;
   }[];
-  const links = (db.prepare("SELECT a, b FROM part_links WHERE note_id = ?").all(id) as { a: string; b: string }[]).map((l) => [l.a, l.b]);
+  const links = (db.prepare("SELECT a, b, dir, dash, label FROM part_links WHERE note_id = ?").all(id) as { a: string; b: string; dir: string; dash: number; label: string }[]).map(
+    (l) => cleanLink([l.a, l.b, { dir: l.dir, dash: !!l.dash, label: l.label }], String)!,
+  );
   return {
     id: n.id,
     title: n.title,
@@ -110,7 +141,7 @@ export function getNote(db: DB, id: number) {
     sideConv: n.side_conv,
     day: n.day,
     theme: n.theme_id,
-    parts: parts.map((p) => ({ key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, fromConv: p.from_conv })),
+    parts: parts.map((p) => ({ key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, h: p.h, fromConv: p.from_conv })),
     links,
     sources: noteSources(db, id),
   };

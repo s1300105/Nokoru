@@ -55,8 +55,17 @@ export interface Part {
   x: number;
   y: number;
   w: number;
+  /** 高さ。0 か省略なら中身に合わせる（囲みは必ず持つ） */
+  h?: number;
   fromConv: number | null;
 }
+/** 線の種類：dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
+export interface LinkStyle {
+  dir?: "" | ">" | "<" | "<>";
+  dash?: boolean;
+  label?: string;
+}
+export type Link<K = string> = [K, K] | [K, K, LinkStyle];
 export interface Note {
   id: number;
   title: string;
@@ -65,7 +74,7 @@ export interface Note {
   sideConv: number | null;
   day: string;
   parts: Part[];
-  links: [string, string][];
+  links: Link[];
   sources: { id: number; title: string; ai: string; day: string; deleted: boolean }[];
 }
 export interface ConvDetail {
@@ -82,8 +91,8 @@ export interface Template {
   name: string;
   builtin: boolean;
   titleHint: string;
-  items: { kind: string; x: number; y: number; w: number; label?: string }[];
-  links: [number, number][];
+  items: { kind: string; x: number; y: number; w: number; h?: number; label?: string }[];
+  links: Link<number>[];
 }
 
 /** 日付の見せ方：今年は「12/04」、それより前は「2025/12/04」 */

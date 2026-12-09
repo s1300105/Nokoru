@@ -16,7 +16,13 @@ export const KINDS: Record<string, KindStyle> = {
   tl: { name: "見出し", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   ts: { name: "メモ", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   none: { name: "会話から", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
+  frame: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
+  oval: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
 };
+
+/** 囲み：部品をまとめて囲む枠。動かすと中の部品も一緒に動く（frame は四角、oval は楕円） */
+export const FRAMES = ["frame", "oval"];
+export const isFrame = (kind: string) => FRAMES.includes(kind);
 
 export const STANDARD = ["goal", "reason", "basis", "q", "sum", "ng", "tl", "ts"];
 

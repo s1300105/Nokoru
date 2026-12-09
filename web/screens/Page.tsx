@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, md, track, type ConvDetail, type Note, type Part, type Template } from "../api";
-import { KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
+import { api, md, track, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
+import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
+import { ArrowDefs, LinkPop, segment, styleOfLink, withStyle, type Box } from "./Board";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -134,7 +135,11 @@ export function Page({ route }: { route: Route }) {
   const [titleHint, setTitleHint] = useState("タイトル");
   const [tpl, setTpl] = useState("");
   const [parts, setParts] = useState<Part[]>([]);
-  const [links, setLinks] = useState<[string, string][]>([]);
+  const [links, setLinks] = useState<Link[]>([]);
+  // 線の種類を選んでいる線（links の何番目か）
+  const [linkSel, setLinkSel] = useState<number | null>(null);
+  // 部品の見えている高さ（線を縁から縁へ引くため）
+  const [hs, setHs] = useState<Record<string, number>>({});
   const [sideConv, setSideConv] = useState<number | null>(null);
   const [status, setStatus] = useState("draft");
   const [started, setStarted] = useState(false);
@@ -163,11 +168,35 @@ export function Page({ route }: { route: Route }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ title, tpl, parts, links, sideConv });
   latest.current = { title, tpl, parts, links, sideConv };
-  const drag = useRef<{ key: string; dx: number; dy: number } | null>(null);
+  // 動かしている部品（囲みなら、中に入っている部品も一緒に動かす）と、大きさを変えている部品
+  const drag = useRef<{ key: string; dx: number; dy: number; members: { key: string; ox: number; oy: number }[] } | null>(null);
+  const sizing = useRef<{ key: string; sx: number; sy: number; w0: number; h0: number; frame: boolean } | null>(null);
+  const ro = useRef<ResizeObserver | null>(null);
+  const els = useRef(new Map<Element, string>());
   const touched = useRef(false);
   // 画面を離れたあとに下書きが作られても、その下書きへ連れ戻さない
   const alive = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    ro.current = new ResizeObserver((es) =>
+      setHs((h) => {
+        const n = { ...h };
+        for (const e of es) {
+          const k = els.current.get(e.target);
+          if (k) n[k] = (e.target as HTMLElement).offsetHeight;
+        }
+        return n;
+      }),
+    );
+    return () => ro.current?.disconnect();
+  }, []);
+  // 部品の箱を見張る（高さが変わったら線を引き直す）
+  const watch = (key: string) => (el: HTMLElement | null) => {
+    if (!el || els.current.get(el) === key) return;
+    els.current.set(el, key);
+    ro.current?.observe(el);
+  };
 
   useEffect(() => {
     api.get<Template[]>("/api/templates").then(setTemplates).catch(() => {});
@@ -184,6 +213,7 @@ export function Page({ route }: { route: Route }) {
     setNoteId(id);
     setSavedInfo(null);
     setLinkFrom("");
+    setLinkSel(null);
     setPop("");
     setErr("");
     if (!id) {
@@ -218,15 +248,22 @@ export function Page({ route }: { route: Route }) {
 
   // 作った雛形を直すときは、その雛形の名前と並びを紙に出す
   useEffect(() => {
-    if (!tplEdit || !templates.length) return;
-    const t = templates.find((x) => x.id === tplEdit && !x.builtin);
-    if (!t) return toast("この雛形は見つかりません。");
-    const ps = t.items.map((it) => ({ key: newKey(), kind: it.kind, label: it.label || nameOf(it.kind), text: "", x: it.x, y: it.y, w: it.w, fromConv: null }));
-    setTitle(t.name);
-    setParts(ps);
-    setLinks(t.links.filter(([a, b]) => ps[a] && ps[b]).map(([a, b]) => [ps[a]!.key, ps[b]!.key]));
-    setTpl("");
-  }, [tplEdit, templates.length]);
+    if (!tplEdit) return;
+    // 雛形の一覧は、この画面を開いたあとに増えていることがあるので、読み直す
+    api
+      .get<Template[]>("/api/templates")
+      .then((all) => {
+        setTemplates(all);
+        const t = all.find((x) => x.id === tplEdit && !x.builtin);
+        if (!t) return toast("この雛形は見つかりません。");
+        const { ps, ls } = fromTemplate(t);
+        setTitle(t.name);
+        setParts(ps);
+        setLinks(ls);
+        setTpl("");
+      })
+      .catch((e: Error) => toast(e.message));
+  }, [tplEdit]);
 
   useEffect(() => {
     const t = templates.find((x) => x.id === tpl);
@@ -268,6 +305,20 @@ export function Page({ route }: { route: Route }) {
     document.addEventListener("pointerdown", out);
     return () => document.removeEventListener("pointerdown", out);
   }, [pop]);
+  // 線の小窓も、外を押すか Esc で閉じる
+  useEffect(() => {
+    if (linkSel == null) return;
+    const out = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.(".lpop,.lnk")) setLinkSel(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setLinkSel(null);
+    document.addEventListener("pointerdown", out);
+    window.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", out);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [linkSel]);
 
   /* ───── 自動保存 ───── */
   const ensureId = async (): Promise<number> => {
@@ -328,12 +379,19 @@ export function Page({ route }: { route: Route }) {
 
   /* ───── 部品 ───── */
   const nameOf = (k: string) => styleOf(k, custom).name;
+  // 雛形の並びを紙の部品と線にする（線の種類もそのまま）
+  const fromTemplate = (t: Template) => {
+    const ps: Part[] = t.items.map((it) => ({ key: newKey(), kind: it.kind, label: it.label || (isFrame(it.kind) ? "" : nameOf(it.kind)), text: "", x: it.x, y: it.y, w: it.w, h: it.h ?? 0, fromConv: null }));
+    const ls: Link[] = t.links.filter((l) => ps[l[0]] && ps[l[1]]).map((l) => (l[2] ? [ps[l[0]]!.key, ps[l[1]]!.key, l[2]] : [ps[l[0]]!.key, ps[l[1]]!.key]));
+    return { ps, ls };
+  };
   const free = (n: number) => ({ x: 40 + (n % 3) * 380, y: 130 + Math.floor(n / 3) * 230 + 16 * (n % 2) });
   const add = (kind: string, x?: number, y?: number) => {
     edit();
     setParts((ps) => {
       const pos = x == null ? free(ps.length) : { x, y: y! };
-      return [...ps, { key: newKey(), kind, label: nameOf(kind), text: "", x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: 280, fromConv: null }];
+      const f = isFrame(kind);
+      return [...ps, { key: newKey(), kind, label: f ? "" : nameOf(kind), text: "", x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: f ? 440 : 280, h: f ? 280 : 0, fromConv: null }];
     });
     setPop("");
   };
@@ -356,9 +414,9 @@ export function Page({ route }: { route: Route }) {
       setLinks([]);
       setTpl("");
     } else {
-      const ps = t.items.map((it) => ({ key: newKey(), kind: it.kind, label: it.label || nameOf(it.kind), text: "", x: it.x, y: it.y, w: it.w, fromConv: null }));
+      const { ps, ls } = fromTemplate(t);
       setParts(ps);
-      setLinks(t.links.filter(([a, b]) => ps[a] && ps[b]).map(([a, b]) => [ps[a]!.key, ps[b]!.key]));
+      setLinks(ls);
       setTpl(t.id);
       track("template", t.id);
     }
@@ -370,8 +428,8 @@ export function Page({ route }: { route: Route }) {
     const idx = new Map(parts.map((p, i) => [p.key, i]));
     return {
       name,
-      items: parts.map((p) => ({ kind: p.kind === "none" ? "ts" : p.kind, x: p.x, y: p.y, w: p.w, label: p.label })),
-      links: links.filter(([a, b]) => idx.has(a) && idx.has(b)).map(([a, b]) => [idx.get(a), idx.get(b)]),
+      items: parts.map((p) => ({ kind: p.kind === "none" ? "ts" : p.kind, x: p.x, y: p.y, w: p.w, h: p.h ?? 0, label: p.label })),
+      links: links.filter((l) => idx.has(l[0]) && idx.has(l[1])).map((l) => (l[2] ? [idx.get(l[0]), idx.get(l[1]), l[2]] : [idx.get(l[0]), idx.get(l[1])])),
     };
   };
   const postTemplate = (name: string) => api.post<Template>("/api/templates", tplBody(name));
@@ -421,14 +479,83 @@ export function Page({ route }: { route: Route }) {
   };
 
   /* ───── 動かす・つなぐ ───── */
+  // 部品の箱（囲みは決めた高さ、ほかは見えている高さ）
+  const boxOf = (p: Part): Box => {
+    const sh = shapeOf(p.kind, custom);
+    return {
+      x: p.x,
+      y: p.y,
+      w: p.w,
+      h: isFrame(p.kind) ? p.h || 240 : hs[p.key] || p.h || 100,
+      edge: p.kind === "oval" || sh === "ellipse" || sh === "pill" ? "ellipse" : sh === "diamond" ? "diamond" : "rect",
+    };
+  };
+  // 押さえたところから動かす。囲みなら、すっぽり中に入っている部品（中の囲みも）を一緒に動かす
+  const startMove = (p: Part, e: PointerEvent) => {
+    e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    let members: { key: string; ox: number; oy: number }[] = [];
+    if (isFrame(p.kind)) {
+      const f = boxOf(p);
+      members = parts
+        .filter((q) => q.key !== p.key)
+        .filter((q) => {
+          const b = boxOf(q);
+          return b.x >= f.x && b.y >= f.y && b.x + b.w <= f.x + f.w && b.y + b.h <= f.y + f.h;
+        })
+        .map((q) => ({ key: q.key, ox: q.x - p.x, oy: q.y - p.y }));
+    }
+    drag.current = { key: p.key, dx: e.clientX - p.x, dy: e.clientY - p.y, members };
+    // 囲みは下に、ほかの部品は上に重ねる（並び順が重なり順）
+    if (!isFrame(p.kind)) setParts((ps) => [...ps.filter((x) => x.key !== p.key), p]);
+  };
+  // 右下の角を押さえて、幅と高さを変える
+  const startSize = (p: Part, e: PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    sizing.current = { key: p.key, sx: e.clientX, sy: e.clientY, w0: p.w, h0: boxOf(p).h, frame: isFrame(p.kind) };
+  };
   const onMove = (e: PointerEvent) => {
+    const z = sizing.current;
+    if (z) {
+      const w = Math.round(Math.max(z.frame ? 160 : 120, Math.min(2000, z.w0 + e.clientX - z.sx)));
+      const h = Math.round(Math.max(z.frame ? 100 : 56, Math.min(2000, z.h0 + e.clientY - z.sy)));
+      setParts((ps) => ps.map((p) => (p.key === z.key ? { ...p, w, h } : p)));
+      return;
+    }
     const d = drag.current;
     if (!d) return;
-    setParts((ps) => ps.map((p) => (p.key === d.key ? { ...p, x: Math.max(0, Math.min(1400, e.clientX - d.dx)), y: Math.max(90, Math.min(1020, e.clientY - d.dy)) } : p)));
+    const x = Math.max(0, e.clientX - d.dx);
+    const y = Math.max(90, e.clientY - d.dy);
+    const off = new Map(d.members.map((m) => [m.key, m]));
+    setParts((ps) =>
+      ps.map((p) => {
+        if (p.key === d.key) return { ...p, x, y };
+        const m = off.get(p.key);
+        return m ? { ...p, x: Math.max(0, x + m.ox), y: Math.max(90, y + m.oy) } : p;
+      }),
+    );
   };
   const onUp = () => {
-    if (drag.current) edit();
+    if (drag.current || sizing.current) edit();
     drag.current = null;
+    sizing.current = null;
+  };
+  // 線の種類を変える・線を外す
+  const setLinkStyle = (i: number, patch: Parameters<typeof withStyle>[1]) => {
+    edit();
+    setLinks((ls) => ls.map((l, j) => (j === i ? withStyle(l, patch) : l)));
+  };
+  const removeLink = (i: number) => {
+    const gone = links[i]!;
+    edit();
+    setLinks((ls) => ls.filter((_, j) => j !== i));
+    setLinkSel(null);
+    toast("線を外しました", () => {
+      edit();
+      setLinks((ls) => [...ls, gone]);
+    });
   };
   const toggleLink = (to: string) => {
     edit();
@@ -456,8 +583,67 @@ export function Page({ route }: { route: Route }) {
 
   const tplName = templates.find((t) => t.id === tpl)?.name ?? "白紙";
   const byKey = new Map(parts.map((p) => [p.key, p]));
+  const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? "囲み" : nameOf(p.kind));
+  // 紙の広さ：置いた部品の右と下に余白を残して広げる
+  const size = parts.reduce(
+    (m, p) => {
+      const b = boxOf(p);
+      return { w: Math.max(m.w, b.x + b.w + 400), h: Math.max(m.h, b.y + b.h + 400) };
+    },
+    { w: 1600, h: 1100 },
+  );
+  // 線でつなぐ・線を外すボタン（部品と囲みで同じ）
+  const linkBtns = (p: Part) => {
+    const me = linkFrom === p.key;
+    const linked = linkFrom && links.some(([a, b]) => (a === linkFrom && b === p.key) || (b === linkFrom && a === p.key));
+    return (
+      <>
+        {!linkFrom && (
+          <button class="ib" type="button" aria-label="ほかの部品と線でつなぐ" onClick={() => setLinkFrom(p.key)}>
+            <IconLink />
+          </button>
+        )}
+        {linkFrom && !me && (
+          <button class="ib" type="button" style="background:#1E1B17;color:#FBF9F4;padding:0 8px" onClick={() => toggleLink(p.key)}>
+            {linked ? "線を外す" : "ここにつなぐ"}
+          </button>
+        )}
+      </>
+    );
+  };
+  const removePart = (p: Part) => {
+    const at = parts.indexOf(p);
+    const gone = links.filter(([a, b]) => a === p.key || b === p.key);
+    edit();
+    setParts(parts.filter((x) => x.key !== p.key));
+    setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
+    setLinkFrom("");
+    setLinkSel(null);
+    toast(`「${nameIn(p)}」を削除しました`, () => {
+      edit();
+      setParts((ps) => [...ps.slice(0, at), p, ...ps.slice(at)]);
+      setLinks((ls) => [...ls, ...gone]);
+    });
+  };
   // 狭い画面では部品を縦に並べる。そのときの順番（上から、左から）
-  const rank = new Map([...parts].sort((a, b) => a.y - b.y || a.x - b.x).map((p, i) => [p.key, i + 3]));
+  // 囲みのあとに、その中の部品を続ける（囲みの中の囲みも同じ）。中の部品は少し右へ下げる
+  const depth = new Map<string, number>();
+  const rank = (() => {
+    const byPos = [...parts].sort((a, b) => a.y - b.y || a.x - b.x);
+    const area = (p: Part) => p.w * (p.h || 0);
+    const holds = (f: Part, q: Part) => {
+      const a = boxOf(f);
+      const b = boxOf(q);
+      return f !== q && isFrame(f.kind) && b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
+    };
+    // いちばん小さい、自分を囲んでいる囲み
+    const parent = new Map(byPos.map((q) => [q.key, byPos.filter((f) => holds(f, q)).sort((a, b) => area(a) - area(b))[0]?.key ?? ""]));
+    const order: string[] = [];
+    const walk = (up: string, d: number) =>
+      byPos.filter((q) => parent.get(q.key) === up).forEach((q) => (order.push(q.key), depth.set(q.key, d), walk(q.key, d + 1)));
+    walk("", 0);
+    return new Map(order.map((k, i) => [k, i + 3]));
+  })();
   const pastOf = new Map(pasts.map((p) => [p.turnId, p]));
   const convOn = !!sideConv;
   const showStart = loaded && !started && !convOn;
@@ -528,6 +714,9 @@ export function Page({ route }: { route: Route }) {
                 {STANDARD.map((k) => (
                   <PalItem key={k} kind={k} name={KINDS[k]!.name} dot={KINDS[k]!.dot} onAdd={() => add(k)} />
                 ))}
+                <div class="sh">囲み</div>
+                <PalItem kind="frame" name="四角の囲み" dot="transparent" onAdd={() => add("frame")} />
+                <PalItem kind="oval" name="楕円の囲み" dot="transparent" onAdd={() => add("oval")} />
                 <div class="sh">自分で作った部品</div>
                 {custom.map((c) => (
                   <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
@@ -756,7 +945,7 @@ export function Page({ route }: { route: Route }) {
             <div
               class="board"
               ref={canvas}
-              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : ""}
+              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px`}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
@@ -786,21 +975,60 @@ export function Page({ route }: { route: Route }) {
                   setTitle(e.currentTarget.value);
                 }}
               />
-              <svg width="1600" height="1100" aria-hidden="true" style={narrow ? "display:none" : "position:absolute;inset:0;pointer-events:none"}>
-                {links.map(([a, b]) => {
-                  const p = byKey.get(a);
-                  const q = byKey.get(b);
+              {/* 囲み：部品より下に描く。大きい囲みほど下 */}
+              {[...parts]
+                .filter((p) => isFrame(p.kind))
+                .sort((a, b) => b.w * (b.h ?? 0) - a.w * (a.h ?? 0))
+                .map((p) => (
+                  <div
+                    key={p.key}
+                    class={`frm${p.kind === "oval" && !narrow ? " ov" : ""}${linkFrom === p.key ? " on" : ""}`}
+                    style={narrow ? `position:relative;flex:none;order:${rank.get(p.key)};margin-left:${(depth.get(p.key) ?? 0) * 16}px;height:auto` : `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h || 240}px`}
+                  >
+                    <div class="fh">
+                      {!narrow && (
+                        <button
+                          class="ib"
+                          type="button"
+                          aria-label="この囲みを動かす（中の部品も一緒に動く）"
+                          style="cursor:grab;touch-action:none;min-width:22px;padding:0 2px"
+                          onPointerDown={(e) => startMove(p, e)}
+                          onPointerMove={onMove}
+                          onPointerUp={onUp}
+                        >
+                          <IconGrip />
+                        </button>
+                      )}
+                      <input class="fl" type="text" aria-label="囲みの名前" placeholder="囲みの名前" maxLength={40} value={p.label} onInput={(e) => upd(p.key, { label: e.currentTarget.value })} />
+                      {linkBtns(p)}
+                      <button class="ib" type="button" aria-label="この囲みを削除" onClick={() => removePart(p)}>
+                        <IconX />
+                      </button>
+                    </div>
+                    {!narrow && <button class="rsz" type="button" aria-label="この囲みの大きさを変える" onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
+                  </div>
+                ))}
+              <svg width={size.w} height={size.h} aria-hidden="true" style={narrow ? "display:none" : "position:absolute;inset:0;pointer-events:none"}>
+                <ArrowDefs />
+                {links.map((l, i) => {
+                  const p = byKey.get(l[0]);
+                  const q = byKey.get(l[1]);
                   if (!p || !q) return null;
+                  const g = segment(boxOf(p), boxOf(q));
+                  const st = styleOfLink(l);
                   return (
                     <line
-                      key={`${a}-${b}`}
-                      x1={p.x + p.w / 2}
-                      y1={p.y + 50}
-                      x2={q.x + q.w / 2}
-                      y2={q.y + 50}
-                      stroke="#C4BCAC"
+                      key={i}
+                      x1={g.x1}
+                      y1={g.y1}
+                      x2={g.x2}
+                      y2={g.y2}
+                      stroke="#A39D90"
                       stroke-width="1.5"
                       stroke-linecap="round"
+                      stroke-dasharray={st.dash ? "6 5" : undefined}
+                      marker-end={st.dir === ">" || st.dir === "<>" ? "url(#ah)" : undefined}
+                      marker-start={st.dir === "<" || st.dir === "<>" ? "url(#ah)" : undefined}
                     />
                   );
                 })}
@@ -819,17 +1047,23 @@ export function Page({ route }: { route: Route }) {
                 </>
               )}
               {parts.map((p) => {
+                if (isFrame(p.kind)) return null;
                 const st = styleOf(p.kind, custom);
                 const shape = shapeOf(p.kind, custom);
                 const me = linkFrom === p.key;
-                const linked = linkFrom && links.some(([a, b]) => (a === linkFrom && b === p.key) || (b === linkFrom && a === p.key));
                 const frame = `border:1px solid ${me ? "#2F5D8C" : "#DCD6C9"};box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
                 return (
                   <div
                     key={p.key}
                     class={`blk${shapeClass(shape)}`}
-                    style={narrow ? `position:relative;flex:none;order:${rank.get(p.key)};${frame}` : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${frame}`}
+                    ref={watch(p.key)}
+                    style={
+                      narrow
+                        ? `position:relative;flex:none;order:${rank.get(p.key)};margin-left:${(depth.get(p.key) ?? 0) * 16}px;${frame}`
+                        : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${p.h ? `min-height:${p.h}px;` : ""}${frame}`
+                    }
                   >
+                    {!narrow && <button class="rsz" type="button" aria-label="この部品の大きさを変える" onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
                     <ShapeBg shape={shape} stroke={me ? "#2F5D8C" : "#DCD6C9"} />
                     <div class="bin">
                     <div style="display:flex;align-items:center;gap:4px;padding:6px 6px 2px 4px">
@@ -839,12 +1073,7 @@ export function Page({ route }: { route: Route }) {
                           type="button"
                           aria-label="この部品を動かす"
                           style="cursor:grab;touch-action:none;min-width:22px;padding:0 2px"
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-                            drag.current = { key: p.key, dx: e.clientX - p.x, dy: e.clientY - p.y };
-                            setParts((ps) => [...ps.filter((x) => x.key !== p.key), p]);
-                          }}
+                          onPointerDown={(e) => startMove(p, e)}
                           onPointerMove={onMove}
                           onPointerUp={onUp}
                         >
@@ -879,34 +1108,8 @@ export function Page({ route }: { route: Route }) {
                         </select>
                       )}
                       <span style="flex:1" />
-                      {!linkFrom && (
-                        <button class="ib" type="button" aria-label="ほかの部品と線でつなぐ" onClick={() => setLinkFrom(p.key)}>
-                          <IconLink />
-                        </button>
-                      )}
-                      {linkFrom && !me && (
-                        <button class="ib" type="button" style="background:#1E1B17;color:#FBF9F4;padding:0 8px" onClick={() => toggleLink(p.key)}>
-                          {linked ? "線を外す" : "ここにつなぐ"}
-                        </button>
-                      )}
-                      <button
-                        class="ib"
-                        type="button"
-                        aria-label="この部品を削除"
-                        onClick={() => {
-                          const at = parts.indexOf(p);
-                          const gone = links.filter(([a, b]) => a === p.key || b === p.key);
-                          edit();
-                          setParts(parts.filter((x) => x.key !== p.key));
-                          setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
-                          setLinkFrom("");
-                          toast(`「${p.label || st.name}」を削除しました`, () => {
-                            edit();
-                            setParts((ps) => [...ps.slice(0, at), p, ...ps.slice(at)]);
-                            setLinks((ls) => [...ls, ...gone]);
-                          });
-                        }}
-                      >
+                      {linkBtns(p)}
+                      <button class="ib" type="button" aria-label="この部品を削除" onClick={() => removePart(p)}>
                         <IconX />
                       </button>
                     </div>
@@ -931,6 +1134,39 @@ export function Page({ route }: { route: Route }) {
                   </div>
                 );
               })}
+              {/* 線の真ん中の印：押すと向き・点線・言葉を選べる。言葉があれば、その言葉を出す */}
+              {!narrow &&
+                links.map((l, i) => {
+                  const p = byKey.get(l[0]);
+                  const q = byKey.get(l[1]);
+                  if (!p || !q) return null;
+                  const g = segment(boxOf(p), boxOf(q));
+                  const st = styleOfLink(l);
+                  return (
+                    <button
+                      key={i}
+                      class={`lnk${st.label ? " t" : ""}${linkSel === i ? " on" : ""}`}
+                      type="button"
+                      aria-label={`「${nameIn(p)}」と「${nameIn(q)}」の線`}
+                      aria-expanded={linkSel === i}
+                      style={`left:${g.mx}px;top:${g.my}px`}
+                      onClick={() => setLinkSel(linkSel === i ? null : i)}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              {!narrow && linkSel != null && links[linkSel] && byKey.get(links[linkSel]![0]) && byKey.get(links[linkSel]![1]) && (
+                <LinkPop
+                  link={links[linkSel]!}
+                  aName={byKey.get(links[linkSel]![0])!.text.trim() || nameIn(byKey.get(links[linkSel]![0])!)}
+                  bName={byKey.get(links[linkSel]![1])!.text.trim() || nameIn(byKey.get(links[linkSel]![1])!)}
+                  x={segment(boxOf(byKey.get(links[linkSel]![0])!), boxOf(byKey.get(links[linkSel]![1])!)).mx}
+                  y={segment(boxOf(byKey.get(links[linkSel]![0])!), boxOf(byKey.get(links[linkSel]![1])!)).my}
+                  onChange={(pt) => setLinkStyle(linkSel, pt)}
+                  onRemove={() => removeLink(linkSel)}
+                />
+              )}
             </div>
           </div>
           {linkFrom && (
@@ -989,7 +1225,14 @@ function PalItem({ kind, name, dot, onAdd }: { kind: string; name: string; dot: 
       }}
       onClick={onAdd}
     >
-      <span aria-hidden="true" style={`width:10px;height:10px;border-radius:3px;flex:none;background:${dot}`} />
+      <span
+        aria-hidden="true"
+        style={
+          isFrame(kind)
+            ? `width:14px;height:10px;flex:none;box-sizing:border-box;border:1.5px solid #8E887C;border-radius:${kind === "oval" ? "50%" : "3px"}`
+            : `width:10px;height:10px;border-radius:3px;flex:none;background:${dot}`
+        }
+      />
       <span style="flex:1">{name}</span>
       <span class="gr" aria-hidden="true">
         <IconPlus />
