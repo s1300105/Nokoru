@@ -849,6 +849,17 @@ export function Home({ route }: { route: Route }) {
               stroke-linecap="round"
             />
           ))}
+          {/* 線の真ん中の小さな印。画面の上で同じ大きさにし、点より下に描く（点にかぶらない） */}
+          {lines
+            .filter((l) => l.mark)
+            .map((l, i) => (
+              <g key={`m${i}`} transform={`translate(${(l.a.x + l.b.x) / 2} ${(l.a.y + l.b.y) / 2}) scale(${1 / scale})`} opacity={l.op >= 0.5 ? 0.9 : l.op}>
+                <circle r="5.5" fill="#FBF9F4" stroke={l.c} stroke-width="1" />
+                <svg x="-3.6" y="-3.6" width="7.2" height="7.2" viewBox="0 0 10 10" overflow="visible">
+                  {markPaths(l.mark!, l.c)}
+                </svg>
+              </g>
+            ))}
           {freshNode && <circle class="ring" cx={freshNode.x} cy={freshNode.y} r={7} fill="none" stroke={INK} stroke-width={1.5} />}
           {N.filter((n) => n.folded && big(n.ref)).map((n) => (
             <circle key={`f${n.ref}`} cx={n.x} cy={n.y} r={dotR(n) + 4.5} fill="none" stroke={INK} stroke-width={1.2} opacity={nodeOp(n)} />
@@ -964,35 +975,6 @@ export function Home({ route }: { route: Route }) {
             </span>
           );
         })}
-
-      {/* 線の真ん中の印（押すと意味を出す） */}
-      {vb &&
-        !empty &&
-        lines
-          .filter((l) => l.mark)
-          .map((l, i) => {
-            const mx = (l.a.x + l.b.x) / 2;
-            const my = (l.a.y + l.b.y) / 2;
-            const p = S(mx, my);
-            return (
-              <span
-                key={`m${i}`}
-                class="em"
-                aria-hidden="true"
-                style={`left:${p.left}px;top:${p.top}px;color:${l.c};border-color:${l.c};opacity:${l.op >= 0.5 ? 1 : l.op}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (moved.current) return;
-                  setMenu(false);
-                  setEdge({ x: mx, y: my, ...l.tip, c: l.c, dash: l.dash, mark: l.mark });
-                }}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10">
-                  {markPaths(l.mark!, l.c)}
-                </svg>
-              </span>
-            );
-          })}
 
       {empty && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
