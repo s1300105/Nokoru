@@ -38,23 +38,39 @@ type Circle = { id: number; cx: number; cy: number; r: number };
 /** 円を (x, y) に置くと、ほかの円と重なるか */
 const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.some((o) => Math.hypot(x - o.cx, y - o.cy) < o.r + r + GAP);
 /**
- * 線の種類ごとの印（線の真ん中に出す1字）と線の形。色を覚えなくても、字と形でひと目で分かるように。
- * 答＝解決の手がかり、似＝似たまとめ、逆＝相反するまとめ（破線）、問＝関連する問い（点線）
+ * 線の種類ごとの印（線の真ん中に出す記号）と線の形。色を覚えなくても、記号と形でひと目で分かるように。
+ * 言葉に頼らない記号にする（英語にしても同じ印が使える）：
+ * ✓＝解決の手がかり、＝＝似たまとめ、≠＝相反するまとめ（破線）、?＝関連する問い（点線）
  */
-const REL_MARK: Record<string, string> = { 解決の手がかり: "答", 似たまとめ: "似", 相反するまとめ: "逆", 関連する問い: "問" };
+type Mark = "check" | "eq" | "neq" | "q";
+const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq", 相反するまとめ: "neq", 関連する問い: "q" };
 const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
 
+/** 印の記号（10×10 の中に線で描く。文字は使わない） */
+function markPaths(m: Mark, c: string) {
+  const st = { stroke: c, "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" } as const;
+  if (m === "check") return <path d="M2.2 5.4 L4.3 7.5 L7.9 3" {...st} />;
+  if (m === "eq") return <path d="M2.4 3.9 H7.6 M2.4 6.4 H7.6" {...st} />;
+  if (m === "neq") return <path d="M2.4 3.9 H7.6 M2.4 6.4 H7.6 M6.4 1.8 L3.6 8.4" {...st} />;
+  return (
+    <>
+      <path d="M3.5 3.7 C3.5 1.7 6.5 1.7 6.5 3.6 C6.5 5 5 5 5 6.4" {...st} />
+      <circle cx="5" cy="8.3" r="0.8" fill={c} />
+    </>
+  );
+}
+
 /** 凡例と線の意味の枠に出す、線の見本（印があれば真ん中に重ねる） */
-function Swatch({ c, dash, mark, w = 2 }: { c: string; dash?: string; mark?: string; w?: number }) {
+function Swatch({ c, dash, mark, w = 2 }: { c: string; dash?: string; mark?: Mark; w?: number }) {
   return (
     <svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true" style="flex:none">
       <line x1="1" y1="7" x2="29" y2="7" stroke={c} stroke-width={w} stroke-dasharray={dash} stroke-linecap="round" />
       {mark && (
         <>
           <circle cx="15" cy="7" r="6.5" fill="#FBF9F4" stroke={c} stroke-width="1.3" />
-          <text x="15" y="7.5" font-size="8.5" font-weight="700" fill={c} text-anchor="middle" dominant-baseline="middle">
-            {mark}
-          </text>
+          <svg x="10.5" y="2.5" width="9" height="9" viewBox="0 0 10 10">
+            {markPaths(mark, c)}
+          </svg>
         </>
       )}
     </svg>
@@ -119,7 +135,7 @@ export function Home({ route }: { route: Route }) {
   // 狭い画面では、線の凡例は押したときだけ出す
   const [lgOpen, setLgOpen] = useState(false);
   // 押した線の意味（押した位置は見えている地図の座標）
-  const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: string } | null>(null);
+  const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: Mark } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
@@ -647,7 +663,7 @@ export function Home({ route }: { route: Route }) {
 
   // 線
   type Tip = { t: string; d: string; ends: string };
-  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip; mark?: string };
+  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip; mark?: Mark };
   const both = (a: MapNode, b: MapNode) => `「${short(a.label, 14)}」と「${short(b.label, 14)}」`;
   const lines: L[] = [];
   if (cur && anOn && anMap) {
@@ -761,7 +777,7 @@ export function Home({ route }: { route: Route }) {
   const c = data.counts;
   // 凡例に出す線：地図に出ている種類だけ
   const relKinds = new Set(data.rels.map((e) => e.kind));
-  const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: string }[] = [
+  const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: Mark }[] = [
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
       .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, dash: REL_DASH[kind], mark: REL_MARK[kind] })),
@@ -971,7 +987,9 @@ export function Home({ route }: { route: Route }) {
                   setEdge({ x: mx, y: my, ...l.tip, c: l.c, dash: l.dash, mark: l.mark });
                 }}
               >
-                {l.mark}
+                <svg width="10" height="10" viewBox="0 0 10 10">
+                  {markPaths(l.mark!, l.c)}
+                </svg>
               </span>
             );
           })}
