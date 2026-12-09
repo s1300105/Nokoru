@@ -659,7 +659,8 @@ export function Home({ route }: { route: Route }) {
   const S = (x: number, y: number) => (vb ? { left: (x - vb.x) * scale, top: (y - vb.y) * scale } : { left: 0, top: 0 });
   const big = (r: string) => (g.kids.get(r)?.length ?? 0) > 0;
   const on = (n: MapNode) => (n.ref === sel && (menu || anOn || lk)) || n.ref === parFrom;
-  const dotR = (n: MapNode) => (isConv(n) ? (on(n) ? 8 : 6.5) + (big(n.ref) ? 1.5 : 0) : (on(n) ? 9 : 7) + (big(n.ref) ? 2 : 0));
+  // 点の半径（○ 会話・● ノート。選んだ点と、子のある点は少し大きく）
+  const dotR = (n: MapNode) => (isConv(n) ? (on(n) ? 9.5 : 8) + (big(n.ref) ? 1.5 : 0) : (on(n) ? 10.5 : 8.5) + (big(n.ref) ? 2 : 0));
 
   // 線
   type Tip = { t: string; d: string; ends: string };
@@ -853,14 +854,14 @@ export function Home({ route }: { route: Route }) {
           {lines
             .filter((l) => l.mark)
             .map((l, i) => (
-              <g key={`m${i}`} transform={`translate(${(l.a.x + l.b.x) / 2} ${(l.a.y + l.b.y) / 2}) scale(${1 / scale})`} opacity={l.op >= 0.5 ? 0.6 : l.op * 0.7}>
-                <circle r="5" fill="#FBF9F4" stroke={l.c} stroke-width="0.9" />
-                <svg x="-3.3" y="-3.3" width="6.6" height="6.6" viewBox="0 0 10 10" overflow="visible">
+              <g key={`m${i}`} transform={`translate(${(l.a.x + l.b.x) / 2} ${(l.a.y + l.b.y) / 2}) scale(${1 / scale})`} opacity={l.op >= 0.5 ? 0.8 : l.op * 0.9}>
+                <circle r="6" fill="#FBF9F4" stroke={l.c} stroke-width="1" />
+                <svg x="-4" y="-4" width="8" height="8" viewBox="0 0 10 10" overflow="visible">
                   {markPaths(l.mark!, l.c)}
                 </svg>
               </g>
             ))}
-          {freshNode && <circle class="ring" cx={freshNode.x} cy={freshNode.y} r={7} fill="none" stroke={INK} stroke-width={1.5} />}
+          {freshNode && <circle class="ring" cx={freshNode.x} cy={freshNode.y} r={dotR(freshNode)} fill="none" stroke={INK} stroke-width={1.5} />}
           {N.filter((n) => n.folded && big(n.ref)).map((n) => (
             <circle key={`f${n.ref}`} cx={n.x} cy={n.y} r={dotR(n) + 4.5} fill="none" stroke={INK} stroke-width={1.2} opacity={nodeOp(n)} />
           ))}
