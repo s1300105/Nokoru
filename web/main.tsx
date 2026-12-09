@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import "./design.css";
 import "./app.css";
 import { api, track } from "./api";
 import { Analysis } from "./screens/Analysis";
@@ -21,32 +22,42 @@ const NAV: [string, string, string][] = [
   ["page", "新規ページ", "#/page/new"],
 ];
 
+/** 画面ごとの UI案の見た目（design.css の .s-xxx） */
+const SKIN: Record<string, string> = {
+  "": "home",
+  notes: "notes",
+  search: "notes",
+  page: "page",
+  convs: "inbox",
+  analysis: "analysis",
+  compare: "compare",
+  themes: "brief",
+};
+
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const cur = (k: string) => (k === at || (k === "analysis" && at === "compare") ? "page" : undefined);
+  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs");
   return (
     <aside class="side" aria-label="サイドバー">
-      <a class="logo" href="#/">
-        <b aria-hidden="true">N</b>
+      <div class="ws">
+        <span class="logo" aria-hidden="true">
+          N
+        </span>
         <span>Nokoru</span>
-      </a>
+      </div>
       <nav class="nav" aria-label="メインメニュー">
         {NAV.map(([k, label, href]) => (
-          <a key={k} href={href} aria-current={cur(k)}>
-            <i aria-hidden="true" />
-            {label}
+          <a key={k} class={on(k) ? "si on" : "si"} href={href} aria-current={on(k) ? "page" : undefined}>
+            <span>{label}</span>
           </a>
         ))}
       </nav>
       <div class="grow" />
-      <div class="nav small">
-        <a href="#/themes" aria-current={cur("themes")}>
-          <i aria-hidden="true" />
-          テーマ別の要点
-        </a>
-        <button type="button" onClick={onFeedback}>
-          ご意見を送る
-        </button>
-      </div>
+      <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
+        <span>テーマ別の要点</span>
+      </a>
+      <button class="si fb" type="button" onClick={onFeedback}>
+        <span>ご意見を送る</span>
+      </button>
     </aside>
   );
 }
@@ -63,16 +74,18 @@ function Feedback({ screen, onClose }: { screen: string; onClose: (sent: boolean
     }
   };
   return (
-    <div class="modal-back" onClick={(e) => e.target === e.currentTarget && onClose(false)}>
-      <div class="modal" role="dialog" aria-label="ご意見を送る">
-        <h2>ご意見を送る</h2>
-        <textarea rows={5} value={text} onInput={(e) => setText(e.currentTarget.value)} aria-label="ご意見" autoFocus />
+    <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose(false)}>
+      <div class="dlg" role="dialog" aria-labelledby="fb-h">
+        <h2 id="fb-h" class="h2">
+          ご意見を送る
+        </h2>
+        <textarea value={text} onInput={(e) => setText(e.currentTarget.value)} aria-label="ご意見" autoFocus style="min-height:120px;font-size:14px" />
         {err && <p class="err">{err}</p>}
         <div class="row">
-          <button class="btn ghost" type="button" onClick={() => onClose(false)}>
+          <button class="btn q" type="button" onClick={() => onClose(false)}>
             やめる
           </button>
-          <button class="btn primary" type="button" disabled={!text.trim()} onClick={send}>
+          <button class="btn pri" type="button" disabled={!text.trim()} onClick={send}>
             送る
           </button>
         </div>
@@ -91,7 +104,13 @@ function App() {
     window.scrollTo(0, 0);
   }, [at, route.path[1]]);
 
-  if (at === "start") return <Start route={route} />;
+  if (at === "start")
+    return (
+      <div class="s-start">
+        <Start route={route} />
+        <Toaster />
+      </div>
+    );
   let screen;
   switch (at) {
     case "notes":
@@ -119,9 +138,11 @@ function App() {
       screen = <Home route={route} />;
   }
   return (
-    <div class="shell">
+    <div class={`app s-${SKIN[at] ?? "home"}`}>
       <Side at={at} onFeedback={() => setFb(true)} />
-      <main class="main">{screen}</main>
+      <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
+        {screen}
+      </main>
       {fb && (
         <Feedback
           screen={at || "home"}
@@ -136,7 +157,7 @@ function App() {
       )}
       {thanks && (
         <div class="toast" role="status">
-          ありがとうございます
+          <span>ありがとうございます</span>
         </div>
       )}
       <Toaster />

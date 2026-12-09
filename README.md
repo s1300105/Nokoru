@@ -168,7 +168,7 @@ src/
   map.ts             地図の形と、直し（まとめる・いらない・親・たたむ・元に戻す）
   notes.ts templates.ts ノートと雛形・部品
   analysis/          聞き直し、効く説明、過去と比べる、テーマ別の要点、地図の分析
-web/                 画面（Preact + TSX）
+web/                 画面（Preact + TSX）。見た目は design.css（UI案「Nokoru UI案」の CSS をそのまま写したもの）と、アプリだけで要る app.css
 public/              index.html、アイコン、試し用のエクスポートファイル（samples/chatgpt-export.json）
 scripts/demo.ts      試し用のデータを入れて起動する
 scripts/make-sample.ts 試し用の会話（作り話）とエクスポートファイルを作る

@@ -34,7 +34,7 @@ export function Toaster() {
       {t.undo && (
         <button
           type="button"
-          class="undo"
+          class="btn q undo"
           onClick={async () => {
             setT(null);
             await t.undo!();
@@ -43,19 +43,20 @@ export function Toaster() {
           元に戻す
         </button>
       )}
-      <button type="button" class="x" aria-label="閉じる" onClick={() => setT(null)}>
+      <button type="button" class="btn q" aria-label="閉じる" onClick={() => setT(null)}>
         ×
       </button>
     </div>
   );
 }
 
+/** 待っているあいだ：○ が順に塗られる（分析の UI案） */
 export function Busy({ text, n = 3 }: { text: string; n?: number }) {
   return (
-    <div class="busy" role="status">
-      <span aria-hidden="true">
+    <div class="rd" role="status">
+      <span class="cs" aria-hidden="true">
         {Array.from({ length: Math.max(1, Math.min(n, 6)) }, (_, i) => (
-          <i key={i} style={{ display: "inline-block", marginRight: "4px", animationDelay: `${i * 0.18}s` }} />
+          <i key={i} class="o" style={`animation-delay:${(i * 0.18).toFixed(2)}s`} />
         ))}
       </span>
       <span>{text}</span>
@@ -66,9 +67,9 @@ export function Busy({ text, n = 3 }: { text: string; n?: number }) {
 /** ○ 聞いた ／ 点線の ○ Nokoru が作った ／ ● ノートにした */
 export function Marks({ marks, label }: { marks: string[]; label?: string }) {
   return (
-    <span class="marks" aria-label={label}>
+    <span class="cs" aria-label={label} role={label ? "img" : undefined}>
       {marks.map((m, i) => (
-        <i key={i} class={`dot ${m}`} aria-hidden="true" />
+        <i key={i} class={m} aria-hidden="true" />
       ))}
     </span>
   );

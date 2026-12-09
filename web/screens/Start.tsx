@@ -139,154 +139,188 @@ export function Start({ route }: { route: Route }) {
   const s = SRC.find((o) => o.k === src)!;
 
   return (
-    <div class="start">
-      <div class="top">
-        <a href="#/" style={{ textDecoration: "none", fontFamily: "var(--serif)", fontWeight: 600, fontSize: "15px", color: "var(--ink)" }}>
+    <div style="min-height: 900px; display: flex; flex-direction: column; background: #F6F3EC">
+      <div class="top" style="padding: 10px 20px">
+        <a
+          href="#/"
+          class="serif"
+          style="display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: .04em; color: #1E1B17; text-decoration: none"
+        >
           Nokoru
         </a>
-        <span>{stepLabel}</span>
+        <span style="font-size: 12px">{stepLabel}</span>
       </div>
-      <div class="body">
-        <div class="card">
-          {step === "pick" && (
-            <>
-              <h1>まず、AIとの会話を取り込みましょう</h1>
-              <div class="chips" role="radiogroup" aria-label="取り込み元">
-                {SRC.map((o) => (
-                  <button key={o.k} type="button" class="chip" role="radio" aria-checked={o.k === src} onClick={() => setSrc(o.k)}>
+      <div style="width: 100%; max-width: 640px; margin: 0 auto; padding: clamp(24px, 6vw, 64px) 20px 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+        {step === "pick" && (
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
+                まず、AIとの会話を取り込みましょう
+              </h1>
+            </div>
+            <div role="radiogroup" aria-label="取り込み元" style="display: flex; flex-wrap: wrap; gap: 6px">
+              {SRC.map((o) => {
+                const on = o.k === src;
+                return (
+                  <button
+                    key={o.k}
+                    class="src"
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setSrc(o.k)}
+                    style={`background: ${on ? "#1E1B17" : "#FBF9F4"}; color: ${on ? "#FBF9F4" : "#5E594F"}; border: 1px solid ${on ? "#1E1B17" : "#DCD6C9"}`}
+                  >
                     {o.name}
                   </button>
-                ))}
-              </div>
-              {src === "paste" ? (
-                <div class="dropzone" style={{ cursor: "default" }}>
-                  <b>{s.title}</b>
-                  <span class="muted">{s.how}</span>
-                  <a class="btn" href="#/convs" style={{ marginTop: "8px" }}>
-                    貼り付けの画面へ
-                  </a>
-                </div>
-              ) : (
-                <label
-                  class={`dropzone${over ? " on" : ""}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setOver(true);
-                  }}
-                  onDragLeave={() => setOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setOver(false);
-                    const f = e.dataTransfer?.files?.[0];
-                    if (f) void stageFile(f, f.name);
-                  }}
-                >
-                  <i class="dot o" style={{ width: "14px", height: "14px" }} aria-hidden="true" />
-                  <b>{s.title}</b>
-                  <span class="meta">ドロップ、またはクリック</span>
-                  <input
-                    type="file"
-                    accept=".zip,.json"
-                    aria-label="エクスポートファイル"
-                    onChange={(e) => {
-                      const f = e.currentTarget.files?.[0];
-                      if (f) void stageFile(f, f.name);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                </label>
-              )}
-              {src !== "paste" && (
-                <details>
-                  <summary>エクスポートファイルの出し方</summary>
-                  <p class="muted" style={{ margin: 0 }}>
-                    {s.how}
-                  </p>
-                </details>
-              )}
-              {busy && <Busy text={busy} />}
-              {err && <p class="err">{err}</p>}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-                <a class="link" href="#/">
-                  あとで取り込む
+                );
+              })}
+            </div>
+            {src === "paste" ? (
+              <div class="drop" style="cursor: default">
+                <span style="font-size: 15px; font-weight: 600; color: #1E1B17">{s.title}</span>
+                <span style="font-size: 13px; line-height: 1.7; color: #6B665C">{s.how}</span>
+                <a class="btn" href="#/convs" style="margin-top: 4px">
+                  貼り付けの画面へ
                 </a>
-                <button type="button" class="btn" onClick={sample} disabled={!!busy}>
-                  サンプルで試す
-                </button>
               </div>
-            </>
-          )}
-
-          {step === "filter" && job && (
-            <>
-              <div>
-                <h1>取り込む範囲を選ぶ</h1>
-                <p class="muted" style={{ margin: "6px 0 0" }}>
-                  {job.count} 件の会話
-                  {job.firstDay && job.lastDay ? `（${md(job.firstDay)} 〜 ${md(job.lastDay)}）` : ""}
-                  {job.duplicates > 0 ? ` ・ 取り込み済みの ${job.duplicates} 件は除きました` : ""}
-                </p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <label for="st-period" class="lab">
-                  期間
-                </label>
-                <select id="st-period" value={period} onChange={(e) => setPeriod(e.currentTarget.value)}>
-                  <option value="all">すべて</option>
-                  <option value="1y">直近1年</option>
-                  <option value="3m">直近3か月</option>
-                </select>
-              </div>
-              <fieldset class="checks" style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend class="lab" style={{ marginBottom: "4px" }}>
-                  テーマ
-                </legend>
-                {job.themes.map((t) => (
-                  <label key={t.key}>
-                    <input type="checkbox" checked={!off[t.key]} onChange={() => setOff({ ...off, [t.key]: !off[t.key] })} />
-                    <span>{t.name}</span>
-                    <span>{inRange(t)} 件</span>
-                  </label>
-                ))}
-              </fieldset>
-              <label style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                <input type="checkbox" checked={mask} onChange={() => setMask(!mask)} />
-                <span>個人情報をAIに送る前に自動で伏せる（おすすめ）</span>
+            ) : (
+              <label
+                class="drop"
+                style={over ? "border-color: #A39D90; background: #EFEBE2" : undefined}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setOver(true);
+                }}
+                onDragLeave={() => setOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setOver(false);
+                  const f = e.dataTransfer?.files?.[0];
+                  if (f) void stageFile(f, f.name);
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2.5 9.5h3l1 2h3l1-2h3" />
+                  <path d="M4 3h8l1.5 6.5v3.5h-11V9.5z" />
+                </svg>
+                <span style="font-size: 15px; font-weight: 600; color: #1E1B17">{s.title}</span>
+                <span style="font-size: 13px; color: #6B665C">ドロップ、またはクリック</span>
+                <input
+                  type="file"
+                  accept=".zip,.json"
+                  aria-label="エクスポートファイル"
+                  style="position: absolute; width: 1px; height: 1px; opacity: 0"
+                  onChange={(e) => {
+                    const f = e.currentTarget.files?.[0];
+                    if (f) void stageFile(f, f.name);
+                    e.currentTarget.value = "";
+                  }}
+                />
               </label>
-              {err && <p class="err">{err}</p>}
-              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-                <button type="button" class="btn ghost" onClick={() => go("#/start", true)}>
-                  戻る
-                </button>
-                <button type="button" class="btn primary" disabled={count === 0} onClick={begin}>
-                  {count} 件を取り込む
-                </button>
-              </div>
-            </>
-          )}
+            )}
+            {src !== "paste" && (
+              <details class="fold">
+                <summary>エクスポートファイルの出し方</summary>
+                <p style="margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: #4A4539">{s.how}</p>
+              </details>
+            )}
+            {busy && <Busy text={busy} />}
+            {err && <p class="err">{err}</p>}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+              <a class="btn q" href="#/">
+                あとで取り込む
+              </a>
+              <button class="btn pri" type="button" onClick={sample} disabled={!!busy}>
+                サンプルで試す
+              </button>
+            </div>
+          </div>
+        )}
 
-          {step === "run" && job && (
-            <>
-              <div>
-                <h1>{job.status === "done" ? "処理が終わりました" : job.status === "failed" ? "途中で止まりました" : "取り込んでいます"}</h1>
-                <p class="muted" style={{ margin: "6px 0 0" }}>
-                  {job.status === "running" ? "閉じても続きます" : ""}
+        {step === "filter" && job && (
+          <div style="display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
+                取り込む範囲を選ぶ
+              </h1>
+              <p class="sub" style="font-size: 14px">
+                {job.count} 件の会話
+                {job.firstDay && job.lastDay ? `（${md(job.firstDay)} 〜 ${md(job.lastDay)}）` : ""}
+                {job.duplicates > 0 ? ` ・ 取り込み済みの ${job.duplicates} 件は除きました` : ""}
+              </p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <label for="st-period" style="font-size: 12px; color: #6B665C">
+                期間
+              </label>
+              <select id="st-period" value={period} onChange={(e) => setPeriod(e.currentTarget.value)} style="width: max-content">
+                <option value="all">すべて</option>
+                <option value="1y">直近1年</option>
+                <option value="3m">直近3か月</option>
+              </select>
+            </div>
+            <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column">
+              <legend style="font-size: 12px; color: #6B665C; padding: 0 0 4px">テーマ</legend>
+              {job.themes.map((t) => (
+                <label key={t.key} class="ck">
+                  <input type="checkbox" checked={!off[t.key]} onChange={() => setOff({ ...off, [t.key]: !off[t.key] })} />
+                  <span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{t.name}</span>
+                  <span style="font-size: 13px; color: #6B665C; font-variant-numeric: tabular-nums">{inRange(t)} 件</span>
+                </label>
+              ))}
+            </fieldset>
+            <label class="ck" style="border-bottom: 0">
+              <input type="checkbox" checked={mask} onChange={() => setMask(!mask)} />
+              <span>個人情報をAIに送る前に自動で伏せる（おすすめ）</span>
+            </label>
+            {err && <p class="err">{err}</p>}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+              <button class="btn q" type="button" onClick={() => go("#/start", true)}>
+                戻る
+              </button>
+              <button class="btn pri" type="button" disabled={count === 0} onClick={begin}>
+                {count} 件を取り込む
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === "run" && job && (
+          <div style="display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
+                {job.status === "done" ? "処理が終わりました" : job.status === "failed" ? "途中で止まりました" : "取り込んでいます"}
+              </h1>
+              {job.status === "running" && (
+                <p class="sub" style="font-size: 14px">
+                  閉じても続きます
                 </p>
-              </div>
-              <Progress job={job} />
-              {job.status === "failed" && <p class="err">{job.error}</p>}
-              {job.status === "done" && (
-                <div>
-                  <button type="button" class="btn primary" onClick={() => setReport(true)}>
-                    結果を見る
-                  </button>
-                </div>
               )}
-            </>
-          )}
+            </div>
+            <Progress job={job} />
+            {job.status === "failed" && <p class="err">{job.error}</p>}
+            {job.status === "done" && (
+              <div style="display: flex; justify-content: flex-end">
+                <button class="btn pri" type="button" onClick={() => setReport(true)}>
+                  結果を見る
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
-          {step === "report" && job?.result && <Report r={job.result} />}
-        </div>
+        {step === "report" && job?.result && <Report r={job.result} />}
       </div>
     </div>
   );
@@ -299,13 +333,19 @@ function Progress({ job }: { job: Job }) {
   const pct = Math.round(frac * 100);
   return (
     <>
-      <div class="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-        <i style={{ width: `${pct}%` }} />
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        style="height: 4px; border-radius: 2px; background: #E4DFD3; overflow: hidden"
+      >
+        <div style={`height: 100%; width: ${pct}%; background: #1E1B17`} />
       </div>
-      <div class="steps">
+      <div style="display: flex; flex-direction: column">
         {job.steps.map((name, i) => (
-          <div key={name} class={i < at ? "done" : i === at ? "on" : ""}>
-            <span aria-hidden="true" style={{ width: "14px" }}>
+          <div key={name} class="st" style={`color: ${i < at ? "#26231E" : i === at ? "#1E1B17" : "#6B665C"}`}>
+            <span aria-hidden="true" style="width: 16px; flex: none; text-align: center; font-weight: 700">
               {i < at ? "✓" : i === at ? "…" : "・"}
             </span>
             <span>
@@ -321,29 +361,36 @@ function Progress({ job }: { job: Job }) {
 
 function Report({ r }: { r: NonNullable<Job["result"]> }) {
   return (
-    <>
-      <h1>取り込みが終わりました</h1>
-      <p class="muted" style={{ margin: "-10px 0 0" }}>
-        {r.placed} 件の会話を地図に置きました
-      </p>
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
+          取り込みが終わりました
+        </h1>
+        <p class="sub" style="font-size: 14px">
+          {r.placed} 件の会話を地図に置きました
+        </p>
+      </div>
       {r.first && (
-        <section class="first" aria-label="最初にまとめ直す会話">
-          <div>
-            <b>{r.first.title}</b>
-            <span class="meta">
+        <section
+          aria-label="最初にまとめ直す会話"
+          style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 18px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
+        >
+          <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0">
+            <span style="font-size: 16px; font-weight: 600; color: #1E1B17; overflow-wrap: anywhere">{r.first.title}</span>
+            <span style="font-size: 13px; color: #6B665C">
               {r.first.theme} ・ {md(r.first.day)} ・ 同じことを {r.first.times} 回聞いています
             </span>
           </div>
-          <a class="btn primary" href={`#/page/new?conv=${r.first.id}`}>
+          <a class="btn pri" href={`#/page/new?conv=${r.first.id}`}>
             まとめ直す
           </a>
         </section>
       )}
-      <details>
+      <details class="fold">
         <summary>自動で整えたこと</summary>
-        <div style={{ display: "grid", gap: "4px" }}>
+        <div style="display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; font-size: 13px; line-height: 1.6; color: #4A4539">
           <span>相づち・AIへの指示・作り直した返答など {r.hiddenTotal} 件を隠しました（消してはいません）</span>
-          {r.hidden.length > 0 && <span class="meta">{r.hidden.map((h) => `${h.name} ${h.n}`).join(" ・ ")}</span>}
+          {r.hidden.length > 0 && <span style="color: #6B665C">{r.hidden.map((h) => `${h.name} ${h.n}`).join(" ・ ")}</span>}
           <span>
             {r.mask ? `AIに送るときだけ、連絡先・APIキーなど ${r.masked} 件を伏せています（画面では元のまま見えます）` : "個人情報の自動で伏せる設定はオフです"}
           </span>
@@ -351,26 +398,26 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
         </div>
       </details>
       {r.insights.length > 0 && (
-        <details>
+        <details class="fold">
           <summary>取り込んで見えたこと（{r.insights.length}）</summary>
-          <div>
+          <div style="display: flex; flex-direction: column; border-bottom: 1px solid #E4DFD3; margin-top: 6px">
             {r.insights.map((x, i) => (
-              <a key={i} class="insight" href={x.to}>
-                <span>{x.kind}</span>
-                <span>{x.text}</span>
+              <a key={i} class="find" href={x.to}>
+                <span style="font-size: 12px; color: #6B665C">{x.kind}</span>
+                <span style="font-size: 14px; font-weight: 600; color: #1E1B17; line-height: 1.5">{x.text}</span>
               </a>
             ))}
           </div>
         </details>
       )}
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
-        <a class="btn" href="#/">
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <a class="btn q" href="#/">
           ホームへ
         </a>
-        <a class="link" href="#/convs">
+        <a class="btn q" href="#/convs">
           すべての会話を見る
         </a>
       </div>
-    </>
+    </div>
   );
 }

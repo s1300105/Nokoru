@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, md, track, type MapData, type MapNode } from "../api";
 import { REL, REL_OF_KIND } from "../kinds";
@@ -28,6 +29,9 @@ const BG = "#F6F3EC";
 const ACCENT = "#A8432A";
 const FAINT = "#8E887C";
 
+/** 地図を動かさない場所（メニュー・分析・取り込み・知らせの帯） */
+const KEEP = ".menu,.panel,.imp,.bar2";
+const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
@@ -57,7 +61,6 @@ export function Home({ route }: { route: Route }) {
   const [vb, setVb] = useState<VB | null>(null);
   const [size, setSize] = useState({ w: 1000, h: 700 });
   const box = useRef<HTMLDivElement>(null);
-  const svg = useRef<SVGSVGElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
   const portrait = size.w < size.h * 0.85;
@@ -145,9 +148,10 @@ export function Home({ route }: { route: Route }) {
       return { x: wx - (sx / size.w) * nw, y: wy - (sy / size.h) * v.h * k, w: nw, h: v.h * k };
     });
   useEffect(() => {
-    const el = svg.current;
+    const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest?.(KEEP)) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(e.deltaY * 0.0015));
@@ -159,7 +163,7 @@ export function Home({ route }: { route: Route }) {
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const start = useRef<{ x: number; y: number; vb: VB; dist: number } | null>(null);
   const onDown = (e: PointerEvent) => {
-    if (!vb) return;
+    if (!vb || (e.target as Element).closest?.(KEEP)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const ps = [...pointers.current.values()];
     const dist = ps.length === 2 ? Math.hypot(ps[0]!.x - ps[1]!.x, ps[0]!.y - ps[1]!.y) : 0;
@@ -172,7 +176,7 @@ export function Home({ route }: { route: Route }) {
     const ps = [...pointers.current.values()];
     if (ps.length === 2 && start.current.dist) {
       const d = Math.hypot(ps[0]!.x - ps[1]!.x, ps[0]!.y - ps[1]!.y);
-      const r = svg.current!.getBoundingClientRect();
+      const r = box.current!.getBoundingClientRect();
       const s0 = start.current;
       const f = s0.dist / Math.max(d, 1);
       const cx = (ps[0]!.x + ps[1]!.x) / 2 - r.left;
@@ -188,7 +192,7 @@ export function Home({ route }: { route: Route }) {
     const dx = e.clientX - start.current.x;
     const dy = e.clientY - start.current.y;
     if (!moved.current && Math.hypot(dx, dy) < 5) return;
-    if (!moved.current) svg.current?.setPointerCapture?.(e.pointerId);
+    if (!moved.current) box.current?.setPointerCapture?.(e.pointerId);
     moved.current = true;
     const s = size.w / start.current.vb.w;
     setVb({ ...start.current.vb, x: start.current.vb.x - dx / s, y: start.current.vb.y - dy / s });
@@ -408,14 +412,14 @@ export function Home({ route }: { route: Route }) {
     }
   };
 
-  /* ───── 描く ───── */
+  /* ───── 描く（UI案「ホーム」のマークアップ） ───── */
   if (err)
     return (
       <div class="page">
         <p class="err">{err}</p>
       </div>
     );
-  if (!data) return <div class="map" ref={box} />;
+  if (!data) return <div class="stage" ref={box} />;
 
   const N = g.shown;
   const empty = N.length === 0;
@@ -487,31 +491,38 @@ export function Home({ route }: { route: Route }) {
     : [];
   const farN = anOn && anMap ? N.filter((n) => n.ref !== sel && (anMap.get(n.ref)?.g ?? "遠い") === "遠い").length : 0;
 
-  // メニューの位置
-  let menuStyle: Record<string, string> = {};
+  // メニューの位置：点の右に出す。下のほうの点なら上へ、右端の点なら左へ。狭い画面では下にまとめて出す
+  let menuStyle = "";
   if (cur && vb) {
     const p = S(cur.x, cur.y);
-    const below = p.top < size.h * 0.45;
-    const right = p.left < size.w - 300;
-    // 狭い画面では、点の位置に関係なく下に出す（はみ出さないように）
+    const up = p.top > size.h * 0.45;
+    const left = p.left > size.w - 320;
     menuStyle =
       size.w < 560
-        ? { left: "10px", right: "10px", bottom: "12px", maxWidth: "none" }
-        : {
-            left: `${right ? p.left + 14 : Math.max(10, p.left - 294)}px`,
-            top: `${p.top}px`,
-            transform: `translateY(${below ? "-8px" : "calc(-100% + 10px)"})`,
-          };
+        ? "left:10px;right:10px;top:auto;bottom:12px;transform:none"
+        : `left:${p.left}px;top:${p.top}px;transform:translate(${left ? "calc(-100% - 14px)" : "14px"}, ${up ? "calc(-100% + 10px)" : "-8px"})`;
   }
   const par = cur ? g.parOf(cur.ref) : "";
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
   const lineage = cur ? [par ? `親 ${short(g.byRef.get(par)!.label, 14)}` : "", kidN ? `子 ${kidN}` : ""].filter(Boolean).join(" ・ ") : "";
   const c = data.counts;
+  const dim = cur && (anOn || lk || hp) ? 0.55 : 1;
+  const freshNode = fresh ? g.byRef.get(fresh) : undefined;
+  const showAn = (r: string) => {
+    setMode("an");
+    setMenu(false);
+    void runAnalysis(r);
+  };
 
   return (
     <div
-      class="map"
+      class="stage"
       ref={box}
+      onClick={bg}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragging) setDragging(true);
@@ -529,126 +540,135 @@ export function Home({ route }: { route: Route }) {
       }}
     >
       {vb && !empty && (
-        <svg
-          ref={svg}
-          viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-          preserveAspectRatio="xMidYMid meet"
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={onUp}
-          role="img"
-          aria-label={`地図：ノート ${c.notes}、AIとの会話 ${c.convs}`}
-        >
-          <rect x={vb.x - 5000} y={vb.y - 5000} width={vb.w + 10000} height={vb.h + 10000} fill="transparent" onClick={bg} />
+        <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
           {data.themes.map((t) => (
-            <g key={t.id} opacity={cur && (anOn || lk || hp) ? 0.55 : 1} onClick={bg}>
-              <circle cx={t.cx} cy={t.cy} r={t.r} fill="rgba(38,35,30,0.035)" stroke="#E4DFD3" />
-              <text class="theme-name" x={t.cx} y={t.cy - t.r + 22} text-anchor="middle">
-                {t.name}
-              </text>
-            </g>
+            <circle key={t.id} cx={t.cx} cy={t.cy} r={t.r} fill="#EDE8DD" opacity={dim} />
           ))}
-          <g>
-            {lines.map((l, i) => (
-              <line
-                key={i}
-                x1={l.a.x}
-                y1={l.a.y}
-                x2={l.b.x}
-                y2={l.b.y}
-                stroke={l.c}
-                stroke-width={l.w}
-                stroke-dasharray={l.dash}
-                stroke-linecap="round"
-                opacity={l.op}
-              />
-            ))}
-            {wedges.map((w) => (
-              <polygon key={w.key} points={w.pts} fill={INK} opacity={w.op} />
-            ))}
-          </g>
-          {cur &&
-            helps.map((h) => {
-              const b = g.byRef.get(h.note)!;
-              return (
-                <text key={h.note} class="lbl rel" x={(cur.x + b.x) / 2} y={(cur.y + b.y) / 2 - 4} text-anchor="middle">
-                  {h.kind}
-                </text>
-              );
-            })}
+          {wedges.map((w) => (
+            <polygon key={w.key} points={w.pts} fill={INK} opacity={w.op} />
+          ))}
+          {lines.map((l, i) => (
+            <line
+              key={i}
+              x1={l.a.x}
+              y1={l.a.y}
+              x2={l.b.x}
+              y2={l.b.y}
+              stroke={l.c}
+              stroke-width={l.w}
+              stroke-dasharray={l.dash}
+              opacity={l.op}
+              stroke-linecap="round"
+            />
+          ))}
+          {freshNode && <circle class="ring" cx={freshNode.x} cy={freshNode.y} r={7} fill="none" stroke={INK} stroke-width={1.5} />}
           {N.filter((n) => n.folded && big(n.ref)).map((n) => (
-            <g key={`f${n.ref}`} opacity={nodeOp(n)}>
-              <circle cx={n.x} cy={n.y} r={dotR(n) + 4.5} fill="none" stroke={FAINT} stroke-dasharray="2 2.5" />
-              <text class="lbl rel" x={n.x + 13} y={n.y - 10}>
-                {g.descOf(n.ref).length}
-              </text>
-            </g>
+            <circle key={`f${n.ref}`} cx={n.x} cy={n.y} r={dotR(n) + 4.5} fill="none" stroke={INK} stroke-width={1.2} opacity={nodeOp(n)} />
           ))}
           {N.map((n) => {
-            const r = dotR(n);
             const o = on(n);
-            return (
-              <g
+            return isConv(n) ? (
+              <circle
                 key={n.ref}
-                class="nd"
+                class={n.ref === fresh ? "fresh" : undefined}
+                cx={n.x}
+                cy={n.y}
+                r={dotR(n)}
+                fill={BG}
+                stroke={o ? ACCENT : n.made ? INK : FAINT}
+                stroke-width={1.5}
+                stroke-dasharray={n.made ? "3 2.6" : undefined}
                 opacity={nodeOp(n)}
-                role="button"
-                tabIndex={0}
-                aria-label={`${n.label}（${isConv(n) ? (n.made ? "Nokoru が作った説明" : "AIとの会話") : "ノート"}）`}
+              />
+            ) : (
+              <circle key={n.ref} cx={n.x} cy={n.y} r={dotR(n)} fill={o ? ACCENT : INK} stroke={o ? BG : "none"} stroke-width={2} opacity={nodeOp(n)} />
+            );
+          })}
+        </svg>
+      )}
+
+      {vb &&
+        !empty &&
+        data.themes.map((t) => {
+          const p = S(t.cx, t.cy - t.r + 14);
+          return (
+            <span key={`t${t.id}`} class="ml serif" style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}`}>
+              {t.name}
+            </span>
+          );
+        })}
+      {vb &&
+        !empty &&
+        N.map((n) => {
+          const p = S(n.x, n.y);
+          const label = `${n.label}（${isConv(n) ? (n.made ? "Nokoru が作った説明" : "AIとの会話") : "ノート"}）`;
+          return (
+            <Fragment key={n.ref}>
+              <button
+                class="nd"
+                type="button"
+                aria-label={label}
+                title={n.label}
                 aria-expanded={sel === n.ref && menu}
+                style={`left:${p.left}px;top:${p.top}px`}
                 onClick={(e) => {
                   e.stopPropagation();
                   void pick(n);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    void pick(n);
-                  }
-                }}
-              >
-                <title>{n.label}</title>
-                <circle cx={n.x} cy={n.y} r={r + 7} fill="transparent" />
-                {isConv(n) ? (
-                  <circle
-                    cx={n.x}
-                    cy={n.y}
-                    r={r}
-                    fill={BG}
-                    stroke={o ? ACCENT : n.made ? INK : FAINT}
-                    stroke-width={1.5}
-                    stroke-dasharray={n.made ? "3 2.6" : undefined}
-                  />
-                ) : (
-                  <circle cx={n.x} cy={n.y} r={r} fill={o ? ACCENT : INK} stroke={o ? BG : "none"} stroke-width={2} />
-                )}
-                {n.merged > 0 && <circle cx={n.x} cy={n.y} r={r - 3} fill="none" stroke={FAINT} stroke-width={1} />}
-                {showLabel(n) && (
-                  <text class={`lbl${n.ref === sel || isHelper(n.ref) ? " b" : ""}`} x={n.x} y={n.y + r + 12} text-anchor="middle">
-                    {short(n.label, anOn && n.ref !== sel ? 11 : 18)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-          {fresh && g.byRef.get(fresh) && <circle class="ring" cx={g.byRef.get(fresh)!.x} cy={g.byRef.get(fresh)!.y} r={9} />}
-        </svg>
-      )}
+              />
+              {showLabel(n) && (
+                <span
+                  class="ml"
+                  style={`left:${p.left}px;top:${p.top + (dotR(n) + 6) * scale}px;font-size:12px;color:#4A4539;font-weight:${n.ref === sel || isHelper(n.ref) ? 700 : 400};opacity:${nodeOp(n)}`}
+                >
+                  {short(n.label, anOn && n.ref !== sel ? 11 : 18)}
+                </span>
+              )}
+            </Fragment>
+          );
+        })}
+      {vb &&
+        !empty &&
+        N.filter((n) => n.folded && big(n.ref)).map((n) => {
+          const p = S(n.x + 13, n.y - 12);
+          return (
+            <span key={`c${n.ref}`} class="cb" style={`left:${p.left}px;top:${p.top}px;opacity:${nodeOp(n)}`}>
+              {g.descOf(n.ref).length}
+            </span>
+          );
+        })}
+      {vb &&
+        cur &&
+        helps.map((h) => {
+          const b = g.byRef.get(h.note)!;
+          const p = S((cur.x + b.x) / 2, (cur.y + b.y) / 2);
+          return (
+            <span key={`h${h.note}`} class="hl" style={`left:${p.left}px;top:${p.top}px`}>
+              {h.kind}
+            </span>
+          );
+        })}
 
       {empty && (
-        <div class="empty-map">
-          <div>
-            <h1>まだ地図に何もありません</h1>
-            <p class="muted" style={{ margin: 0 }}>
-              ChatGPT や Claude との会話を取り込むと、テーマごとに地図に並びます。
-            </p>
-            <a class="btn primary" href="#/start">
-              会話を取り込む
-            </a>
-            <button type="button" class="link" onClick={() => setImpOpen(true)}>
-              1つだけ貼り付ける
-            </button>
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
+            <h1 class="pt">まだ地図に何もありません</h1>
+            <p class="sub">ChatGPT や Claude との会話を取り込むと、テーマごとに地図に並びます。</p>
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+              <a class="btn pri" href="#/start">
+                会話を取り込む
+              </a>
+              <button
+                type="button"
+                class="btn q"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setImpOpen(true);
+                }}
+              >
+                1つだけ貼り付ける
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -656,103 +676,90 @@ export function Home({ route }: { route: Route }) {
       {/* メニュー */}
       {cur && menu && vb && (
         <div class="menu" role="menu" aria-label={cur.label} style={menuStyle} onClick={(e) => e.stopPropagation()}>
-          <h3>{cur.label}</h3>
-          {isConv(cur) && (
-            <div class="sub">
-              {cur.ai} ・ {md(cur.day)}
-              {cur.merged > 0 ? ` ・ ${cur.merged + 1} つをまとめた` : ""}
-            </div>
-          )}
-          {!isConv(cur) && <div class="sub">ノート ・ {md(cur.day)}</div>}
-          {helps.length > 0 && (
-            <div class="clue">
-              <i class="dot f" style={{ width: "6px", height: "6px", marginRight: "6px", verticalAlign: "middle" }} />
-              手がかり：{helps.map((h) => short(g.byRef.get(h.note)!.label, 14)).join("・")}
-            </div>
-          )}
-          {lineage && <div class="sub">{lineage}</div>}
-          <div class="acts">
-            {!isConv(cur) ? (
-              <>
-                <a class="btn small" role="menuitem" href={`#/page/${idOf(cur.ref)}`}>
-                  開く
-                </a>
-                <button
-                  class="btn small"
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMode("lk");
-                    setMenu(false);
-                  }}
-                >
-                  つながり
-                </button>
-                <button
-                  class="btn small"
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMode("an");
-                    setMenu(false);
-                    void runAnalysis(cur.ref);
-                  }}
-                >
-                  分析
-                </button>
-                <a class="btn small" role="menuitem" href={`#/compare/${idOf(cur.ref)}`}>
-                  過去と比べる
-                </a>
-              </>
-            ) : (
-              <>
-                <a class="btn small" role="menuitem" href={`#/page/new?conv=${idOf(cur.ref)}`}>
-                  ノートにする
-                </a>
-                <button
-                  class="btn small"
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMode("an");
-                    setMenu(false);
-                    void runAnalysis(cur.ref);
-                  }}
-                >
-                  分析
-                </button>
-              </>
+          <span class="hd" style="white-space:normal;max-width:300px">
+            {cur.label}
+            {isConv(cur) && (
+              <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:2px">
+                {cur.ai} ・ {md(cur.day)}
+                {cur.merged > 0 ? ` ・ ${cur.merged + 1} つをまとめた` : ""}
+              </span>
             )}
-          </div>
-          <div class="lows">
-            {isConv(cur) && !cur.made && (
+            {isConv(cur) && helps.length > 0 && (
+              <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#26231E;padding-top:6px">
+                <i aria-hidden="true" style="width:16px;border-top:2px dashed #26231E;display:block;flex:none" />
+                手がかり：{helps.map((h) => short(g.byRef.get(h.note)!.label, 14)).join("・")}
+              </span>
+            )}
+            {lineage && (
+              <span class="lin">
+                <svg width="16" height="8" viewBox="0 0 16 8" aria-hidden="true">
+                  <polygon points="0,0 0,8 16,4" fill="#26231E" opacity=".45" />
+                </svg>
+                {lineage}
+              </span>
+            )}
+          </span>
+          {!isConv(cur) ? (
+            <>
+              <a role="menuitem" href={`#/page/${idOf(cur.ref)}`}>
+                開く
+              </a>
               <button
                 role="menuitem"
                 type="button"
                 onClick={() => {
-                  setMergeFrom(cur.ref);
+                  setMode("lk");
                   setMenu(false);
                 }}
               >
-                まとめる
+                つながり
               </button>
-            )}
-            {isConv(cur) && (
-              <button
-                role="menuitem"
-                type="button"
-                onClick={() =>
-                  act(async () => {
-                    const { op } = await api.post<{ op: number }>("/api/map/hide", { ref: cur.ref });
-                    closeAll();
-                    await load();
-                    toast("地図から外しました", undoOp(op));
-                  })
-                }
-              >
-                いらない
+              <button role="menuitem" type="button" class="an" onClick={() => showAn(cur.ref)}>
+                分析
               </button>
-            )}
+              <a role="menuitem" href={`#/compare/${idOf(cur.ref)}`}>
+                過去と比べる
+              </a>
+            </>
+          ) : (
+            <>
+              <a role="menuitem" class="an" href={`#/page/new?conv=${idOf(cur.ref)}`}>
+                ノートにする
+              </a>
+              <button role="menuitem" type="button" onClick={() => showAn(cur.ref)}>
+                分析
+              </button>
+              <div class="sub3">
+                {!cur.made && (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMergeFrom(cur.ref);
+                      setMenu(false);
+                    }}
+                  >
+                    まとめる
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() =>
+                    act(async () => {
+                      const { op } = await api.post<{ op: number }>("/api/map/hide", { ref: cur.ref });
+                      closeAll();
+                      await load();
+                      toast("地図から外しました", undoOp(op));
+                    })
+                  }
+                >
+                  いらない
+                </button>
+              </div>
+            </>
+          )}
+          <div class="sub3">
             <button
               role="menuitem"
               type="button"
@@ -800,25 +807,25 @@ export function Home({ route }: { route: Route }) {
       )}
 
       {mergeFrom && (
-        <div class="mapbar" role="status">
+        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>まとめる相手の会話 ○ を押す</span>
-          <button type="button" class="btn small" onClick={() => setMergeFrom("")}>
+          <button class="btn q" type="button" onClick={() => setMergeFrom("")} style="min-height:30px;color:#F6F3EC">
             やめる
           </button>
         </div>
       )}
       {parFrom && (
-        <div class="mapbar" role="status">
+        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>親にするノードを押す</span>
-          <button type="button" class="btn small" onClick={() => setParFrom("")}>
+          <button class="btn q" type="button" onClick={() => setParFrom("")} style="min-height:30px;color:#F6F3EC">
             やめる
           </button>
         </div>
       )}
       {!mergeFrom && !parFrom && running && (
-        <div class="mapbar" role="status">
+        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>会話を取り込んでいます</span>
-          <a class="btn small" href={`#/start?job=${running}`}>
+          <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
             進み具合を見る
           </a>
         </div>
@@ -826,56 +833,64 @@ export function Home({ route }: { route: Route }) {
 
       {/* 凡例 */}
       {!empty && (
-        <div class="legend" aria-label={`ノート ${c.notes}、AIとの会話 ${c.convs}、ノートにした会話 ${c.noted}`}>
+        <div class="lg" aria-label={`ノート ${c.notes}、AIとの会話 ${c.convs}、ノートにした会話 ${c.noted}`}>
           <span>
-            <i class="dot f" style={{ marginRight: "6px" }} />
+            <i style="background:#26231E" />
             ノート {c.notes}
           </span>
           <span>
-            <i class="dot o" style={{ marginRight: "6px" }} />
+            <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
             AIとの会話 {c.convs}
           </span>
           <span>
-            親 <i class="wedge" aria-hidden="true" /> 子
+            親
+            <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
+              <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
+            </svg>
+            子
           </span>
-          <span>
-            ノートにした会話{" "}
-            <span class="bar" aria-hidden="true">
-              <i style={{ width: `${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%` }} />
-            </span>{" "}
+          <span style="color:#6B665C">ノートにした会話</span>
+          <span class="bar" aria-hidden="true">
+            <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
+          </span>
+          <span style="color:#6B665C">
             {c.noted} / {c.convs}
           </span>
         </div>
       )}
 
       {/* 取り込み */}
-      <div onClick={(e) => e.stopPropagation()}>
-        <button type="button" class="btn importbtn" aria-expanded={impOpen} onClick={() => setImpOpen(!impOpen)}>
-          <i class="dot o" aria-hidden="true" />
-          会話を取り込む
+      <div class="imp" onClick={(e) => e.stopPropagation()}>
+        <button class="impb" type="button" aria-expanded={impOpen} onClick={() => setImpOpen(!impOpen)}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+          <i style="width:11px;height:11px;border-radius:50%;display:block;box-shadow:inset 0 0 0 1.5px #8E887C" aria-hidden="true" />
+          <span>会話を取り込む</span>
         </button>
         {impOpen && (
-          <div class="importbox" role="dialog" aria-label="会話を取り込む">
-            <label for="imp-t" class="lab">
+          <div class="impp" role="dialog" aria-label="会話を取り込む">
+            <label for="imp-t" style={SR}>
               会話を貼り付け
             </label>
             <textarea
               id="imp-t"
               value={paste}
               onInput={(e) => setPaste(e.currentTarget.value)}
-              placeholder={"ChatGPT や Claude の会話を貼り付け\n\n例）\nあなた：為替ヘッジありの投資信託って何が違うの？\nChatGPT：為替ヘッジは…"}
+              placeholder="ChatGPT や Claude の会話を貼り付け"
+              style="min-height:120px;font-size:14px"
             />
             {busy && <Busy text="会話を読んで、地図に置いています" />}
-            <div class="row">
-              <span class="acts" style={{ gap: "12px" }}>
-                <a class="link" href="#/start">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span style="display:flex;flex-wrap:wrap;gap:4px 14px">
+                <a href="#/start" style="font-size:13px;color:#4A4539">
                   ファイルから
                 </a>
-                <a class="link" href="#/convs">
+                <a href="#/convs" style="font-size:13px;color:#4A4539">
                   取り込んだ会話
                 </a>
               </span>
-              <button type="button" class="btn primary" disabled={!paste.trim() || busy} onClick={doPaste}>
+              <button class="btn pri" type="button" disabled={!paste.trim() || busy} onClick={doPaste}>
                 取り込む
               </button>
             </div>
@@ -885,19 +900,23 @@ export function Home({ route }: { route: Route }) {
 
       {dragging && (
         <div class="drop" aria-hidden="true">
-          ここに落とすと取り込みます
+          <svg width="60" height="60" viewBox="0 0 60 60">
+            <circle cx="30" cy="30" r="14" fill="none" stroke="#26231E" stroke-width="2" stroke-dasharray="4 4" />
+          </svg>
         </div>
       )}
 
       {/* 分析 */}
       {anOn && cur && (
         <aside class="panel" aria-label="分析" onClick={(e) => e.stopPropagation()}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
-            <div>
-              <div class="lab">分析</div>
-              <b style={{ fontFamily: "var(--serif)" }}>{cur.label}</b>
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+            <div style="display:flex;flex-direction:column;gap:4px">
+              <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">分析</span>
+              <span class="serif" style="font-size:19px;font-weight:600;color:#1E1B17;line-height:1.4">
+                {cur.label}
+              </span>
             </div>
-            <button type="button" class="btn ghost small" aria-label="閉じる" onClick={closeAll}>
+            <button class="btn q" type="button" onClick={closeAll} aria-label="閉じる" style="min-height:32px;padding:0 8px">
               ×
             </button>
           </div>
@@ -905,27 +924,30 @@ export function Home({ route }: { route: Route }) {
           {!anMap && !anErr && <Busy text="ほかの点との関係を調べています" />}
           {groups.map((gr) => (
             <div class="grp" key={gr.name}>
-              <div class="grp-h">
-                <i style={{ background: REL[gr.name] }} />
+              <span class="gh">
+                <i style={`background:${REL[gr.name]}`} />
                 {gr.name}
-                <span class="meta">{gr.items.length}</span>
+                <span style="font-weight:400;color:#6B665C">{gr.items.length}</span>
+              </span>
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                {gr.items.map((n) => (
+                  <button
+                    key={n.ref}
+                    class="chip"
+                    type="button"
+                    title={n.label}
+                    onClick={() => {
+                      setSel(n.ref);
+                      void runAnalysis(n.ref);
+                    }}
+                  >
+                    {short(n.label, 20)}
+                  </button>
+                ))}
               </div>
-              {gr.items.map((n) => (
-                <button
-                  key={n.ref}
-                  type="button"
-                  onClick={() => {
-                    setSel(n.ref);
-                    void runAnalysis(n.ref);
-                  }}
-                >
-                  {isConv(n) ? "○ " : "● "}
-                  {n.label}
-                </button>
-              ))}
             </div>
           ))}
-          {anMap && <p class="meta" style={{ marginTop: "14px" }}>遠い {farN}</p>}
+          {anMap && <span style="font-size:13px;color:#6B665C">遠い {farN}</span>}
         </aside>
       )}
     </div>
