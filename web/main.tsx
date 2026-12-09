@@ -10,6 +10,7 @@ import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
 import { Notes } from "./screens/Notes";
 import { Page } from "./screens/Page";
+import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { useRoute } from "./route";
 import { Toaster } from "./ui";
@@ -19,7 +20,8 @@ const NAV: [string, string, string][] = [
   ["notes", "ノート一覧", "#/notes"],
   ["analysis", "分析", "#/analysis"],
   ["search", "検索", "#/search"],
-  ["page", "新規ページ", "#/page/new"],
+  ["page", "ノート作成", "#/page/new"],
+  ["parts", "部品と雛形", "#/parts"],
 ];
 
 /** 画面ごとの UI案の見た目（design.css の .s-xxx） */
@@ -28,6 +30,8 @@ const SKIN: Record<string, string> = {
   notes: "notes",
   search: "notes",
   page: "page",
+  template: "page",
+  parts: "notes",
   convs: "inbox",
   analysis: "analysis",
   compare: "compare",
@@ -35,7 +39,7 @@ const SKIN: Record<string, string> = {
 };
 
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs");
+  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && at === "template");
   return (
     <aside class="side" aria-label="サイドバー">
       <div class="ws">
@@ -120,7 +124,11 @@ function App() {
       screen = <Notes route={route} search />;
       break;
     case "page":
+    case "template":
       screen = <Page route={route} />;
+      break;
+    case "parts":
+      screen = <Parts />;
       break;
     case "convs":
       screen = <Inbox />;

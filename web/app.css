@@ -59,6 +59,24 @@ html,body{margin:0}
 .s-home .pls .chip{display:block;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:30px}
 /* 枠は地図を隠しすぎない高さまで。入りきらない候補は枠の中でスクロール */
 .s-home .panel.pl{max-height:min(400px,calc(100% - 100px))}
+/* 部品と雛形（UI案にない画面。ノート一覧の .wrap と部品の色の丸にそろえる） */
+.s-notes .pz{gap:40px}
+.s-notes .pz .sec{display:flex;flex-direction:column;gap:10px}
+.s-notes .pz .gl{font-size:12px;font-weight:600;letter-spacing:.06em;color:#8E887C;padding-top:8px}
+.s-notes .pz .kl{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:#26231E}
+.s-notes .pz .kn{display:inline-flex;align-items:center;gap:8px;min-width:0;font-size:14px;color:#26231E;overflow-wrap:anywhere}
+.s-notes .pz .kd{width:10px;height:10px;border-radius:3px;flex:none;display:block}
+.s-notes .pz .kr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 4px;border-top:1px solid #E4DFD3}
+.s-notes .pz .ka{display:flex;flex-wrap:wrap;gap:6px}
+.s-notes .pz .ka .btn{min-height:32px}
+.s-notes .pz .kf{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1}
+.s-notes .pz .kf input{flex:1;min-width:140px;min-height:34px;font-size:14px}
+.s-notes .pz .kf .btn{min-height:34px}
+.s-notes .pz .kc{flex-basis:100%;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:#EFEBE2;font-size:14px;line-height:1.6;color:#1E1B17}
+.s-notes .pz .mk{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 4px 0;border-top:1px solid #E4DFD3}
+.s-notes .pz .mk input{flex:1;min-width:200px;min-height:36px;font-size:14px}
+.s-notes .pz .sw{width:24px;height:24px;border-radius:50%;cursor:pointer;padding:0}
+
 @media(max-width:720px){.s-home .panel.pl{max-height:32vh}}
 
 @media(max-width:720px){
@@ -70,6 +88,7 @@ html,body{margin:0}
   .side button.si{width:auto}
   .app{align-content:flex-start}
   .main{min-height:0}
+  .s-page .main{min-height:calc(100dvh - 51px)} /* 書く紙を画面の下まで（中身が少ない雛形づくりでも潰れない） */
   .s-brief .give{border-left:0;border-top:1px solid #E4DFD3;padding:20px 0 16px}
   .s-home .stage{min-height:calc(100vh - 51px)}
   .s-home .lg{left:12px;right:12px;bottom:68px;gap:4px;font-size:12px;max-width:none}

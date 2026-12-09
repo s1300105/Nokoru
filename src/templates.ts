@@ -129,6 +129,26 @@ export function saveTemplate(db: DB, name: string, items: TItem[], links: [numbe
   return listTemplates(db).find((t) => t.id === `u-${id}`)!;
 }
 
+/** 自分の雛形の id（"u-3"）から行の番号を出す。最初からある雛形は直せない */
+function mineId(db: DB, id: string): number {
+  const m = /^u-(\d+)$/.exec(id);
+  const n = m ? Number(m[1]) : 0;
+  if (!n || !db.prepare("SELECT 1 FROM templates WHERE id = ?").get(n)) throw new UserError("この雛形は直せません。");
+  return n;
+}
+
+export function renameTemplate(db: DB, id: string, name: string): Template {
+  const n = name.trim().slice(0, 30);
+  if (!n) throw new UserError("雛形の名前を入れてください。");
+  db.prepare("UPDATE templates SET name = ? WHERE id = ?").run(n, mineId(db, id));
+  return listTemplates(db).find((t) => t.id === id)!;
+}
+
+/** 消しても、その雛形から書いたノートはそのまま残る */
+export function deleteTemplate(db: DB, id: string): void {
+  db.prepare("DELETE FROM templates WHERE id = ?").run(mineId(db, id));
+}
+
 export const SWATCHES = ["pink", "brown", "yellow", "gray"] as const;
 
 export function listKinds(db: DB) {
@@ -141,4 +161,22 @@ export function addKind(db: DB, name: string, swatch: string) {
   const s = (SWATCHES as readonly string[]).includes(swatch) ? swatch : "gray";
   const id = Number(db.prepare("INSERT INTO custom_kinds(name, swatch) VALUES (?, ?)").run(n, s).lastInsertRowid);
   return { id, name: n, swatch: s };
+}
+
+function kindRow(db: DB, id: number): number {
+  if (!db.prepare("SELECT 1 FROM custom_kinds WHERE id = ?").get(id)) throw new UserError("この部品は見つかりません。");
+  return id;
+}
+
+/** 名前を変えても、すでにノートに置いた部品の見出しは変わらない */
+export function renameKind(db: DB, id: number, name: string) {
+  const n = name.trim().slice(0, 16);
+  if (!n) throw new UserError("部品の名前を入れてください。");
+  db.prepare("UPDATE custom_kinds SET name = ? WHERE id = ?").run(n, kindRow(db, id));
+  return listKinds(db).find((k) => k.id === id)!;
+}
+
+/** 消しても、すでにノートに置いた部品は見出しと中身を残し、色は「メモ」になる */
+export function deleteKind(db: DB, id: number): void {
+  db.prepare("DELETE FROM custom_kinds WHERE id = ?").run(kindRow(db, id));
 }

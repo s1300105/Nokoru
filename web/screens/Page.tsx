@@ -8,6 +8,7 @@ import { Busy, toast } from "../ui";
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
  * 下書きは自動で保存。「ノートとして保存」で地図に ● が置かれる。
  * 見た目は UI案（新規ページ／会話を横に開いて整理）のまま。design.css の .s-page を使う。
+ * #/template は雛形づくり：同じ紙に部品を並べてつなぎ、名前を付けて雛形として保存する（中身は書かない・会話は開かない）。
  */
 
 const PH: Record<string, string> = {
@@ -121,7 +122,8 @@ function AutoText(props: {
 }
 
 export function Page({ route }: { route: Route }) {
-  const param = route.path[1] ?? "new";
+  const tplMode = route.path[0] === "template";
+  const param = tplMode ? "new" : (route.path[1] ?? "new");
   const convParam = Number(route.q.get("conv") ?? 0) || null;
   const narrow = useNarrow();
   const [noteId, setNoteId] = useState<number | null>(null);
@@ -151,10 +153,8 @@ export function Page({ route }: { route: Route }) {
   const [convList, setConvList] = useState<ConvItem[] | null>(null);
   const [pq, setPq] = useState("");
   const [sel, setSel] = useState<string | null>(null);
-  // 雛形・部品づくり
+  // 今の形を雛形にする
   const [newTpl, setNewTpl] = useState("");
-  const [newName, setNewName] = useState("");
-  const [sw, setSw] = useState("pink");
 
   const idRef = useRef<number | null>(null);
   const creating = useRef<Promise<number> | null>(null);
@@ -163,6 +163,8 @@ export function Page({ route }: { route: Route }) {
   latest.current = { title, tpl, parts, links, sideConv };
   const drag = useRef<{ key: string; dx: number; dy: number } | null>(null);
   const touched = useRef(false);
+  // 画面を離れたあとに下書きが作られても、その下書きへ連れ戻さない
+  const alive = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -189,8 +191,8 @@ export function Page({ route }: { route: Route }) {
       setParts([]);
       setLinks([]);
       setStatus("draft");
-      setSideConv(convParam);
-      setStarted(!!convParam);
+      setSideConv(tplMode ? null : convParam);
+      setStarted(tplMode || !!convParam);
       setSaving("");
       setLoaded(true);
       return;
@@ -210,12 +212,12 @@ export function Page({ route }: { route: Route }) {
         setLoaded(true);
       })
       .catch((e: Error) => setErr(e.message));
-  }, [param, convParam]);
+  }, [param, convParam, tplMode]);
 
   useEffect(() => {
     const t = templates.find((x) => x.id === tpl);
-    setTitleHint(t?.titleHint || "タイトル");
-  }, [tpl, templates]);
+    setTitleHint(tplMode ? "雛形の名前" : t?.titleHint || "タイトル");
+  }, [tpl, templates, tplMode]);
 
   // 横の会話
   useEffect(() => {
@@ -250,7 +252,7 @@ export function Page({ route }: { route: Route }) {
       creating.current = api.post<{ id: number }>("/api/notes", { template: latest.current.tpl, sideConv: latest.current.sideConv }).then((r) => {
         idRef.current = r.id;
         setNoteId(r.id);
-        go(`#/page/${r.id}`, true);
+        if (alive.current) go(`#/page/${r.id}`, true);
         return r.id;
       });
     return creating.current;
@@ -266,7 +268,7 @@ export function Page({ route }: { route: Route }) {
     return id;
   };
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || tplMode) return;
     if (!touched.current) return;
     setSaving("dirty");
     if (timer.current) clearTimeout(timer.current);
@@ -280,6 +282,7 @@ export function Page({ route }: { route: Route }) {
   // 離れる前に書き残す
   useEffect(
     () => () => {
+      alive.current = false;
       if (timer.current && idRef.current) {
         clearTimeout(timer.current);
         const l = latest.current;
@@ -339,16 +342,19 @@ export function Page({ route }: { route: Route }) {
     setStartTpl(false);
     setLinkFrom("");
   };
+  const postTemplate = (name: string) => {
+    const idx = new Map(parts.map((p, i) => [p.key, i]));
+    return api.post<Template>("/api/templates", {
+      name,
+      items: parts.map((p) => ({ kind: p.kind === "none" ? "ts" : p.kind, x: p.x, y: p.y, w: p.w, label: p.label })),
+      links: links.filter(([a, b]) => idx.has(a) && idx.has(b)).map(([a, b]) => [idx.get(a), idx.get(b)]),
+    });
+  };
   const saveTemplate = async () => {
     const name = newTpl.trim();
     if (!name) return;
-    const idx = new Map(parts.map((p, i) => [p.key, i]));
     try {
-      const t = await api.post<Template>("/api/templates", {
-        name,
-        items: parts.map((p) => ({ kind: p.kind === "none" ? "ts" : p.kind, x: p.x, y: p.y, w: p.w, label: p.label })),
-        links: links.filter(([a, b]) => idx.has(a) && idx.has(b)).map(([a, b]) => [idx.get(a), idx.get(b)]),
-      });
+      const t = await postTemplate(name);
       setTemplates((ts) => [...ts, t]);
       setTpl(t.id);
       setNewTpl("");
@@ -358,15 +364,17 @@ export function Page({ route }: { route: Route }) {
       toast((e as Error).message);
     }
   };
-  const makePart = async () => {
-    const name = newName.trim();
-    if (!name) return;
+  // 雛形づくりの保存：名前（上のタイトル欄）と部品の並びを雛形にして、「部品と雛形」へ戻る
+  const saveAsTemplate = async () => {
+    setBusy(true);
     try {
-      const k = await api.post<CustomKind>("/api/kinds", { name, swatch: sw });
-      setCustom((c) => [...c, k]);
-      setNewName("");
+      const t = await postTemplate(title.trim());
+      toast(`雛形「${t.name}」を作りました`);
+      go("#/parts");
     } catch (e) {
       toast((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -416,7 +424,7 @@ export function Page({ route }: { route: Route }) {
       <div class="page">
         <p class="err">{err}</p>
         <a class="btn" href="#/page/new" style="align-self:flex-start">
-          新規ページ
+          ノート作成
         </a>
       </div>
     );
@@ -458,25 +466,27 @@ export function Page({ route }: { route: Route }) {
                     {!t.builtin && <span class="m">自分の雛形</span>}
                   </button>
                 ))}
-                <details class="fold" style="margin-top:6px;padding:0 10px 4px">
-                  <summary>今の形を雛形にする</summary>
-                  <div style="display:flex;gap:6px;padding:6px 0 2px">
-                    <label for="tp-name" style={SR}>
-                      雛形の名前
-                    </label>
-                    <input
-                      id="tp-name"
-                      type="text"
-                      placeholder="雛形の名前"
-                      value={newTpl}
-                      onInput={(e) => setNewTpl(e.currentTarget.value)}
-                      style="flex:1;min-width:0;min-height:34px;font-size:14px"
-                    />
-                    <button class="btn" type="button" disabled={!newTpl.trim() || !parts.length} onClick={saveTemplate} style="min-height:34px">
-                      保存
-                    </button>
-                  </div>
-                </details>
+                {!tplMode && (
+                  <details class="fold" style="margin-top:6px;padding:0 10px 4px">
+                    <summary>今の形を雛形にする</summary>
+                    <div style="display:flex;gap:6px;padding:6px 0 2px">
+                      <label for="tp-name" style={SR}>
+                        雛形の名前
+                      </label>
+                      <input
+                        id="tp-name"
+                        type="text"
+                        placeholder="雛形の名前"
+                        value={newTpl}
+                        onInput={(e) => setNewTpl(e.currentTarget.value)}
+                        style="flex:1;min-width:0;min-height:34px;font-size:14px"
+                      />
+                      <button class="btn" type="button" disabled={!newTpl.trim() || !parts.length} onClick={saveTemplate} style="min-height:34px">
+                        保存
+                      </button>
+                    </div>
+                  </details>
+                )}
               </div>
             </div>
           )}
@@ -496,102 +506,88 @@ export function Page({ route }: { route: Route }) {
                 {custom.map((c) => (
                   <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
                 ))}
-                <details class="fold" style="margin-top:6px;padding:0 10px 4px">
-                  <summary>部品を作る</summary>
-                  <div style="padding:8px 0 4px;display:flex;flex-direction:column;gap:10px">
-                    <label for="np-name" style={SR}>
-                      部品の名前
-                    </label>
-                    <input
-                      id="np-name"
-                      type="text"
-                      placeholder="仮説、感想 など"
-                      value={newName}
-                      onInput={(e) => setNewName(e.currentTarget.value)}
-                      style="min-height:34px;font-size:14px"
-                    />
-                    <div role="radiogroup" aria-label="部品の色" style="display:flex;gap:12px;padding:2px">
-                      {Object.entries(SWATCH).map(([k, w]) => (
-                        <button
-                          key={k}
-                          class="sw"
-                          type="button"
-                          role="radio"
-                          aria-checked={sw === k}
-                          aria-label={w.name}
-                          onClick={() => setSw(k)}
-                          style={`background:${w.dot};border:2px solid ${sw === k ? "#1E1B17" : "transparent"};box-shadow:inset 0 0 0 2px #FBF9F4`}
-                        />
-                      ))}
+                <a class="pi" href="#/parts" style="color:#6B665C;font-size:13px;text-decoration:underline">
+                  部品を作る・名前を変える・消すのは「部品と雛形」で
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
+        {!tplMode && (
+          <div style={anchor}>
+            <button class="tb" type="button" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+              <i class="hol" aria-hidden="true" />
+              <span>会話を横に開く</span>
+            </button>
+            {pop === "pick" && (
+              <div role="dialog" aria-label="会話を選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
+                <label for="cv-q" style={SR}>
+                  会話を探す
+                </label>
+                <input
+                  id="cv-q"
+                  type="search"
+                  placeholder="会話を探す"
+                  value={pq}
+                  onInput={(e) => setPq(e.currentTarget.value)}
+                  style="width:100%;min-height:36px;font-size:14px;margin-bottom:6px"
+                />
+                <div class="popl">
+                  {!convList && (
+                    <div style="padding:0 10px">
+                      <Busy text="読み込んでいます" />
                     </div>
-                    <button class="btn" type="button" disabled={!newName.trim()} onClick={makePart} style="min-height:34px">
-                      作る
+                  )}
+                  {convList && !filtered.length && (
+                    <p class="sub" style="padding:8px 10px">
+                      会話がありません
+                    </p>
+                  )}
+                  {filtered.slice(0, 60).map((c) => (
+                    <button
+                      key={c.id}
+                      class="pi"
+                      type="button"
+                      style={`font-weight:${c.id === sideConv ? 700 : 400}`}
+                      onClick={() => {
+                        edit();
+                        setSideConv(c.id);
+                        setPop("");
+                      }}
+                    >
+                      <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
+                      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
+                      <span class="m">
+                        {c.ai} ・ {md(c.day)}
+                      </span>
                     </button>
-                  </div>
-                </details>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-        <div style={anchor}>
-          <button class="tb" type="button" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
-            <i class="hol" aria-hidden="true" />
-            <span>会話を横に開く</span>
-          </button>
-          {pop === "pick" && (
-            <div role="dialog" aria-label="会話を選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
-              <label for="cv-q" style={SR}>
-                会話を探す
-              </label>
-              <input
-                id="cv-q"
-                type="search"
-                placeholder="会話を探す"
-                value={pq}
-                onInput={(e) => setPq(e.currentTarget.value)}
-                style="width:100%;min-height:36px;font-size:14px;margin-bottom:6px"
-              />
-              <div class="popl">
-                {!convList && (
-                  <div style="padding:0 10px">
-                    <Busy text="読み込んでいます" />
-                  </div>
-                )}
-                {convList && !filtered.length && (
-                  <p class="sub" style="padding:8px 10px">
-                    会話がありません
-                  </p>
-                )}
-                {filtered.slice(0, 60).map((c) => (
-                  <button
-                    key={c.id}
-                    class="pi"
-                    type="button"
-                    style={`font-weight:${c.id === sideConv ? 700 : 400}`}
-                    onClick={() => {
-                      edit();
-                      setSideConv(c.id);
-                      setPop("");
-                    }}
-                  >
-                    <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
-                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
-                    <span class="m">
-                      {c.ai} ・ {md(c.day)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
         <span style="flex:1" />
-        <span style="font-size:12px;color:#8E887C" aria-live="polite">
-          {saving === "saving" ? "保存しています…" : saving === "dirty" ? "" : started || convOn ? "下書きは自動で保存" : ""}
-        </span>
-        <button class="btn pri" type="button" disabled={busy || !loaded} onClick={save}>
-          {status === "saved" ? "保存し直す" : "ノートとして保存"}
-        </button>
+        {tplMode ? (
+          <>
+            <span style="font-size:12px;color:#8E887C">{!title.trim() ? "上に雛形の名前を入れる" : !parts.length ? "部品を1つ以上置く" : ""}</span>
+            <a class="btn q" href="#/parts">
+              やめる
+            </a>
+            <button class="btn pri" type="button" disabled={busy || !title.trim() || !parts.length} onClick={saveAsTemplate}>
+              雛形として保存
+            </button>
+          </>
+        ) : (
+          <>
+            <span style="font-size:12px;color:#8E887C" aria-live="polite">
+              {saving === "saving" ? "保存しています…" : saving === "dirty" ? "" : started || convOn ? "下書きは自動で保存" : ""}
+            </span>
+            <button class="btn pri" type="button" disabled={busy || !loaded} onClick={save}>
+              {status === "saved" ? "保存し直す" : "ノートとして保存"}
+            </button>
+          </>
+        )}
       </div>
 
       {savedInfo && (
@@ -879,13 +875,17 @@ export function Page({ route }: { route: Route }) {
                         <IconX />
                       </button>
                     </div>
-                    <AutoText
-                      label={`${p.label || st.name}の内容`}
-                      value={p.text}
-                      placeholder={PH[p.kind] ?? `${st.name}を書く`}
-                      style={p.kind === "tl" ? { fontSize: "20px", fontWeight: 700 } : { fontSize: "15px", fontWeight: 400 }}
-                      onInput={(v) => upd(p.key, { text: v })}
-                    />
+                    {tplMode ? (
+                      <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{PH[p.kind] ?? `${st.name}を書く`}</p>
+                    ) : (
+                      <AutoText
+                        label={`${p.label || st.name}の内容`}
+                        value={p.text}
+                        placeholder={PH[p.kind] ?? `${st.name}を書く`}
+                        style={p.kind === "tl" ? { fontSize: "20px", fontWeight: 700 } : { fontSize: "15px", fontWeight: 400 }}
+                        onInput={(v) => upd(p.key, { text: v })}
+                      />
+                    )}
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />
