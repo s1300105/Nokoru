@@ -55,8 +55,10 @@ html,body{margin:0}
 
 /* スマホ幅：サイドバーは上に1行で（横にすべらせる） */
 /* 親の候補の一覧：1行に1つ。長い名前は末尾を「…」に。広い画面では右下の「会話を取り込む」にかからない高さまで */
-.s-home .pls{display:flex;flex-direction:column;align-items:stretch;gap:6px}
-.s-home .pls .chip{display:block;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:30px}
+.s-home .pl{gap:12px}
+.s-home .pl .grp{gap:4px}
+.s-home .pls{display:flex;flex-direction:column;align-items:stretch;gap:3px}
+.s-home .pls .chip{display:block;width:100%;min-height:0;padding:0 10px;font-size:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px}
 @media(min-width:721px){.s-home .pl{max-height:calc(100% - 100px)}}
 
 @media(max-width:720px){
