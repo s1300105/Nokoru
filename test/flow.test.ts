@@ -7,7 +7,7 @@ import { groupBySimilarity } from "../src/convs/bulk.js";
 import { importConv } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
-import { chooseParent, hide, mapView, merge, recordImport, undo } from "../src/map.js";
+import { chooseParent, hide, mapView, merge, moveNode, moveToTheme, recordImport, undo } from "../src/map.js";
 import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/notes.js";
 import { seal, unseal } from "../src/secret.js";
 import { importSample, setup } from "./helpers.js";
@@ -72,6 +72,32 @@ describe("地図", () => {
     undo(ctx.db, op4);
     expect(mapView(ctx.db).nodes.some((n) => n.ref === r.ref)).toBe(false);
     expect(() => undo(ctx.db, op4)).toThrow(/元に戻せる/);
+    ctx.db.close();
+  });
+
+  it("点はテーマの円の中で動かせ、ほかのテーマへ移すのは元に戻せる", async () => {
+    const ctx = setup();
+    await importSample(ctx);
+    const m = mapView(ctx.db);
+    const pos = (v: ReturnType<typeof mapView>) => new Map(v.nodes.map((n) => [n.ref, [n.x, n.y, n.theme]]));
+    const n = m.nodes[0]!;
+    const c = m.themes.find((t) => t.id === n.theme)!;
+
+    // 同じ円の中：落とした位置に止まり、ほかの点は動かない
+    const tx = Math.round(c.cx + c.r * 0.3);
+    moveNode(ctx.db, n.ref, tx, c.cy);
+    const m2 = mapView(ctx.db);
+    const want = pos(m);
+    want.set(n.ref, [tx, c.cy, n.theme]);
+    expect(pos(m2)).toEqual(want);
+    expect(() => moveNode(ctx.db, n.ref, c.cx + c.r * 2, c.cy)).toThrow(/円の中/);
+
+    // ほかの円へ：テーマが変わり、元に戻すと前の位置に帰る
+    const t2 = m2.themes.find((t) => t.id !== n.theme)!;
+    const op = moveToTheme(ctx.db, n.ref, t2.id, t2.cx, t2.cy);
+    expect(mapView(ctx.db).nodes.find((v) => v.ref === n.ref)!.theme).toBe(t2.id);
+    undo(ctx.db, op);
+    expect(pos(mapView(ctx.db))).toEqual(pos(m2));
     ctx.db.close();
   });
 });

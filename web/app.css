@@ -61,5 +61,6 @@ html,body{margin:0}
   .s-home .impp{width:min(340px,calc(100vw - 24px))}
   .s-home .panel{left:10px;right:10px;width:auto;top:auto;bottom:66px;max-height:45vh}
   .s-home .menu .hd{max-width:calc(100vw - 60px)}
+  .s-home .menu{z-index:7} /* 下に出すメニューを「会話を取り込む」より上に */
 }
 @media (prefers-reduced-motion: reduce){.rd .cs i{animation:none}}

@@ -19,6 +19,7 @@ export interface ConvRow {
   folded: number;
   x: number;
   y: number;
+  pinned: number;
   emb: Buffer | null;
 }
 

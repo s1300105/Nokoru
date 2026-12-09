@@ -26,7 +26,7 @@ export interface MapNode {
 export function mapView(db: DB) {
   const themes = db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[];
   const convs = db.prepare("SELECT * FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as ConvRow[];
-  const notes = db.prepare("SELECT id, title, day, theme_id, parent, folded, x, y FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
+  const notes = db.prepare("SELECT id, title, day, theme_id, parent, folded, x, y, pinned FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
     id: number;
     title: string;
     day: string;
@@ -35,6 +35,7 @@ export function mapView(db: DB) {
     folded: number;
     x: number;
     y: number;
+    pinned: number;
   }[];
   const mergedCount = new Map(
     (db.prepare("SELECT merged_into AS id, COUNT(*) n FROM convs WHERE merged_into IS NOT NULL GROUP BY merged_into").all() as { id: number; n: number }[]).map((r) => [
@@ -94,7 +95,8 @@ export function mapView(db: DB) {
       noted: false,
     })),
   ];
-  spread(nodes, circles);
+  const pinned = new Set([...convs.filter((c) => c.pinned).map((c) => ref("c", c.id)), ...notes.filter((n) => n.pinned).map((n) => ref("n", n.id))]);
+  spread(nodes, circles, pinned);
   const present = new Set(nodes.map((n) => n.ref));
   for (const n of nodes) if (n.parent && !present.has(n.parent)) n.parent = null;
   const rels = (db.prepare("SELECT a, b, kind FROM note_rels").all() as { a: number; b: number; kind: string }[])
@@ -121,18 +123,23 @@ export function mapView(db: DB) {
 /**
  * 見せるときだけ、テーマの円の中で点を広げ、近すぎる点どうしを離す（保存はしない）。
  * 近い話題ほど近くに置くので、そのままだと円の真ん中に集まってしまうため。
+ * 自分で動かした点（pinned）は動かさず、ほかの点のほうをよける。
  */
-function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number; r: number }[]): void {
+function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number; r: number }[], pinned: Set<string>): void {
   const GAP = 34;
   for (const c of circles) {
     const ns = nodes.filter((n) => n.theme === c.id);
-    if (!ns.length) continue;
-    // 点の重心を円の中心にそろえてから広げる（片側に寄らないように）
-    const mx = ns.reduce((s, n) => s + n.x, 0) / ns.length;
-    const my = ns.reduce((s, n) => s + n.y, 0) / ns.length;
-    const maxd = Math.max(...ns.map((n) => Math.hypot(n.x - mx, n.y - my)));
-    const k = maxd > 0 ? Math.max(1, Math.min(3, (c.r * 0.7) / maxd)) : 1;
-    const pts = ns.map((n) => ({ x: c.cx + (n.x - mx) * k, y: c.cy + (n.y - my) * k }));
+    const free = ns.filter((n) => !pinned.has(n.ref));
+    if (!free.length) continue;
+    // 点の重心を円の中心にそろえてから広げる（片側に寄らないように）。動かした点がある円では、そのままの位置から離すだけ
+    const keep = free.length < ns.length;
+    const mx = keep ? c.cx : free.reduce((s, n) => s + n.x, 0) / free.length;
+    const my = keep ? c.cy : free.reduce((s, n) => s + n.y, 0) / free.length;
+    const maxd = Math.max(...free.map((n) => Math.hypot(n.x - mx, n.y - my)));
+    const k = !keep && maxd > 0 ? Math.max(1, Math.min(3, (c.r * 0.7) / maxd)) : 1;
+    const pts = ns.map((n) =>
+      pinned.has(n.ref) ? { x: n.x, y: n.y, pin: true } : { x: c.cx + (n.x - mx) * k, y: c.cy + (n.y - my) * k, pin: false },
+    );
     const lim = c.r * 0.8;
     for (let it = 0; it < 120; it++) {
       let moved = false;
@@ -143,20 +150,26 @@ function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number;
           let dx = b.x - a.x;
           let dy = b.y - a.y;
           let d = Math.hypot(dx, dy);
-          if (d >= GAP) continue;
+          if (d >= GAP || (a.pin && b.pin)) continue;
           if (d < 0.01) {
             // まったく同じ位置：番号から決まる向きにずらす
             const ang = (i * 2.399 + j) % (2 * Math.PI);
             [dx, dy, d] = [Math.cos(ang), Math.sin(ang), 1];
           }
-          const push = (GAP - d) / 2 / d;
-          a.x -= dx * push;
-          a.y -= dy * push;
-          b.x += dx * push;
-          b.y += dy * push;
+          // ふつうは半分ずつ、片方が動かした点なら、もう片方だけを押す
+          const push = (GAP - d) / d / (a.pin || b.pin ? 1 : 2);
+          if (!a.pin) {
+            a.x -= dx * push;
+            a.y -= dy * push;
+          }
+          if (!b.pin) {
+            b.x += dx * push;
+            b.y += dy * push;
+          }
           moved = true;
         }
       for (const p of pts) {
+        if (p.pin) continue;
         const d = Math.hypot(p.x - c.cx, p.y - c.cy);
         if (d > lim) {
           p.x = c.cx + ((p.x - c.cx) * lim) / d;
@@ -268,6 +281,72 @@ export function fold(db: DB, r: string, folded: boolean): void {
   db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET folded = ? WHERE id = ?`).run(folded ? 1 : 0, p.id);
 }
 
+/* ───────── 点を手で動かす ───────── */
+
+type Circle = { id: number; cx: number; cy: number; r: number };
+const tableOf = (r: string) => {
+  const p = parseRef(r);
+  if (!p) throw new UserError("点が見つかりません。");
+  return { table: p.kind === "c" ? "convs" : "notes", id: p.id };
+};
+
+/** 地図の座標を、テーマの円の中の相対位置（mapView の at の逆）にする。縁に近すぎれば内側へ寄せる */
+function relIn(c: Circle, x: number, y: number) {
+  let dx = (x - c.cx) / (c.r * 0.9);
+  let dy = (y - c.cy) / (c.r * 0.9);
+  const d = Math.hypot(dx, dy);
+  const lim = 0.8 / 0.9;
+  if (d > lim) [dx, dy] = [(dx * lim) / d, (dy * lim) / d];
+  return { x: dx, y: dy };
+}
+
+function setPos(db: DB, r: string, p: { x: number; y: number }): void {
+  const t = tableOf(r);
+  db.prepare(`UPDATE ${t.table} SET x = ?, y = ?, pinned = 1 WHERE id = ?`).run(p.x, p.y, t.id);
+}
+
+/** テーマの円の点を、いま見えている位置のまま止める（1つ動かしたとき、ほかの点が並べ直されて動かないように） */
+function freeze(db: DB, view: ReturnType<typeof mapView>, c: Circle): void {
+  for (const n of view.nodes) if (n.theme === c.id) setPos(db, n.ref, relIn(c, n.x, n.y));
+}
+
+/** 落とした先を確かめる（themeId を省くと、点がいまいるテーマ） */
+function dropTarget(db: DB, r: string, themeId: number | null, x: number, y: number) {
+  const view = mapView(db);
+  const n = view.nodes.find((v) => v.ref === r);
+  if (!n) throw new UserError("点が見つかりません。");
+  const from = view.themes.find((t) => t.id === n.theme)!;
+  const to = view.themes.find((t) => t.id === (themeId ?? n.theme));
+  if (!to) throw new UserError("テーマが見つかりません。");
+  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(x - to.cx, y - to.cy) > to.r) throw new UserError("テーマの円の中に置いてください。");
+  return { view, n, from, to };
+}
+
+/** 同じテーマの円の中で点を動かす（x, y は地図の座標） */
+export function moveNode(db: DB, r: string, x: number, y: number): void {
+  const { view, from } = dropTarget(db, r, null, x, y);
+  db.transaction(() => {
+    freeze(db, view, from);
+    setPos(db, r, relIn(from, x, y));
+  })();
+}
+
+/** ほかのテーマの円へ点を移す（確かめたあとで呼ぶ）。元に戻せる */
+export function moveToTheme(db: DB, r: string, themeId: number, x: number, y: number): number {
+  const { view, n, from, to } = dropTarget(db, r, themeId, x, y);
+  if (from.id === to.id) throw new UserError("同じテーマの中です。");
+  const before = { theme: from.id, ...relIn(from, n.x, n.y) };
+  const t = tableOf(r);
+  db.transaction(() => {
+    freeze(db, view, from);
+    freeze(db, view, to);
+    db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(to.id, t.id);
+    setPos(db, r, relIn(to, x, y));
+  })();
+  logReaction(db, { stype: "map", target: r, reaction: "theme", userText: String(to.id) });
+  return logOp(db, "theme", r, before);
+}
+
 export function undo(db: DB, opId: number): void {
   const op = db.prepare("SELECT * FROM ops WHERE id = ? AND undone = 0").get(opId) as { kind: string; target: string; before: string } | undefined;
   if (!op) throw new UserError("元に戻せるものがありません。");
@@ -277,6 +356,11 @@ export function undo(db: DB, opId: number): void {
   else if (op.kind === "hide") db.prepare("UPDATE convs SET hidden = 0 WHERE id = ?").run(p.id);
   else if (op.kind === "parent") setParent(db, op.target, before.parent ?? null);
   else if (op.kind === "import") deleteConvs(db, [p.id]);
+  else if (op.kind === "theme") {
+    const t = tableOf(op.target);
+    db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(before.theme, t.id);
+    setPos(db, op.target, before);
+  }
   db.prepare("UPDATE ops SET undone = 1 WHERE id = ?").run(opId);
   logReaction(db, { stype: "map", target: op.target, reaction: `undo-${op.kind}` });
 }

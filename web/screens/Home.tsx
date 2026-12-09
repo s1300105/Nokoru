@@ -60,11 +60,20 @@ export function Home({ route }: { route: Route }) {
   const [running, setRunning] = useState<number | null>(null);
   const [vb, setVb] = useState<VB | null>(null);
   const [size, setSize] = useState({ w: 1000, h: 700 });
+  // ドラッグ中・確かめ中の点の位置（見えている地図の座標）と、ほかのテーマへ移すかの確かめ
+  const [hold, setHold] = useState<{ ref: string; x: number; y: number } | null>(null);
+  const [ask, setAsk] = useState<{ ref: string; theme: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
   const portrait = size.w < size.h * 0.85;
-  const data = useMemo(() => (raw && portrait ? flip(raw) : raw), [raw, portrait]);
+  const data = useMemo(() => {
+    const d = raw && portrait ? flip(raw) : raw;
+    if (!d || !hold) return d;
+    return { ...d, nodes: d.nodes.map((n) => (n.ref === hold.ref ? { ...n, x: hold.x, y: hold.y } : n)) };
+  }, [raw, portrait, hold]);
+  /** 見せている座標を、保存している向きに戻す（縦長の画面では x と y を入れ替えている） */
+  const unflip = (p: { x: number; y: number }) => (portrait ? { x: p.y, y: p.x } : { x: p.x, y: p.y });
 
   const load = async () => {
     const d = await api.get<MapData>("/api/map");
@@ -122,14 +131,14 @@ export function Home({ route }: { route: Route }) {
   // ?focus=c12 のとき、その点を選ぶ
   const focus = route.q.get("focus") ?? "";
   useEffect(() => {
-    if (!data || !focus) return;
-    if (data.nodes.some((n) => n.ref === focus)) {
+    if (!raw || !focus) return;
+    if (raw.nodes.some((n) => n.ref === focus)) {
       setSel(focus);
       setMenu(true);
       setMode("");
       ring(focus);
     }
-  }, [data, focus]);
+  }, [raw, focus]);
 
   const ring = (r: string) => {
     setFresh(r);
@@ -162,8 +171,17 @@ export function Home({ route }: { route: Route }) {
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const start = useRef<{ x: number; y: number; vb: VB; dist: number } | null>(null);
+  // 点を押したまま動かすと、その点を運ぶ（5px 動くまではふつうに押しただけ）
+  const nodeDrag = useRef<{ ref: string; id: number; sx: number; sy: number; x: number; y: number; on: boolean } | null>(null);
   const onDown = (e: PointerEvent) => {
-    if (!vb || (e.target as Element).closest?.(KEEP)) return;
+    if (!vb || nodeDrag.current || (e.target as Element).closest?.(KEEP)) return;
+    const nd = (e.target as Element).closest?.(".nd") as HTMLElement | null;
+    const n = nd ? g.byRef.get(nd.dataset.ref ?? "") : undefined;
+    if (n && !hold && !parFrom && !mergeFrom && pointers.current.size === 0) {
+      nodeDrag.current = { ref: n.ref, id: e.pointerId, sx: e.clientX, sy: e.clientY, x: n.x, y: n.y, on: false };
+      moved.current = false;
+      return;
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const ps = [...pointers.current.values()];
     const dist = ps.length === 2 ? Math.hypot(ps[0]!.x - ps[1]!.x, ps[0]!.y - ps[1]!.y) : 0;
@@ -171,6 +189,21 @@ export function Home({ route }: { route: Route }) {
     moved.current = false;
   };
   const onMove = (e: PointerEvent) => {
+    const nd = nodeDrag.current;
+    if (nd) {
+      if (e.pointerId !== nd.id) return;
+      const dx = e.clientX - nd.sx;
+      const dy = e.clientY - nd.sy;
+      if (!nd.on && Math.hypot(dx, dy) < 5) return;
+      if (!nd.on) {
+        nd.on = true;
+        moved.current = true;
+        box.current?.setPointerCapture?.(e.pointerId);
+        setMenu(false);
+      }
+      setHold({ ref: nd.ref, x: nd.x + dx / scale, y: nd.y + dy / scale });
+      return;
+    }
     if (!start.current || !pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const ps = [...pointers.current.values()];
@@ -198,6 +231,15 @@ export function Home({ route }: { route: Route }) {
     setVb({ ...start.current.vb, x: start.current.vb.x - dx / s, y: start.current.vb.y - dy / s });
   };
   const onUp = (e: PointerEvent) => {
+    const nd = nodeDrag.current;
+    if (nd) {
+      if (e.pointerId !== nd.id) return;
+      nodeDrag.current = null;
+      if (!nd.on) return;
+      if (e.type === "pointercancel") setHold(null);
+      else void dropNode(nd.ref, nd.x + (e.clientX - nd.sx) / scale, nd.y + (e.clientY - nd.sy) / scale);
+      return;
+    }
     pointers.current.delete(e.pointerId);
     if (pointers.current.size === 0) start.current = null;
     else if (vb) {
@@ -292,8 +334,55 @@ export function Home({ route }: { route: Route }) {
     }
   };
 
+  /** 運んだ点を落とした：同じテーマの円ならその位置に置く。ほかのテーマの円なら、移すか確かめる */
+  const dropNode = async (r: string, x: number, y: number) => {
+    const n = g.byRef.get(r);
+    const t = data?.themes.find((c) => Math.hypot(x - c.cx, y - c.cy) <= c.r);
+    if (!n || !t) {
+      setHold(null);
+      if (n) toast("テーマの円の中に置いてください");
+      return;
+    }
+    // 縁にかかったら、少し内側へ寄せる
+    const lim = t.r * 0.8;
+    const d = Math.hypot(x - t.cx, y - t.cy);
+    const p = d > lim ? { x: t.cx + ((x - t.cx) * lim) / d, y: t.cy + ((y - t.cy) * lim) / d } : { x, y };
+    setHold({ ref: r, ...p });
+    if (t.id !== n.theme) {
+      setAsk({ ref: r, theme: t.id });
+      return;
+    }
+    try {
+      await api.post("/api/map/move", { ref: r, ...unflip(p) });
+      await load();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setHold(null);
+    }
+  };
+  const cancelMove = () => {
+    setAsk(null);
+    setHold(null);
+  };
+  const moveTheme = async () => {
+    const to = ask && data?.themes.find((t) => t.id === ask.theme);
+    if (!ask || !hold || !to) return cancelMove();
+    setAsk(null);
+    try {
+      const { op } = await api.post<{ op: number }>("/api/map/theme", { ref: ask.ref, theme: ask.theme, ...unflip(hold) });
+      await load();
+      toast(`「${short(to.name, 14)}」に移しました`, undoOp(op));
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setHold(null);
+    }
+  };
+
   const pick = async (n: MapNode) => {
     if (moved.current) return;
+    if (ask) return cancelMove();
     if (parFrom) {
       if (n.ref === parFrom || g.descOf(parFrom).includes(n.ref)) return;
       const from = parFrom;
@@ -337,6 +426,7 @@ export function Home({ route }: { route: Route }) {
 
   const bg = () => {
     if (moved.current) return;
+    if (ask) return cancelMove();
     if (impOpen) return setImpOpen(false);
     if (parFrom) return setParFrom("");
     if (mergeFrom) return setMergeFrom("");
@@ -352,6 +442,8 @@ export function Home({ route }: { route: Route }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      setAsk(null);
+      setHold(null);
       setParFrom("");
       setMergeFrom("");
       setImpOpen(false);
@@ -484,7 +576,8 @@ export function Home({ route }: { route: Route }) {
     anTop.has(n.ref) ||
     (n.ref === sel && !menu) ||
     !!mergeFrom ||
-    n.ref === fresh;
+    n.ref === fresh ||
+    n.ref === hold?.ref;
 
   const groups = anOn && anMap
     ? GORDER.map((name) => ({ name, items: N.filter((n) => n.ref !== sel && anMap.get(n.ref)?.g === name) })).filter((x) => x.items.length)
@@ -492,16 +585,18 @@ export function Home({ route }: { route: Route }) {
   const farN = anOn && anMap ? N.filter((n) => n.ref !== sel && (anMap.get(n.ref)?.g ?? "遠い") === "遠い").length : 0;
 
   // メニューの位置：点の右に出す。下のほうの点なら上へ、右端の点なら左へ。狭い画面では下にまとめて出す
-  let menuStyle = "";
-  if (cur && vb) {
-    const p = S(cur.x, cur.y);
+  const popAt = (x: number, y: number) => {
+    const p = S(x, y);
     const up = p.top > size.h * 0.45;
     const left = p.left > size.w - 320;
-    menuStyle =
-      size.w < 560
-        ? "left:10px;right:10px;top:auto;bottom:12px;transform:none"
-        : `left:${p.left}px;top:${p.top}px;transform:translate(${left ? "calc(-100% - 14px)" : "14px"}, ${up ? "calc(-100% + 10px)" : "-8px"})`;
-  }
+    return size.w < 560
+      ? "left:10px;right:10px;top:auto;bottom:12px;transform:none"
+      : `left:${p.left}px;top:${p.top}px;transform:translate(${left ? "calc(-100% - 14px)" : "14px"}, ${up ? "calc(-100% + 10px)" : "-8px"})`;
+  };
+  const menuStyle = cur && vb ? popAt(cur.x, cur.y) : "";
+  // 運んでいる点の下にある、ほかのテーマの円
+  const carried = hold ? g.byRef.get(hold.ref) : undefined;
+  const overT = carried ? data.themes.find((t) => t.id !== carried.theme && Math.hypot(hold!.x - t.cx, hold!.y - t.cy) <= t.r) : undefined;
   const par = cur ? g.parOf(cur.ref) : "";
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
   const lineage = cur ? [par ? `親 ${short(g.byRef.get(par)!.label, 14)}` : "", kidN ? `子 ${kidN}` : ""].filter(Boolean).join(" ・ ") : "";
@@ -542,7 +637,17 @@ export function Home({ route }: { route: Route }) {
       {vb && !empty && (
         <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
           {data.themes.map((t) => (
-            <circle key={t.id} cx={t.cx} cy={t.cy} r={t.r} fill="#EDE8DD" opacity={dim} />
+            <circle
+              key={t.id}
+              cx={t.cx}
+              cy={t.cy}
+              r={t.r}
+              fill="#EDE8DD"
+              opacity={dim}
+              stroke={t.id === overT?.id ? ACCENT : "none"}
+              stroke-width={2}
+              stroke-dasharray="6 5"
+            />
           ))}
           {wedges.map((w) => (
             <polygon key={w.key} points={w.pts} fill={INK} opacity={w.op} />
@@ -610,6 +715,7 @@ export function Home({ route }: { route: Route }) {
                 aria-label={label}
                 title={n.label}
                 aria-expanded={sel === n.ref && menu}
+                data-ref={n.ref}
                 style={`left:${p.left}px;top:${p.top}px`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -803,6 +909,21 @@ export function Home({ route }: { route: Route }) {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ほかのテーマの円に落としたときの確かめ */}
+      {ask && carried && overT && vb && (
+        <div class="menu" role="dialog" aria-label="テーマを移す" style={popAt(hold!.x, hold!.y)} onClick={(e) => e.stopPropagation()}>
+          <span class="hd" style="white-space:normal;max-width:300px">
+            「{short(carried.label, 16)}」を「{overT.name}」に移しますか？
+          </span>
+          <button type="button" class="an" onClick={moveTheme}>
+            移す
+          </button>
+          <button type="button" onClick={cancelMove}>
+            やめる
+          </button>
         </div>
       )}
 

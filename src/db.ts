@@ -206,6 +206,11 @@ const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  `
+  -- 地図で点を自分で動かしたら 1。x, y は見えている位置（円の中心からの相対）になり、並べ直さない
+  ALTER TABLE convs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(file: string): DB {
