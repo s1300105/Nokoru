@@ -673,7 +673,11 @@ export function Page({ route }: { route: Route }) {
                     <span class="who" style={`color:${me ? "#1E1B17" : "#6B665C"}`}>
                       {me ? "あなた" : conv.ai}
                     </span>
-                    <p style={`margin:0;font-size:${me ? "14px" : "13.5px"};line-height:1.75;color:${me ? "#1E1B17" : "#4A4539"};font-weight:${me ? 600 : 400}`}>{t.text}</p>
+                    <p
+                      style={`margin:0;font-size:${me ? "14px" : "13.5px"};line-height:1.75;color:${me ? "#1E1B17" : "#4A4539"};font-weight:${me ? 600 : 400};white-space:pre-wrap`}
+                    >
+                      {t.text}
+                    </p>
                     {p && (
                       <div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:6px;background:#E8E2D5">
                         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
