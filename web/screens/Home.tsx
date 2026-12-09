@@ -664,7 +664,7 @@ export function Home({ route }: { route: Route }) {
   const empty = N.length === 0;
   const S = (x: number, y: number) => (vb ? { left: (x - vb.x) * scale, top: (y - vb.y) * scale } : { left: 0, top: 0 });
   const big = (r: string) => (g.kids.get(r)?.length ?? 0) > 0;
-  const on = (n: MapNode) => (n.ref === sel && (menu || anOn || lk)) || n.ref === parFrom;
+  const on = (n: MapNode) => (n.ref === sel && (menu || anOn || lk)) || n.ref === parFrom || (!!parFrom && n.ref === hover);
   // 点の半径（○ 会話・● ノート。選んだ点と、子のある点は少し大きく）
   const dotR = (n: MapNode) => (isConv(n) ? (on(n) ? 9.5 : 8) + (big(n.ref) ? 1.5 : 0) : (on(n) ? 10.5 : 8.5) + (big(n.ref) ? 2 : 0));
 
@@ -755,11 +755,23 @@ export function Home({ route }: { route: Route }) {
     anTop.has(n.ref) ||
     (n.ref === sel && !menu) ||
     !!mergeFrom ||
-    !!parFrom ||
     isHelper(n.ref) ||
     (lk && (n.ref === sel || linkedTo(n.ref))) ||
     n.ref === fresh ||
     n.ref === hold?.ref;
+
+  // 親の候補：自分と自分の子孫を除いた点を、テーマごとに並べる（自分と同じテーマを先頭に）
+  const parKid = parFrom ? g.byRef.get(parFrom) : undefined;
+  const parGroups =
+    parFrom && data
+      ? [...data.themes]
+          .sort((a, b) => Number(b.id === parKid?.theme) - Number(a.id === parKid?.theme))
+          .map((t) => ({
+            t,
+            items: N.filter((n) => n.theme === t.id && n.ref !== parFrom && !g.descOf(parFrom).includes(n.ref)),
+          }))
+          .filter((x) => x.items.length)
+      : [];
 
   const groups = anOn && anMap
     ? GORDER.map((name) => ({ name, items: N.filter((n) => n.ref !== sel && anMap.get(n.ref)?.g === name) })).filter((x) => x.items.length)
@@ -1192,7 +1204,7 @@ export function Home({ route }: { route: Route }) {
       )}
       {parFrom && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>親にするノードを押す</span>
+          <span>親にするノードを、地図か一覧から選ぶ</span>
           <button
             class="btn q"
             type="button"
@@ -1311,6 +1323,47 @@ export function Home({ route }: { route: Route }) {
             <circle cx="30" cy="30" r="14" fill="none" stroke="#26231E" stroke-width="2" stroke-dasharray="4 4" />
           </svg>
         </div>
+      )}
+
+      {/* 親の候補の一覧（地図に名前を並べると重なって読めないため） */}
+      {parFrom && parKid && (
+        <aside class="panel pl" aria-label="親の候補" onClick={(e) => e.stopPropagation()}>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">親を選ぶ</span>
+            <span class="serif" style="font-size:17px;font-weight:600;color:#1E1B17;line-height:1.4">
+              {parKid.label}
+            </span>
+          </div>
+          {parGroups.map((gr) => (
+            <div class="grp" key={gr.t.id}>
+              <span class="gh">
+                {gr.t.name}
+                {gr.t.id === parKid.theme && <span style="font-weight:400;color:#6B665C">同じテーマ</span>}
+              </span>
+              <div class="pls">
+                {gr.items.map((n) => (
+                  <button
+                    key={n.ref}
+                    class="chip"
+                    type="button"
+                    title={n.label}
+                    onPointerEnter={(e) => e.pointerType === "mouse" && setHover(n.ref)}
+                    onPointerLeave={() => setHover((h) => (h === n.ref ? "" : h))}
+                    onFocus={() => setHover(n.ref)}
+                    onBlur={() => setHover((h) => (h === n.ref ? "" : h))}
+                    onClick={() => {
+                      setHover("");
+                      void pick(n);
+                    }}
+                  >
+                    {n.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {!parGroups.length && <span style="font-size:13px;color:#6B665C">親にできるノードがありません</span>}
+        </aside>
       )}
 
       {/* 分析 */}
