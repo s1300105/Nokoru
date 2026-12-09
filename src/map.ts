@@ -188,8 +188,10 @@ function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number;
   }
 }
 
-/** テーマの円どうしのすきま */
+/** 自動で並べるときの、テーマの円どうしのすきま */
 const CIRCLE_GAP = 26;
+/** 手で動かした円どうしは、縁が触れなければよい（ほんの少しだけあける） */
+const TOUCH_GAP = 4;
 const radiusOf = (n: number) => Math.round(46 + 30 * Math.sqrt(n));
 
 /**
@@ -205,7 +207,7 @@ function packCircles(themes: { id: number; name: string; n: number; at: { x: num
       for (let j = i + 1; j < out.length; j++) {
         const a = out[i]!;
         const b = out[j]!;
-        const need = a.r + b.r + CIRCLE_GAP;
+        const need = a.r + b.r + TOUCH_GAP;
         let dx = b.cx - a.cx;
         let dy = b.cy - a.cy;
         let d = Math.hypot(dx, dy);
@@ -392,7 +394,7 @@ export function moveTheme(db: DB, themeId: number, cx: number, cy: number): void
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new UserError("位置が正しくありません。");
   const [x, y] = [Math.round(cx), Math.round(cy)];
   // 丸めの分だけ 1 ゆるめる
-  if (view.themes.some((o) => o.id !== themeId && Math.hypot(o.cx - x, o.cy - y) < o.r + c.r + CIRCLE_GAP - 1)) throw new UserError("ほかのテーマと重なります。");
+  if (view.themes.some((o) => o.id !== themeId && Math.hypot(o.cx - x, o.cy - y) < o.r + c.r + TOUCH_GAP - 1)) throw new UserError("ほかのテーマと重なります。");
   const set = db.prepare("UPDATE themes SET cx = ?, cy = ? WHERE id = ?");
   db.transaction(() => {
     for (const o of view.themes) set.run(o.cx, o.cy, o.id);

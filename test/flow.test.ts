@@ -127,8 +127,14 @@ describe("テーマの円を動かす", () => {
     // ほかの円に重なる位置へは置けない
     const other = m2.themes.find((o) => o.id !== t.id)!;
     expect(() => moveTheme(ctx.db, t.id, other.cx + 5, other.cy)).toThrow(/重なります/);
-    // 中身が増えて大きくなっても、円どうしは重ならない
-    for (const a of m2.themes) for (const b of m2.themes) if (a.id < b.id) expect(Math.hypot(a.cx - b.cx, a.cy - b.cy)).toBeGreaterThanOrEqual(a.r + b.r + 25);
+    // 縁が触れていなければ、すきまが小さくても置ける
+    // （いちばん右に動かした円 t のすぐ右へ、ほかの円を置く）
+    const near = far + t.r + other.r + 6;
+    moveTheme(ctx.db, other.id, near, 0);
+    expect(mapView(ctx.db).themes.find((o) => o.id === other.id)).toMatchObject({ cx: near, cy: 0 });
+    // 円どうしは重ならない
+    const m3 = mapView(ctx.db);
+    for (const a of m3.themes) for (const b of m3.themes) if (a.id < b.id) expect(Math.hypot(a.cx - b.cx, a.cy - b.cy)).toBeGreaterThanOrEqual(a.r + b.r);
     ctx.db.close();
   });
 });
