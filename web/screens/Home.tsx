@@ -33,7 +33,7 @@ const FAINT = "#8E887C";
 const KEEP = ".menu,.panel,.imp,.bar2,.lg";
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
 /** 手で動かした円どうしに要るすきま（サーバーと同じ。縁が触れなければよい） */
-const GAP = 4;
+const GAP = 2;
 type Circle = { id: number; cx: number; cy: number; r: number };
 /** 円を (x, y) に置くと、ほかの円と重なるか */
 const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.some((o) => Math.hypot(x - o.cx, y - o.cy) < o.r + r + GAP);

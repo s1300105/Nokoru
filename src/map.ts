@@ -191,7 +191,7 @@ function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number;
 /** 自動で並べるときの、テーマの円どうしのすきま */
 const CIRCLE_GAP = 26;
 /** 手で動かした円どうしは、縁が触れなければよい（ほんの少しだけあける） */
-const TOUCH_GAP = 4;
+const TOUCH_GAP = 2;
 const radiusOf = (n: number) => Math.round(46 + 30 * Math.sqrt(n));
 
 /**
