@@ -15,7 +15,7 @@ import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/no
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
-import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, updateKind, updateTemplate, saveTemplate } from "../src/templates.js";
+import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "../src/templates.js";
 import { importSample, setup } from "./helpers.js";
 
 const part = (key: string, kind: string, text: string, i: number): PartIn => ({ key, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null });
@@ -191,13 +191,15 @@ describe("ノート", () => {
 });
 
 describe("部品と雛形", () => {
-  it("作った部品と雛形は直して消せる。最初からある雛形は直せず、消した部品を置いたノートは中身が残る", () => {
+  it("作った部品と雛形は直して削除でき、元に戻せる。最初からある雛形は直せず、消した部品を置いたノートは中身が残る", () => {
     const ctx = setup();
     const k = addKind(ctx.db, "仮説", "pink");
     const id = createNote(ctx.db, ctx.today, { title: "仮説のノート", parts: [{ ...part("p0", `u${k.id}`, "円高だと下がる？", 0), label: "仮説" }], links: [] });
     expect(updateKind(ctx.db, k.id, "見立て", "yellow")).toEqual({ id: k.id, name: "見立て", swatch: "yellow" });
-    deleteKind(ctx.db, k.id);
+    const gone = deleteKind(ctx.db, k.id);
     expect(listKinds(ctx.db)).toEqual([]);
+    expect(restoreKind(ctx.db, gone)).toEqual({ id: k.id, name: "見立て", swatch: "yellow" });
+    deleteKind(ctx.db, k.id);
     const p0 = getNote(ctx.db, id)!.parts[0]!;
     expect([p0.label, p0.text]).toEqual(["仮説", "円高だと下がる？"]);
     expect(() => updateKind(ctx.db, k.id, "x", "pink")).toThrow();
@@ -210,6 +212,8 @@ describe("部品と雛形", () => {
     expect(() => updateTemplate(ctx.db, t.id, "空", [])).toThrow();
     expect(() => updateTemplate(ctx.db, "b-kj", "x")).toThrow();
     expect(() => deleteTemplate(ctx.db, "b-kj")).toThrow();
+    const back = restoreTemplate(ctx.db, deleteTemplate(ctx.db, t.id));
+    expect([back.id, back.name, back.items.map((i) => i.kind)]).toEqual([t.id, "新しい型", ["q", "sum"]]);
     deleteTemplate(ctx.db, t.id);
     expect(listTemplates(ctx.db).some((x) => x.id === t.id)).toBe(false);
     ctx.db.close();

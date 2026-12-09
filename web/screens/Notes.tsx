@@ -60,9 +60,7 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
   return (
     <div class="wrap">
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
-        <h1 class="serif" style="margin: 0; font-size: 26px; font-weight: 600; color: #1E1B17">
-          {search ? "検索" : "ノート"}
-        </h1>
+        <h1 class="h1">{search ? "検索" : "ノート一覧"}</h1>
         <label for="rq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">
           ノートを探す
         </label>

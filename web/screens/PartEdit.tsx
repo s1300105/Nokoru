@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
-import { toast } from "../ui";
+import { Crumb, toast } from "../ui";
 import { useNarrow } from "./Page";
 
 /**
@@ -51,6 +51,7 @@ export function PartEdit({ route }: { route: Route }) {
   const shown = name.trim() || "部品の名前";
   return (
     <>
+      <Crumb up={["#/parts?k", "部品と雛形"]} here={id ? "部品を直す" : "部品を作る"} />
       <div class="bar">
         <div role="radiogroup" aria-label="部品の色" style="display:flex;align-items:center;gap:10px;min-height:36px">
           {Object.entries(SWATCH).map(([k, w]) => (

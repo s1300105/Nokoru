@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, track } from "../api";
+import { api, md, track } from "../api";
 import { go, type Route } from "../route";
-import { Busy } from "../ui";
+import { Busy, Crumb } from "../ui";
 
 /** テーマ別の要点：ノートから要点を集め、次の会話に持っていける文章にする（AI は使わない） */
 
@@ -91,10 +91,9 @@ export function Brief({ route }: { route: Route }) {
   if (err)
     return (
       <>
-        <div class="top">
-          <span>テーマ別の要点</span>
-        </div>
-        <div class="page" style="max-width:1200px">
+        <Crumb />
+        <div class="work">
+          <h1 class="h1">テーマ別の要点</h1>
           <p class="err">{err}</p>
         </div>
       </>
@@ -102,12 +101,10 @@ export function Brief({ route }: { route: Route }) {
   if (themes && themes.length === 0)
     return (
       <>
-        <div class="top">
-          <span>テーマ別の要点</span>
-        </div>
-        <div class="page" style="max-width:1200px">
+        <Crumb />
+        <div class="work">
           <div style="display:flex;flex-direction:column;gap:6px">
-            <h1 class="pt">テーマ別の要点</h1>
+            <h1 class="h1">テーマ別の要点</h1>
             <p class="sub">保存したノートがまだありません。ノートを保存すると、テーマごとの要点がここにまとまります。</p>
           </div>
         </div>
@@ -116,16 +113,14 @@ export function Brief({ route }: { route: Route }) {
 
   return (
     <>
-      <div class="top">
-        <span>テーマ別の要点{b ? ` / ${b.name}` : ""}</span>
-      </div>
-      <div class="page" style="max-width:1200px">
+      <Crumb />
+      <div class="work">
         <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px">
           <div style="display:flex;flex-direction:column;gap:6px">
-            <h1 class="pt">{b ? `${b.name}の要点` : "テーマ別の要点"}</h1>
+            <h1 class="h1">テーマ別の要点</h1>
             {b && (
               <p class="sub">
-                ノート {b.count} 件から ・ {b.updated.replace(/-/g, "/")} 更新
+                <b style="font-weight:600;color:#1E1B17">{b.name}</b> ・ ノート {b.count} 件から ・ {md(b.updated)} 更新
               </p>
             )}
           </div>

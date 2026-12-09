@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { styleOf, type CustomKind } from "./kinds";
 
@@ -46,6 +47,55 @@ export function Toaster() {
       <button type="button" class="btn q" aria-label="閉じる" onClick={() => setT(null)}>
         ×
       </button>
+    </div>
+  );
+}
+
+/* ───── 確かめる（戻せない操作の前だけ。ブラウザ標準の確認窓は使わない） ───── */
+interface Ask {
+  text: string;
+  ok: string;
+  done: (yes: boolean) => void;
+}
+let pushAsk: ((a: Ask | null) => void) | null = null;
+
+/** 「〜しますか？」と聞く。戻せる操作には使わず、すぐ実行して「元に戻す」を出す */
+export function ask(text: string, ok: string): Promise<boolean> {
+  return new Promise((done) => (pushAsk ? pushAsk({ text, ok, done }) : done(false)));
+}
+
+export function Asker() {
+  const [a, setA] = useState<Ask | null>(null);
+  useEffect(() => {
+    pushAsk = setA;
+    return () => {
+      pushAsk = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!a) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [a]);
+  if (!a) return null;
+  const close = (yes: boolean) => {
+    setA(null);
+    a.done(yes);
+  };
+  return (
+    <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && close(false)}>
+      <div class="dlg" role="alertdialog" aria-modal="true" aria-label={a.text}>
+        <p style="margin:0;font-size:15px;line-height:1.7;color:#1E1B17">{a.text}</p>
+        <div class="dlg-acts">
+          <button class="btn q" type="button" onClick={() => close(false)}>
+            やめる
+          </button>
+          <button class="btn dng" type="button" autoFocus onClick={() => close(true)}>
+            {a.ok}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -107,3 +157,30 @@ export function groupLabel(day: string, today: string): string {
   const m = Number(day.slice(5, 7));
   return day.slice(0, 4) === today.slice(0, 4) ? `${m}月` : `${day.slice(0, 4)}年${m}月`;
 }
+
+/** 下の階層の画面の上に出す道しるべ（「上の画面 / この画面」）。右側に置くものは children で */
+export function Crumb(props: { up?: [href: string, name: string]; here?: string; children?: ComponentChildren }) {
+  return (
+    <div class="top">
+      <span>
+        {props.up && (
+          <>
+            <a class="cr" href={props.up[0]}>
+              {props.up[1]}
+            </a>
+            {" / "}
+            {props.here}
+          </>
+        )}
+      </span>
+      {props.children}
+    </div>
+  );
+}
+
+/** ごみ箱（削除） */
+export const IconBin = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+    <path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9" />
+  </svg>
+);

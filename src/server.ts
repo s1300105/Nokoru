@@ -22,7 +22,7 @@ import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTh
 import { createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
-import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, updateKind, updateTemplate, saveTemplate } from "./templates.js";
+import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
 
 export interface AppDeps {
   db: DB;
@@ -113,9 +113,9 @@ export async function createApp(deps: AppDeps) {
   });
   app.post("/api/map/merge", (req, res) => void res.json({ op: merge(db, str(req.body?.from, "会話"), str(req.body?.to, "会話")) }));
   app.post("/api/map/hide", (req, res) => void res.json({ op: hide(db, str(req.body?.ref, "会話")) }));
-  app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "点"), req.body?.parent ? str(req.body.parent, "親") : null) }));
+  app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "ノード"), req.body?.parent ? str(req.body.parent, "親") : null) }));
   app.post("/api/map/move", (req, res) => {
-    moveNode(db, str(req.body?.ref, "点"), Number(req.body?.x), Number(req.body?.y));
+    moveNode(db, str(req.body?.ref, "ノード"), Number(req.body?.x), Number(req.body?.y));
     res.json({ ok: true });
   });
   app.post("/api/map/theme-pos", (req, res) => {
@@ -123,10 +123,10 @@ export async function createApp(deps: AppDeps) {
     res.json({ ok: true });
   });
   app.post("/api/map/theme", (req, res) =>
-    void res.json({ op: moveToTheme(db, str(req.body?.ref, "点"), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
+    void res.json({ op: moveToTheme(db, str(req.body?.ref, "ノード"), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
   );
   app.post("/api/map/fold", (req, res) => {
-    fold(db, str(req.body?.ref, "点"), !!req.body?.folded);
+    fold(db, str(req.body?.ref, "ノード"), !!req.body?.folded);
     res.json({ ok: true });
   });
   app.post("/api/ops/:id/undo", (req, res) => {
@@ -308,15 +308,11 @@ export async function createApp(deps: AppDeps) {
   app.put("/api/templates/:id", (req, res) =>
     void res.json(updateTemplate(db, String(req.params.id), String(req.body?.name ?? ""), req.body?.items ?? undefined, req.body?.links ?? undefined)),
   );
-  app.delete("/api/templates/:id", (req, res) => {
-    deleteTemplate(db, String(req.params.id));
-    res.json({ ok: true });
-  });
+  app.delete("/api/templates/:id", (req, res) => void res.json(deleteTemplate(db, String(req.params.id))));
+  app.post("/api/templates/restore", (req, res) => void res.json(restoreTemplate(db, req.body)));
   app.put("/api/kinds/:id", (req, res) => void res.json(updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
-  app.delete("/api/kinds/:id", (req, res) => {
-    deleteKind(db, num(req.params.id));
-    res.json({ ok: true });
-  });
+  app.delete("/api/kinds/:id", (req, res) => void res.json(deleteKind(db, num(req.params.id))));
+  app.post("/api/kinds/restore", (req, res) => void res.json(restoreKind(db, req.body)));
 
   /* ───────── 分析 ───────── */
   app.get("/api/analysis/fit", (_req, res) => void res.json(fitList(db, day())));

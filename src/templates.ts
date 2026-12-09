@@ -149,9 +149,24 @@ export function updateTemplate(db: DB, id: string, name: string, items?: TItem[]
   return listTemplates(db).find((t) => t.id === id)!;
 }
 
-/** 消しても、その雛形から書いたノートはそのまま残る */
-export function deleteTemplate(db: DB, id: string): void {
+/** 削除しても、その雛形から書いたノートはそのまま残る。削除した雛形を返す（元に戻すため） */
+export function deleteTemplate(db: DB, id: string): Template {
+  const t = listTemplates(db).find((x) => x.id === id && !x.builtin);
   db.prepare("DELETE FROM templates WHERE id = ?").run(mineId(db, id));
+  return t!;
+}
+
+/** 削除した雛形を、同じ番号で戻す */
+export function restoreTemplate(db: DB, t: Template): Template {
+  const m = /^u-(\d+)$/.exec(String(t?.id ?? ""));
+  if (!m || !Array.isArray(t.items)) throw new UserError("戻せませんでした。");
+  db.prepare("INSERT OR IGNORE INTO templates(id, name, body, created_at) VALUES (?, ?, ?, ?)").run(
+    Number(m[1]),
+    String(t.name).slice(0, 30),
+    tplBody(t.items, t.links ?? []),
+    nowIso(),
+  );
+  return listTemplates(db).find((x) => x.id === t.id)!;
 }
 
 export const SWATCHES = ["pink", "brown", "yellow", "gray"] as const;
@@ -182,7 +197,18 @@ export function updateKind(db: DB, id: number, name: string, swatch: string) {
   return listKinds(db).find((k) => k.id === id)!;
 }
 
-/** 消しても、すでにノートに置いた部品は見出しと中身を残し、色は「メモ」になる */
-export function deleteKind(db: DB, id: number): void {
-  db.prepare("DELETE FROM custom_kinds WHERE id = ?").run(kindRow(db, id));
+/** 削除しても、すでにノートに置いた部品は見出しと中身を残し、色は「メモ」になる。削除した部品を返す（元に戻すため） */
+export function deleteKind(db: DB, id: number) {
+  const k = listKinds(db).find((x) => x.id === kindRow(db, id))!;
+  db.prepare("DELETE FROM custom_kinds WHERE id = ?").run(id);
+  return k;
+}
+
+/** 削除した部品を、同じ番号で戻す（ノートに置いた部品の色も戻る） */
+export function restoreKind(db: DB, k: { id: number; name: string; swatch: string }) {
+  const id = Number(k?.id);
+  if (!Number.isInteger(id) || id <= 0) throw new UserError("戻せませんでした。");
+  const s = (SWATCHES as readonly string[]).includes(k.swatch) ? k.swatch : "gray";
+  db.prepare("INSERT OR IGNORE INTO custom_kinds(id, name, swatch) VALUES (?, ?, ?)").run(id, String(k.name).slice(0, 16), s);
+  return listKinds(db).find((x) => x.id === id)!;
 }

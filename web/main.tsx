@@ -14,7 +14,7 @@ import { PartEdit } from "./screens/PartEdit";
 import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { useRoute } from "./route";
-import { Toaster } from "./ui";
+import { Asker, Toaster } from "./ui";
 
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
@@ -115,6 +115,7 @@ function App() {
       <div class="s-start">
         <Start route={route} />
         <Toaster />
+        <Asker />
       </div>
     );
   let screen;
@@ -174,6 +175,7 @@ function App() {
         </div>
       )}
       <Toaster />
+      <Asker />
     </div>
   );
 }

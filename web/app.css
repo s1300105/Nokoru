@@ -103,9 +103,16 @@ html,body{margin:0}
   .s-home .lg .l2:not(.open){display:none}
   .s-home .lg .bar{width:72px}
   .s-home .imp{right:12px;bottom:14px}
-  .s-home .impp{width:min(340px,calc(100vw - 24px))}
+  .impp{width:min(340px,calc(100vw - 24px))}
   .s-home .panel{left:10px;right:10px;width:auto;top:auto;bottom:66px;max-height:45vh}
   .s-home .menu .hd{max-width:calc(100vw - 60px)}
   .s-home .menu{z-index:7} /* 下に出すメニューを「会話を取り込む」より上に */
 }
 @media (prefers-reduced-motion: reduce){.rd .cs i{animation:none}}
+
+/* 見出しは1種類。一覧の画面は真ん中の列（.wrap）、作業の画面は横いっぱい（.top の下に .work） */
+.h1{margin:0;font-family:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif;font-size:26px;line-height:1.35;font-weight:600;letter-spacing:.02em;color:#1E1B17;overflow-wrap:anywhere}
+.top a.cr{color:inherit;text-decoration:none}
+.top a.cr:hover{text-decoration:underline}
+.work{width:100%;padding:8px clamp(16px,3vw,40px) 40px;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;overflow-wrap:anywhere}
+.impp.dn{top:calc(100% + 8px);bottom:auto}

@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
-import { Busy, toast } from "../ui";
+import { Importer } from "../Importer";
+import { ask, Busy, Crumb, IconBin, toast } from "../ui";
 
 /** 取り込んだ会話：テーマの束ごとの一覧。貼り付け・ファイルからの取り込み、削除と書き出しもここ（UI案「取り込んだ会話」） */
 
@@ -42,7 +43,6 @@ export function Inbox() {
   const [sel, setSel] = useState<number | null>(null);
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [confirmAll, setConfirmAll] = useState("");
@@ -61,11 +61,10 @@ export function Inbox() {
     void load();
   }, []);
 
-  const importPaste = async () => {
-    if (!paste.trim()) return toast("貼り付ける会話が空です。");
+  const importPaste = async (text: string) => {
     setBusy(true);
     try {
-      const r = await api.post<{ status: string; ref: string; id: number; op: number | null; warning?: string }>("/api/convs/paste", { text: paste });
+      const r = await api.post<{ status: string; ref: string; id: number; op: number | null; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-inbox");
       if (r.status === "duplicate") toast("この会話はもう取り込んであります");
       else if (r.warning) toast(r.warning);
@@ -76,17 +75,18 @@ export function Inbox() {
         setPlaced([{ ref: r.ref, id: c.id, title: c.title, theme: d.themes.find((t) => t.id === c.theme)?.name ?? "", op: r.op }, ...placed]);
         if (c.theme) setSel(c.theme);
       }
-      setPaste("");
       setPasteOpen(false);
+      return true;
     } catch (e) {
       toast((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const delConv = async (c: { id: number; title: string }) => {
-    if (!confirm(`「${c.title}」を削除しますか？ 会話の中身も消えます（ノートは残ります）。`)) return;
+    if (!(await ask(`「${c.title}」を削除しますか？ 会話の中身も消えます。ノートは残ります。`, "削除"))) return;
     try {
       await api.del(`/api/convs/${c.id}`);
       setPlaced(placed.filter((p) => p.id !== c.id));
@@ -99,15 +99,8 @@ export function Inbox() {
 
   const frame = (body: ComponentChildren) => (
     <>
-      <div class="top">
-        <span>
-          <a href="#/" style="color: inherit; text-decoration: none">
-            ホーム
-          </a>{" "}
-          / 取り込んだ会話
-        </span>
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 18px; padding: 8px clamp(16px, 3vw, 40px) 32px">{body}</div>
+      <Crumb up={["#/", "ホーム"]} here="取り込んだ会話" />
+      <div class="work">{body}</div>
     </>
   );
 
@@ -124,16 +117,9 @@ export function Inbox() {
     <>
       <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
         <div style="display: flex; flex-direction: column; gap: 6px">
-          <h1 class="pt">取り込んだ会話</h1>
+          <h1 class="h1">取り込んだ会話</h1>
         </div>
-        <div style="display: flex; flex-wrap: wrap; gap: 6px">
-          <button class="btn" type="button" aria-expanded={pasteOpen} onClick={() => setPasteOpen(!pasteOpen)}>
-            貼り付け
-          </button>
-          <a class="btn" href="#/start">
-            ファイルから取り込む
-          </a>
-        </div>
+        <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
       </div>
 
       {data.next && (
@@ -150,30 +136,10 @@ export function Inbox() {
               {data.next.themeName} ・ {md(data.next.day)} ・ 同じことを {data.next.times} 回聞いています
             </span>
           </div>
-          <a class="btn pri" href={`#/page/new?conv=${data.next.id}`}>
+          <a class="btn" href={`#/page/new?conv=${data.next.id}`}>
             まとめ直す
           </a>
         </section>
-      )}
-
-      {pasteOpen && (
-        <div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid #DCD6C9; border-radius: 8px; box-shadow: 0 4px 14px rgba(15,15,15,.06)">
-          <label for="ib-paste" style="font-size: 13px; font-weight: 600">
-            ChatGPT や Claude の会話をそのまま貼り付け
-          </label>
-          <textarea id="ib-paste" value={paste} onInput={(e) => setPaste(e.currentTarget.value)} placeholder={"あなた：…\nAI：…"} style="min-height: 110px" />
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
-            {busy ? <Busy text="会話を読んで、地図に置いています" /> : <span />}
-            <div style="display: flex; gap: 6px">
-              <button class="btn q" type="button" onClick={() => setPasteOpen(false)}>
-                やめる
-              </button>
-              <button class="btn pri" type="button" disabled={busy || !paste.trim()} onClick={importPaste} style={busy || !paste.trim() ? "opacity: .45; cursor: default" : undefined}>
-                取り込む
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {placed.length > 0 && (
@@ -205,15 +171,19 @@ export function Inbox() {
                 style="min-height: 30px"
                 onClick={async () => {
                   try {
-                    await api.post("/api/map/hide", { ref: p.ref });
+                    const { op } = await api.post<{ op: number }>("/api/map/hide", { ref: p.ref });
                     setPlaced(placed.filter((x) => x.ref !== p.ref));
                     await load();
+                    toast("地図から外しました", async () => {
+                      await api.post(`/api/ops/${op}/undo`);
+                      await load();
+                    });
                   } catch (e) {
                     toast((e as Error).message);
                   }
                 }}
               >
-                いらない
+                地図から外す
               </button>
             </div>
           ))}
@@ -320,10 +290,10 @@ export function Inbox() {
                           {r.open ? "未整理" : "ノートあり"}
                         </span>
                       </td>
-                      <td style="color: #6B665C; font-variant-numeric: tabular-nums">{ymd(r.day)}</td>
+                      <td style="color: #6B665C; font-variant-numeric: tabular-nums">{md(r.day)}</td>
                       <td style="text-align: right">
-                        <button class="btn q" type="button" aria-label={`「${r.title}」を削除`} style="min-height: 30px" onClick={() => delConv(r)}>
-                          ×
+                        <button class="btn q" type="button" aria-label={`「${r.title}」を削除`} title="削除" style="min-height: 30px" onClick={() => delConv(r)}>
+                          <IconBin />
                         </button>
                       </td>
                     </tr>
@@ -352,7 +322,7 @@ export function Inbox() {
                 type="button"
                 style="max-width: 100%; white-space: normal"
                 onClick={async () => {
-                  if (!confirm(`「${cur.name}」の会話 ${cur.conv} 件を削除しますか？ ノートは残ります。`)) return;
+                  if (!(await ask(`「${cur.name}」の会話 ${cur.conv} 件を削除しますか？ ノートは残ります。`, "削除"))) return;
                   try {
                     await api.del(`/api/themes/${cur.id}/convs`);
                     toast("会話を削除しました");
@@ -399,7 +369,3 @@ export function Inbox() {
   );
 }
 
-/** 表の日付は UI案どおり 2026/12/01 の形 */
-function ymd(day: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(day) ? day.slice(0, 10).replace(/-/g, "/") : day;
-}

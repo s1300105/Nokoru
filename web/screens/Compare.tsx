@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
-import { Busy, toast } from "../ui";
+import { Busy, Crumb, toast } from "../ui";
 
 /** 分析：過去と比べる。過去／今 × 問い／ノート の 4 マス */
 
@@ -107,21 +107,16 @@ export function Compare({ route }: { route: Route }) {
 
   return (
     <>
-      <div class="top">
-        <span>
-          <a href="#/analysis" style="color:inherit;text-decoration:none">
-            分析
-          </a>
-        </span>
+      <Crumb up={["#/analysis", "分析"]} here="過去と比べる">
         {noteId && (
           <a class="btn q" href={`#/page/${noteId}`}>
             ノートを開く
           </a>
         )}
-      </div>
-      <div class="page" style="max-width:800px;gap:24px">
+      </Crumb>
+      <div class="work" style="gap:24px">
         <div style="display:flex;flex-direction:column;gap:6px">
-          <h1 class="pt">分析：過去と比べる</h1>
+          <h1 class="h1">過去と比べる</h1>
           {notes && notes.length > 0 && (
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:6px">
               <label for="cmp-note" style="font-size:13px;color:#6B665C">

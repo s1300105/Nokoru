@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track, type ConvDetail, type Note, type Part, type Template } from "../api";
 import { KINDS, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
-import { Busy, toast } from "../ui";
+import { Busy, Crumb, toast } from "../ui";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -259,6 +259,16 @@ export function Page({ route }: { route: Route }) {
         .catch(() => setConvList([]));
   }, [pop]);
 
+  // 小窓は外を押すと閉じる（小窓を開くボタンは、そのボタンで開け閉めする）
+  useEffect(() => {
+    if (!pop) return;
+    const out = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.(".pop,.tb")) setPop("");
+    };
+    document.addEventListener("pointerdown", out);
+    return () => document.removeEventListener("pointerdown", out);
+  }, [pop]);
+
   /* ───── 自動保存 ───── */
   const ensureId = async (): Promise<number> => {
     if (idRef.current) return idRef.current;
@@ -461,6 +471,7 @@ export function Page({ route }: { route: Route }) {
 
   return (
     <>
+      {tplMode && <Crumb up={["#/parts?t", "部品と雛形"]} here={tplEdit ? "雛形を直す" : "雛形を作る"} />}
       <div class="bar" style={narrow ? "position:relative" : ""}>
         <div style={anchor}>
           <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
@@ -522,7 +533,7 @@ export function Page({ route }: { route: Route }) {
                   <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
                 ))}
                 <a class="pi" href="#/parts" style="color:#6B665C;font-size:13px;text-decoration:underline">
-                  部品を作る・名前を変える・消すのは「部品と雛形」で
+                  部品を作る・名前を変える・削除するのは「部品と雛形」で
                 </a>
               </div>
             </div>
@@ -598,7 +609,7 @@ export function Page({ route }: { route: Route }) {
               {saving === "saving" ? "保存しています…" : saving === "dirty" ? "" : started || convOn ? "下書きは自動で保存" : ""}
             </span>
             <button class="btn pri" type="button" disabled={busy || !loaded} onClick={save}>
-              {status === "saved" ? "保存し直す" : "ノートとして保存"}
+              {status === "saved" ? "保存" : "ノートとして保存"}
             </button>
           </>
         )}
@@ -625,7 +636,7 @@ export function Page({ route }: { route: Route }) {
             <a class="btn q" href={`#/compare/${noteId}`}>
               過去と比べる
             </a>
-            <a class="btn pri" href={`#/?focus=n${noteId}`}>
+            <a class="btn" href={`#/?focus=n${noteId}`}>
               地図で見る
             </a>
           </div>
@@ -880,10 +891,17 @@ export function Page({ route }: { route: Route }) {
                         type="button"
                         aria-label="この部品を削除"
                         onClick={() => {
+                          const at = parts.indexOf(p);
+                          const gone = links.filter(([a, b]) => a === p.key || b === p.key);
                           edit();
                           setParts(parts.filter((x) => x.key !== p.key));
                           setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
                           setLinkFrom("");
+                          toast(`「${p.label || st.name}」を削除しました`, () => {
+                            edit();
+                            setParts((ps) => [...ps.slice(0, at), p, ...ps.slice(at)]);
+                            setLinks((ls) => [...ls, ...gone]);
+                          });
                         }}
                       >
                         <IconX />

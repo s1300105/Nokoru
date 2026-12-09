@@ -284,9 +284,9 @@ export function hide(db: DB, r: string): number {
 
 function getParent(db: DB, r: string): string | null {
   const p = parseRef(r);
-  if (!p) throw new UserError("点が見つかりません。");
+  if (!p) throw new UserError("ノードが見つかりません。");
   const row = db.prepare(`SELECT parent FROM ${p.kind === "c" ? "convs" : "notes"} WHERE id = ?`).get(p.id) as { parent: string | null } | undefined;
-  if (!row) throw new UserError("点が見つかりません。");
+  if (!row) throw new UserError("ノードが見つかりません。");
   return row.parent;
 }
 
@@ -313,7 +313,7 @@ export function chooseParent(db: DB, r: string, parent: string | null): number {
 
 export function fold(db: DB, r: string, folded: boolean): void {
   const p = parseRef(r);
-  if (!p) throw new UserError("点が見つかりません。");
+  if (!p) throw new UserError("ノードが見つかりません。");
   db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET folded = ? WHERE id = ?`).run(folded ? 1 : 0, p.id);
 }
 
@@ -322,7 +322,7 @@ export function fold(db: DB, r: string, folded: boolean): void {
 type Circle = { id: number; cx: number; cy: number; r: number };
 const tableOf = (r: string) => {
   const p = parseRef(r);
-  if (!p) throw new UserError("点が見つかりません。");
+  if (!p) throw new UserError("ノードが見つかりません。");
   return { table: p.kind === "c" ? "convs" : "notes", id: p.id };
 };
 
@@ -350,7 +350,7 @@ function freeze(db: DB, view: ReturnType<typeof mapView>, c: Circle): void {
 function dropTarget(db: DB, r: string, themeId: number | null, x: number, y: number) {
   const view = mapView(db);
   const n = view.nodes.find((v) => v.ref === r);
-  if (!n) throw new UserError("点が見つかりません。");
+  if (!n) throw new UserError("ノードが見つかりません。");
   const from = view.themes.find((t) => t.id === n.theme)!;
   const to = view.themes.find((t) => t.id === (themeId ?? n.theme));
   if (!to) throw new UserError("テーマが見つかりません。");

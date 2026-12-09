@@ -33,7 +33,7 @@ interface P {
 export async function nodeAnalysis(ctx: Ctx, r: string) {
   const { db, llm } = ctx;
   const target = parseRef(r);
-  if (!target) throw new UserError("点が見つかりません。");
+  if (!target) throw new UserError("ノードが見つかりません。");
   const pts: P[] = [
     ...(db.prepare("SELECT id, title, theme_id, emb FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as {
       id: number;
@@ -49,7 +49,7 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
     }[]).map((n) => ({ ref: ref("n", n.id), label: n.title, theme: n.theme_id, v: fromBlob(n.emb) })),
   ];
   const me = pts.find((p) => p.ref === r);
-  if (!me) throw new UserError("点が見つかりません。");
+  if (!me) throw new UserError("ノードが見つかりません。");
   const known = new Map<string, string>();
   if (target.kind === "n") {
     for (const x of db.prepare("SELECT a, b, kind FROM note_rels WHERE a = ? OR b = ?").all(target.id, target.id) as { a: number; b: number; kind: string }[])

@@ -86,8 +86,11 @@ export interface Template {
   links: [number, number][];
 }
 
+/** 日付の見せ方：今年は「12/04」、それより前は「2025/12/04」 */
 export function md(day: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(day) ? `${Number(day.slice(5, 7))}/${day.slice(8, 10)}` : day;
+  if (!/^\d{4}-\d{2}-\d{2}/.test(day)) return day;
+  const d = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  return day.slice(0, 4) === String(new Date().getFullYear()) ? d : `${day.slice(0, 4)}/${d}`;
 }
 
 /** 使われ方の記録（この PC の中だけ） */

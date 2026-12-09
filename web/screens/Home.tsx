@@ -2,6 +2,7 @@ import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, md, track, type MapData, type MapNode } from "../api";
 import { REL, REL_OF_KIND } from "../kinds";
+import { Importer } from "../Importer";
 import { go, type Route } from "../route";
 import { Busy, toast } from "../ui";
 
@@ -120,7 +121,6 @@ export function Home({ route }: { route: Route }) {
   const [mergeFrom, setMergeFrom] = useState("");
   const [parFrom, setParFrom] = useState("");
   const [impOpen, setImpOpen] = useState(false);
-  const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [fresh, setFresh] = useState("");
@@ -603,7 +603,6 @@ export function Home({ route }: { route: Route }) {
   const placed = async (r: { status: string; ref: string; op: number | null; warning?: string; masked?: number }) => {
     await load();
     setImpOpen(false);
-    setPaste("");
     setSel(r.ref);
     setMenu(true);
     setMode("");
@@ -612,15 +611,16 @@ export function Home({ route }: { route: Route }) {
     else toast(r.warning ? `会話を地図に置きました（${r.warning}）` : "会話を地図に置きました", undoOp(r.op));
   };
 
-  const doPaste = async () => {
-    if (!paste.trim() || busy) return;
+  const doPaste = async (text: string) => {
     setBusy(true);
     try {
-      const r = await api.post<{ status: string; ref: string; op: number | null; warning?: string }>("/api/convs/paste", { text: paste });
+      const r = await api.post<{ status: string; ref: string; op: number | null; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste");
       await placed(r);
+      return true;
     } catch (e) {
       toast((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -1105,7 +1105,7 @@ export function Home({ route }: { route: Route }) {
                     })
                   }
                 >
-                  いらない
+                  地図から外す
                 </button>
               </div>
             </>
@@ -1279,43 +1279,7 @@ export function Home({ route }: { route: Route }) {
       )}
 
       {/* 取り込み */}
-      <div class="imp" onClick={(e) => e.stopPropagation()}>
-        <button class="impb" type="button" aria-expanded={impOpen} onClick={() => setImpOpen(!impOpen)}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-          <i style="width:11px;height:11px;border-radius:50%;display:block;box-shadow:inset 0 0 0 1.5px #8E887C" aria-hidden="true" />
-          <span>会話を取り込む</span>
-        </button>
-        {impOpen && (
-          <div class="impp" role="dialog" aria-label="会話を取り込む">
-            <label for="imp-t" style={SR}>
-              会話を貼り付け
-            </label>
-            <textarea
-              id="imp-t"
-              value={paste}
-              onInput={(e) => setPaste(e.currentTarget.value)}
-              placeholder="ChatGPT や Claude の会話を貼り付け"
-              style="min-height:120px;font-size:14px"
-            />
-            {busy && <Busy text="会話を読んで、地図に置いています" />}
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <span style="display:flex;flex-wrap:wrap;gap:4px 14px">
-                <a href="#/start" style="font-size:13px;color:#4A4539">
-                  ファイルから
-                </a>
-                <a href="#/convs" style="font-size:13px;color:#4A4539">
-                  取り込んだ会話
-                </a>
-              </span>
-              <button class="btn pri" type="button" disabled={!paste.trim() || busy} onClick={doPaste}>
-                取り込む
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />
 
       {dragging && (
         <div class="drop" aria-hidden="true">
@@ -1381,7 +1345,7 @@ export function Home({ route }: { route: Route }) {
             </button>
           </div>
           {anErr && <p class="err">{anErr}</p>}
-          {!anMap && !anErr && <Busy text="ほかの点との関係を調べています" />}
+          {!anMap && !anErr && <Busy text="ほかのノードとの関係を調べています" />}
           {groups.map((gr) => (
             <div class="grp" key={gr.name}>
               <span class="gh">

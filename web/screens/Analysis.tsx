@@ -2,7 +2,7 @@ import { Fragment, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
-import { Busy, Marks, toast } from "../ui";
+import { Busy, Crumb, Marks, toast } from "../ui";
 
 /** 分析：効く説明 ／ 会話だけのところ ／ 考えが変わったところ（UI案「分析」の見た目） */
 
@@ -82,11 +82,11 @@ export function Analysis({ route }: { route: Route }) {
   const tab = (route.path[1] as "fit" | "gap" | "chg") || "fit";
   const [ref, narrow] = useNarrow();
   return (
-    <div class="wrap" ref={ref} style={narrow ? "padding:28px clamp(16px,4vw,32px) 48px;overflow-wrap:anywhere" : undefined}>
+    <>
+    <Crumb />
+    <div class="work" ref={ref}>
       <div style="display:flex;flex-direction:column;gap:18px">
-        <h1 class="serif" style="margin:0;font-size:26px;font-weight:600;color:#1E1B17">
-          分析
-        </h1>
+        <h1 class="h1">分析</h1>
         <div class="seg" role="tablist" aria-label="分析の種類" style={narrow ? "border-radius:20px" : undefined}>
           {TABS.map(([k, name]) => (
             <button key={k} type="button" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
@@ -99,6 +99,7 @@ export function Analysis({ route }: { route: Route }) {
       {tab === "gap" && <Gaps narrow={narrow} />}
       {tab === "chg" && <Changes />}
     </div>
+    </>
   );
 }
 
