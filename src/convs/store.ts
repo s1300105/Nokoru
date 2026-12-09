@@ -139,8 +139,11 @@ export function nearestTheme(db: DB, emb: Float32Array): { id: number; name: str
   return best;
 }
 
+/** テーマを決めていない点の入り先 */
+export const OTHER = "その他";
+
 export function themeByName(db: DB, name: string, now: string): number {
-  const n = name.trim() || "その他";
+  const n = name.trim() || OTHER;
   const hit = db.prepare("SELECT id FROM themes WHERE name = ?").get(n) as { id: number } | undefined;
   if (hit) return hit.id;
   return Number(db.prepare("INSERT INTO themes(name, created_at) VALUES (?, ?)").run(n, now).lastInsertRowid);

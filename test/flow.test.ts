@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCell } from "../src/analysis/compare.js";
 import { fitList, makeExplain } from "../src/analysis/fit.js";
@@ -10,6 +13,7 @@ import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveToTheme, recordImport, undo } from "../src/map.js";
 import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/notes.js";
 import { seal, unseal } from "../src/secret.js";
+import { openDb } from "../src/db.js";
 import { importSample, setup } from "./helpers.js";
 
 const part = (key: string, kind: string, text: string, i: number): PartIn => ({ key, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null });
@@ -99,6 +103,27 @@ describe("地図", () => {
     undo(ctx.db, op);
     expect(pos(mapView(ctx.db))).toEqual(pos(m2));
     ctx.db.close();
+  });
+});
+
+describe("テーマを決めていない点", () => {
+  it("前に入れた、テーマのない点と「分類できなかったもの」は「その他」に入り、地図に載る", () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "nokoru-")), "t.sqlite");
+    let db = openDb(file);
+    const add = (title: string, theme: number | null) =>
+      db
+        .prepare("INSERT INTO convs(source, ai, fingerprint, title, theme_id, day, imported_at) VALUES ('paste', 'AI', ?, ?, ?, '2026-12-01', '2026-12-01')")
+        .run(title, title, theme);
+    add("テーマなし", null);
+    add("分けられなかった", Number(db.prepare("INSERT INTO themes(name, created_at) VALUES ('分類できなかったもの', '')").run().lastInsertRowid));
+    db.pragma("user_version = 2");
+    db.close();
+    db = openDb(file);
+    const m = mapView(db);
+    expect(m.themes.map((t) => t.name)).toEqual(["その他"]);
+    expect(m.nodes.map((n) => n.label).sort()).toEqual(["テーマなし", "分けられなかった"].sort());
+    expect(db.prepare("SELECT COUNT(*) n FROM themes WHERE name = '分類できなかったもの'").get()).toEqual({ n: 0 });
+    db.close();
   });
 });
 

@@ -1,7 +1,7 @@
 import { daysBetween, md, nowIso } from "../config.js";
 import { GOT_IT } from "../convs/filler.js";
 import type { Ctx } from "../convs/importer.js";
-import { placeIn, readTurns, ref, turnText } from "../convs/store.js";
+import { OTHER, placeIn, readTurns, ref, themeByName, turnText } from "../convs/store.js";
 import { fingerprint } from "../convs/parse.js";
 import type { DB } from "../db.js";
 import { dot, embedder, fromBlob, toBlob } from "../embed.js";
@@ -176,13 +176,14 @@ export async function makeExplain(ctx: Ctx, key: number, redo: boolean) {
       { role: "ai" as const, text: out.paragraphs.join("\n\n") },
     ];
     let convId = prev && !prev.wrong ? prev.conv_id : null;
-    const themeId = g.themeId;
+    // テーマの決まっていない会話から作った説明は「その他」へ
+    const themeId = g.themeId ?? themeByName(db, OTHER, now);
     if (convId) {
       db.prepare("DELETE FROM turns WHERE conv_id = ?").run(convId);
       db.prepare("UPDATE convs SET title = ?, summary = ?, hidden = 0, day = ? WHERE id = ?").run(out.question, out.cause, ctx.today, convId);
     } else {
       const anchor = db.prepare("SELECT x, y FROM convs WHERE id = ?").get(g.items[g.items.length - 1]!.convId) as { x: number; y: number };
-      const pos = themeId ? placeIn(db, themeId, qEmb, anchor) : { x: 0, y: 0 };
+      const pos = placeIn(db, themeId, qEmb, anchor);
       convId = Number(
         db
           .prepare(

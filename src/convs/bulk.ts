@@ -8,7 +8,7 @@ import { repeatGroups } from "../analysis/repeats.js";
 import { HIDE_LABEL, type HideReason } from "./filler.js";
 import { convEmbedText, importConv, type Ctx } from "./importer.js";
 import { fingerprint, parseFile, type RawConv } from "./parse.js";
-import { themeByName, themeCentroids } from "./store.js";
+import { OTHER, themeByName, themeCentroids } from "./store.js";
 
 /**
  * はじめての取り込み。
@@ -93,7 +93,10 @@ export async function stage(ctx: Ctx, name: string, data: Uint8Array) {
     if (same) same.idx.push(...c.idx);
     else groups.push({ key: `g${k}`, name: nm, themeId: null, idx: c.idx });
   });
-  if (loose.length) groups.push({ key: "un", name: "分類できなかったもの", themeId: null, idx: loose });
+  // どのまとまりにも入らなかった会話は「その他」へ
+  const other = groups.find((g) => g.name === OTHER);
+  if (other) other.idx.push(...loose);
+  else if (loose.length) groups.push({ key: "un", name: OTHER, themeId: null, idx: loose });
 
   const staged: Staged = { source: parsed.source, convs: fresh, groups: groups.filter((g) => g.idx.length), duplicates: parsed.convs.length - fresh.length };
   const now = nowIso();

@@ -57,7 +57,7 @@ export interface NameConvOut {
 
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
-  version: "name-conv/1",
+  version: "name-conv/2",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -65,7 +65,7 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     "会話を分けたり、評価したりはしません。",
     "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
     "- summary: 本人が何を聞き、何がわかったかを1〜2文で。です・ます調。",
-    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名。",
+    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名。テーマを決めきれないときは「その他」。",
     "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
     "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
     "  助けにならないノートは入れない。",

@@ -1,6 +1,6 @@
 import { nowIso } from "./config.js";
 import type { Ctx } from "./convs/importer.js";
-import { nearestTheme, placeIn, ref, themeByName } from "./convs/store.js";
+import { nearestTheme, OTHER, placeIn, ref, themeByName } from "./convs/store.js";
 import type { DB } from "./db.js";
 import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import { LlmError } from "./llm/index.js";
@@ -180,7 +180,7 @@ export async function saveNote(ctx: Ctx, id: number) {
         pos = placeIn(db, themeId, emb!, { x: src.x, y: src.y });
       } else {
         const near = nearestTheme(db, emb!);
-        themeId = near && near.sim >= e.th.related ? near.id : themeByName(db, "その他", now);
+        themeId = near && near.sim >= e.th.related ? near.id : themeByName(db, OTHER, now);
         pos = placeIn(db, themeId, emb!);
       }
     }

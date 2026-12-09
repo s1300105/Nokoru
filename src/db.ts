@@ -211,6 +211,20 @@ const MIGRATIONS: string[] = [
   ALTER TABLE convs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- テーマを決めていない点は「その他」に入れる（はじめての取り込みの「分類できなかったもの」も「その他」にまとめる）
+  INSERT INTO themes(name, created_at)
+    SELECT 'その他', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE NOT EXISTS (SELECT 1 FROM themes WHERE name = 'その他')
+      AND (EXISTS (SELECT 1 FROM convs WHERE theme_id IS NULL)
+        OR EXISTS (SELECT 1 FROM notes WHERE theme_id IS NULL AND status = 'saved')
+        OR EXISTS (SELECT 1 FROM themes WHERE name = '分類できなかったもの'));
+  UPDATE convs SET theme_id = (SELECT id FROM themes WHERE name = 'その他')
+    WHERE theme_id IS NULL OR theme_id IN (SELECT id FROM themes WHERE name = '分類できなかったもの');
+  UPDATE notes SET theme_id = (SELECT id FROM themes WHERE name = 'その他')
+    WHERE (theme_id IS NULL AND status = 'saved') OR theme_id IN (SELECT id FROM themes WHERE name = '分類できなかったもの');
+  DELETE FROM themes WHERE name = '分類できなかったもの';
+  `,
 ];
 
 export function openDb(file: string): DB {
