@@ -531,8 +531,8 @@ export function Home({ route }: { route: Route }) {
       try {
         const { op } = await api.post<{ op: number }>("/api/map/parent", { ref: from, parent: n.ref });
         await load();
-        setSel(from);
-        setMenu(false);
+        // つないだら、ふつうの表示に戻す（選んだままだと、関係のない点が薄いまま残る）
+        closeAll();
         toast(`「${short(n.label, 14)}」を親にしました`, undoOp(op));
       } catch (e) {
         toast((e as Error).message);
@@ -570,8 +570,12 @@ export function Home({ route }: { route: Route }) {
     if (edge) return setEdge(null);
     if (ask) return cancelMove();
     if (impOpen) return setImpOpen(false);
-    if (parFrom) return setParFrom("");
-    if (mergeFrom) return setMergeFrom("");
+    // 親・まとめる相手を選ぶのをやめたら、ふつうの表示に戻す
+    if (parFrom || mergeFrom) {
+      setParFrom("");
+      setMergeFrom("");
+      return closeAll();
+    }
     if (menu || mode) {
       setMenu(false);
       if (mode !== "an") {
@@ -1113,7 +1117,7 @@ export function Home({ route }: { route: Route }) {
                   act(async () => {
                     const { op } = await api.post<{ op: number }>("/api/map/parent", { ref: cur.ref, parent: null });
                     await load();
-                    setMenu(false);
+                    closeAll();
                     toast("親から外しました", undoOp(op));
                   })
                 }
@@ -1173,7 +1177,15 @@ export function Home({ route }: { route: Route }) {
       {mergeFrom && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>まとめる相手の会話 ○ を押す</span>
-          <button class="btn q" type="button" onClick={() => setMergeFrom("")} style="min-height:30px;color:#F6F3EC">
+          <button
+            class="btn q"
+            type="button"
+            onClick={() => {
+              setMergeFrom("");
+              closeAll();
+            }}
+            style="min-height:30px;color:#F6F3EC"
+          >
             やめる
           </button>
         </div>
@@ -1181,7 +1193,15 @@ export function Home({ route }: { route: Route }) {
       {parFrom && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>親にするノードを押す</span>
-          <button class="btn q" type="button" onClick={() => setParFrom("")} style="min-height:30px;color:#F6F3EC">
+          <button
+            class="btn q"
+            type="button"
+            onClick={() => {
+              setParFrom("");
+              closeAll();
+            }}
+            style="min-height:30px;color:#F6F3EC"
+          >
             やめる
           </button>
         </div>
