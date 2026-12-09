@@ -37,6 +37,30 @@ const GAP = 2;
 type Circle = { id: number; cx: number; cy: number; r: number };
 /** 円を (x, y) に置くと、ほかの円と重なるか */
 const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.some((o) => Math.hypot(x - o.cx, y - o.cy) < o.r + r + GAP);
+/**
+ * 線の種類ごとの印（線の真ん中に出す1字）と線の形。色を覚えなくても、字と形でひと目で分かるように。
+ * 答＝解決の手がかり、似＝似たまとめ、逆＝相反するまとめ（破線）、問＝関連する問い（点線）
+ */
+const REL_MARK: Record<string, string> = { 解決の手がかり: "答", 似たまとめ: "似", 相反するまとめ: "逆", 関連する問い: "問" };
+const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
+
+/** 凡例と線の意味の枠に出す、線の見本（印があれば真ん中に重ねる） */
+function Swatch({ c, dash, mark, w = 2 }: { c: string; dash?: string; mark?: string; w?: number }) {
+  return (
+    <svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true" style="flex:none">
+      <line x1="1" y1="7" x2="29" y2="7" stroke={c} stroke-width={w} stroke-dasharray={dash} stroke-linecap="round" />
+      {mark && (
+        <>
+          <circle cx="15" cy="7" r="6.5" fill="#FBF9F4" stroke={c} stroke-width="1.3" />
+          <text x="15" y="7.5" font-size="8.5" font-weight="700" fill={c} text-anchor="middle" dominant-baseline="middle">
+            {mark}
+          </text>
+        </>
+      )}
+    </svg>
+  );
+}
+
 /** 線を押したときに出す意味（サーバーの関係の決め方と同じ言い方） */
 const REL_DESC: Record<string, string> = {
   解決の手がかり: "一方の疑問に、もう一方が答えています",
@@ -95,7 +119,7 @@ export function Home({ route }: { route: Route }) {
   // 狭い画面では、線の凡例は押したときだけ出す
   const [lgOpen, setLgOpen] = useState(false);
   // 押した線の意味（押した位置は見えている地図の座標）
-  const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string } | null>(null);
+  const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
@@ -623,7 +647,7 @@ export function Home({ route }: { route: Route }) {
 
   // 線
   type Tip = { t: string; d: string; ends: string };
-  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip };
+  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip; mark?: string };
   const both = (a: MapNode, b: MapNode) => `「${short(a.label, 14)}」と「${short(b.label, 14)}」`;
   const lines: L[] = [];
   if (cur && anOn && anMap) {
@@ -654,6 +678,8 @@ export function Home({ route }: { route: Route }) {
         b,
         c: REL[REL_OF_KIND[e.kind] ?? "同じテーマ"],
         w: hit ? 3 : 1.5,
+        dash: REL_DASH[e.kind],
+        mark: REL_MARK[e.kind],
         op: lk ? (hit ? 0.95 : 0.12) : hp ? 0.12 : 0.6,
         tip: { t: e.kind, d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
       });
@@ -735,10 +761,10 @@ export function Home({ route }: { route: Route }) {
   const c = data.counts;
   // 凡例に出す線：地図に出ている種類だけ
   const relKinds = new Set(data.rels.map((e) => e.kind));
-  const lineKeys: { label: string; c: string; w: number; dash?: string }[] = [
+  const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: string }[] = [
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
-      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2 })),
+      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, dash: REL_DASH[kind], mark: REL_MARK[kind] })),
     ...(data.sources.length ? [{ label: "ノートの元の会話", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
@@ -847,7 +873,7 @@ export function Home({ route }: { route: Route }) {
                 if (moved.current || !vb) return;
                 const r = box.current!.getBoundingClientRect();
                 setMenu(false);
-                setEdge({ x: vb.x + (e.clientX - r.left) / scale, y: vb.y + (e.clientY - r.top) / scale, ...l.tip, c: l.c, dash: l.dash });
+                setEdge({ x: vb.x + (e.clientX - r.left) / scale, y: vb.y + (e.clientY - r.top) / scale, ...l.tip, c: l.c, dash: l.dash, mark: "mark" in l ? l.mark : undefined });
               }}
             />
           ))}
@@ -922,6 +948,33 @@ export function Home({ route }: { route: Route }) {
             </span>
           );
         })}
+
+      {/* 線の真ん中の印（押すと意味を出す） */}
+      {vb &&
+        !empty &&
+        lines
+          .filter((l) => l.mark)
+          .map((l, i) => {
+            const mx = (l.a.x + l.b.x) / 2;
+            const my = (l.a.y + l.b.y) / 2;
+            const p = S(mx, my);
+            return (
+              <span
+                key={`m${i}`}
+                class="em"
+                aria-hidden="true"
+                style={`left:${p.left}px;top:${p.top}px;color:${l.c};border-color:${l.c};opacity:${l.op >= 0.5 ? 1 : l.op}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (moved.current) return;
+                  setMenu(false);
+                  setEdge({ x: mx, y: my, ...l.tip, c: l.c, dash: l.dash, mark: l.mark });
+                }}
+              >
+                {l.mark}
+              </span>
+            );
+          })}
 
       {empty && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
@@ -1085,9 +1138,7 @@ export function Home({ route }: { route: Route }) {
         <div class="menu" role="dialog" aria-label="線の意味" style={popAt(edge.x, edge.y)} onClick={(e) => e.stopPropagation()}>
           <span class="hd" style="white-space:normal;max-width:300px">
             <span style="display:flex;align-items:center;gap:8px">
-              <svg width="22" height="6" viewBox="0 0 22 6" aria-hidden="true">
-                <line x1="1" y1="3" x2="21" y2="3" stroke={edge.c} stroke-width="2.5" stroke-dasharray={edge.dash} stroke-linecap="round" />
-              </svg>
+              <Swatch c={edge.c} dash={edge.dash} mark={edge.mark} />
               {edge.t}
             </span>
             <span style="display:block;font-size:12px;font-weight:400;color:#4A4539;padding-top:4px">{edge.d}</span>
@@ -1178,9 +1229,7 @@ export function Home({ route }: { route: Route }) {
             <div class={`lr l2${lgOpen ? " open" : ""}`}>
               {lineKeys.map((k) => (
                 <span key={k.label}>
-                  <svg width="18" height="6" viewBox="0 0 18 6" aria-hidden="true">
-                    <line x1="1" y1="3" x2="17" y2="3" stroke={k.c} stroke-width={k.w} stroke-dasharray={k.dash} stroke-linecap="round" />
-                  </svg>
+                  <Swatch c={k.c} dash={k.dash} mark={k.mark} w={k.w} />
                   {k.label}
                 </span>
               ))}
