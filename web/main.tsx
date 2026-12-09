@@ -81,7 +81,7 @@ function Feedback({ screen, onClose }: { screen: string; onClose: (sent: boolean
         </h2>
         <textarea value={text} onInput={(e) => setText(e.currentTarget.value)} aria-label="ご意見" autoFocus style="min-height:120px;font-size:14px" />
         {err && <p class="err">{err}</p>}
-        <div class="row">
+        <div class="dlg-acts">
           <button class="btn q" type="button" onClick={() => onClose(false)}>
             やめる
           </button>

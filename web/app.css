@@ -25,16 +25,23 @@ html,body{margin:0}
 .toast .undo{text-decoration:underline}
 
 .err{margin:0;font-size:13px;color:#8A2B22}
+/* 押せないボタン（UI案に形がないので、薄くするだけ） */
+.btn:disabled{opacity:.45;cursor:default}
+.btn:disabled:hover{background:transparent}
+.btn.pri:disabled:hover{background:#26231E}
 
 /* ご意見を送る（UI案の小窓と同じ紙・線・影） */
 .dlg-back{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:rgba(30,27,23,.18)}
 .dlg{display:flex;flex-direction:column;gap:12px;width:min(440px,100%);padding:18px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;box-shadow:0 12px 32px rgba(15,15,15,.14);box-sizing:border-box}
-.dlg .row{display:flex;justify-content:flex-end;gap:6px}
+.dlg .dlg-acts{display:flex;justify-content:flex-end;gap:6px}
 
 /* 地図：画面いっぱいに広げて、拡大・移動できるようにする（UI案の .stage は 900px の板の大きさ） */
 .s-home .stage{min-height:100vh;padding:0;overflow:hidden;touch-action:none}
 .s-home .stage>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .s-home .nd{z-index:1}
+
+/* テーマ別の要点：右の「次の会話に持っていく」（UI案の線と余白。スマホでは上に線） */
+.s-brief .give{border-left:1px solid #E4DFD3;padding:4px 0 16px 28px}
 
 /* スマホ幅：サイドバーは上に1行で（横にすべらせる） */
 @media(max-width:720px){
@@ -44,7 +51,9 @@ html,body{margin:0}
   .side .grow{display:none}
   .side .si{min-height:34px;padding:0 8px;font-size:13px;white-space:nowrap;flex:none}
   .side button.si{width:auto}
+  .app{align-content:flex-start}
   .main{min-height:0}
+  .s-brief .give{border-left:0;border-top:1px solid #E4DFD3;padding:20px 0 16px}
   .s-home .stage{min-height:calc(100vh - 51px)}
   .s-home .lg{left:12px;right:12px;bottom:68px;flex-wrap:wrap;gap:4px 12px;font-size:12px}
   .s-home .lg .bar{width:72px}

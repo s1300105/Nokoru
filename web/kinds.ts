@@ -14,8 +14,8 @@ export const KINDS: Record<string, KindStyle> = {
   sum: { name: "まとめ", ink: "#2B5A2E", bg: "#E4F0E2", dot: "#6AA66E" },
   ng: { name: "できなかったこと", ink: "#8A2B22", bg: "#FBE4E1", dot: "#D86A5E" },
   tl: { name: "見出し", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
-  ts: { name: "メモ", ink: "#4A4539", bg: "#FBF9F4", dot: "#C9C2B3" },
-  none: { name: "会話から", ink: "#5E594F", bg: "#F1EDE4", dot: "#B4AC9C" },
+  ts: { name: "メモ", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
+  none: { name: "会話から", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
 };
 
 export const STANDARD = ["goal", "reason", "basis", "q", "sum", "ng", "tl", "ts"];

@@ -174,10 +174,7 @@ export function Brief({ route }: { route: Route }) {
                 </p>
               )}
             </article>
-            <aside
-              aria-labelledby="cx-give"
-              style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px;border-left:1px solid #E4DFD3;padding:4px 0 16px 28px"
-            >
+            <aside class="give" aria-labelledby="cx-give" style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px">
               <h2 id="cx-give" class="h2">
                 次の会話に持っていく
               </h2>
