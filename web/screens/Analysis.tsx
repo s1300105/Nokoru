@@ -378,11 +378,11 @@ function Gaps({ narrow }: { narrow: boolean }) {
           {open === g.id && (
             <div class="open" style={narrow ? undefined : "padding-left:104px"}>
               {g.convs.map((c) => (
-                <div key={c.id} class="it">
+                <div key={c.id} class="it" style={narrow ? "flex-wrap:wrap;row-gap:0" : undefined}>
                   <i class="o" aria-hidden="true" style="width:10px;height:10px" />
-                  <span>{c.t}</span>
+                  <span style={narrow ? "flex:1 1 160px" : undefined}>{c.t}</span>
                   <span class="w" style="white-space:nowrap">{c.m}</span>
-                  <a class="btn q" href={`#/page/new?conv=${c.id}`} style="min-height:30px;font-size:13px">
+                  <a class="btn q" href={`#/page/new?conv=${c.id}`} style={`min-height:30px;font-size:13px${narrow ? ";margin-left:auto" : ""}`}>
                     ノートにする
                   </a>
                 </div>
