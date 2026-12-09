@@ -35,25 +35,8 @@ const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0
 /** テーマの円どうしのすきま（サーバーの並べ方と同じ） */
 const GAP = 26;
 type Circle = { id: number; cx: number; cy: number; r: number };
-/** 円を (x, y) に置きたいとき、ほかの円と重なるなら、重ならないところまで押し出す。どうしても重なるなら null */
-const clear = (x: number, y: number, r: number, others: Circle[]) => {
-  let p = { x, y };
-  for (let it = 0; it < 40; it++) {
-    let hit = false;
-    for (const o of others) {
-      const need = o.r + r + GAP + 0.5;
-      let dx = p.x - o.cx;
-      let dy = p.y - o.cy;
-      let d = Math.hypot(dx, dy);
-      if (d >= need) continue;
-      if (d < 0.01) [dx, dy, d] = [1, 0, 1];
-      p = { x: o.cx + (dx / d) * need, y: o.cy + (dy / d) * need };
-      hit = true;
-    }
-    if (!hit) return p;
-  }
-  return null;
-};
+/** 円を (x, y) に置くと、ほかの円と重なるか */
+const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.some((o) => Math.hypot(x - o.cx, y - o.cy) < o.r + r + GAP);
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
@@ -211,12 +194,8 @@ export function Home({ route }: { route: Route }) {
   const nodeDrag = useRef<{ ref: string; id: number; sx: number; sy: number; x: number; y: number; on: boolean } | null>(null);
   // テーマの名前を押したまま動かすと、円ごと運ぶ
   const themeDrag = useRef<{ id: number; pid: number; sx: number; sy: number; cx: number; cy: number; on: boolean } | null>(null);
-  /** 運んでいる円の置き場所（ほかの円と重ならないよう押し出したあと） */
-  const themeAt = (d: NonNullable<typeof themeDrag.current>, e: PointerEvent) => {
-    const t = data?.themes.find((c) => c.id === d.id);
-    if (!t) return null;
-    return clear(d.cx + (e.clientX - d.sx) / scale, d.cy + (e.clientY - d.sy) / scale, t.r, data!.themes.filter((c) => c.id !== d.id));
-  };
+  /** 運んでいる円の中心（運んでいる間は、ほかの円と重なってもよい） */
+  const themeAt = (d: NonNullable<typeof themeDrag.current>, e: PointerEvent) => ({ x: d.cx + (e.clientX - d.sx) / scale, y: d.cy + (e.clientY - d.sy) / scale });
   const onDown = (e: PointerEvent) => {
     if (!vb || nodeDrag.current || themeDrag.current || (e.target as Element).closest?.(KEEP)) return;
     const th = (e.target as Element).closest?.(".th") as HTMLElement | null;
@@ -251,7 +230,7 @@ export function Home({ route }: { route: Route }) {
         setMenu(false);
       }
       const p = themeAt(td, e);
-      if (p) setTHold({ id: td.id, cx: p.x, cy: p.y });
+      setTHold({ id: td.id, cx: p.x, cy: p.y });
       return;
     }
     const nd = nodeDrag.current;
@@ -301,8 +280,15 @@ export function Home({ route }: { route: Route }) {
       if (e.pointerId !== td.pid) return;
       themeDrag.current = null;
       if (!td.on) return;
-      const p = e.type === "pointercancel" ? null : themeAt(td, e) ?? (tHold ? { x: tHold.cx, y: tHold.cy } : null);
-      if (!p) return setTHold(null);
+      if (e.type === "pointercancel") return setTHold(null);
+      const p = themeAt(td, e);
+      const t = data?.themes.find((c) => c.id === td.id);
+      // 落とした位置でほかの円と重なっていたら、元の位置に戻して知らせる
+      if (!t || overlaps(p.x, p.y, t.r, data!.themes.filter((c) => c.id !== td.id))) {
+        setTHold(null);
+        if (t) toast("ほかのテーマと重なるので、元の位置に戻しました");
+        return;
+      }
       setTHold({ id: td.id, cx: p.x, cy: p.y });
       void (async () => {
         try {
@@ -682,6 +668,9 @@ export function Home({ route }: { route: Route }) {
   const menuStyle = cur && vb ? popAt(cur.x, cur.y) : "";
   // 運んでいる点の下にある、ほかのテーマの円
   const carried = hold ? g.byRef.get(hold.ref) : undefined;
+  // 運んでいる円が、いまほかの円と重なっているか（重なっている間は円の縁を赤くする）
+  const tHit = tHold ? data.themes.find((t) => t.id === tHold.id) : undefined;
+  const tOver = !!tHit && overlaps(tHit.cx, tHit.cy, tHit.r, data.themes.filter((t) => t.id !== tHit.id));
   const overT = carried ? data.themes.find((t) => t.id !== carried.theme && Math.hypot(hold!.x - t.cx, hold!.y - t.cy) <= t.r) : undefined;
   const par = cur ? g.parOf(cur.ref) : "";
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
@@ -739,7 +728,7 @@ export function Home({ route }: { route: Route }) {
               r={t.r}
               fill="#EDE8DD"
               opacity={dim}
-              stroke={t.id === overT?.id ? ACCENT : t.id === tHold?.id ? INK : "none"}
+              stroke={t.id === overT?.id ? ACCENT : t.id === tHold?.id ? (tOver ? ACCENT : INK) : "none"}
               stroke-width={2}
               stroke-dasharray="6 5"
             />
