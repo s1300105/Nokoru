@@ -59,7 +59,7 @@ html,body{margin:0}
 .s-home .pls .chip{display:block;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:30px}
 /* 枠は地図を隠しすぎない高さまで。入りきらない候補は枠の中でスクロール */
 .s-home .panel.pl{max-height:min(400px,calc(100% - 100px))}
-/* 部品と雛形（UI案にない画面）：部品も雛形も丸い札で並べる。自分で作った札にだけ、名前を変える・消すの印 */
+/* 部品と雛形（UI案にない画面）：部品も雛形も丸い札で並べる。自分で作った札は押すと直す画面へ、ごみ箱で消す */
 .s-notes .pz{gap:0}
 .s-notes .pz h1{margin-bottom:24px!important}
 .s-notes .pz .sec{border-top:1px solid #E4DFD3;padding:0 0 4px}
@@ -74,16 +74,14 @@ html,body{margin:0}
 .s-notes .pz .kc{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 14px;border:1px solid #DCD6C9;border-radius:999px;font-size:14px;color:#26231E;box-sizing:border-box;max-width:100%}
 .s-notes .pz .kc:has(.ki){padding-right:6px}
 .s-notes .pz .kc.on{background:#FBF9F4;border-color:#8E887C;padding-right:6px}
-.s-notes .pz .kc input{width:9em;min-height:26px;font-size:14px;padding:0 6px}
+.s-notes .pz .kc.mine a{display:inline-flex;align-items:center;gap:7px;color:inherit;text-decoration:none;min-height:32px}
+.s-notes .pz .kc.mine:hover{border-color:#8E887C}
+.s-notes .pz .sb>.btn{align-self:flex-start}
 .s-notes .pz .kd{width:9px;height:9px;border-radius:3px;flex:none;display:block}
 .s-notes .pz .ki{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:#8E887C;cursor:pointer;padding:0}
 .s-notes .pz .ki:hover{background:rgba(38,35,30,.07);color:#26231E}
 .s-notes .pz .kb{min-height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:13px;color:#4A4539;cursor:pointer}
 .s-notes .pz .kb.pri{background:#26231E;color:#F6F3EC}
-.s-notes .pz .kb:disabled{opacity:.4;cursor:default}
-.s-notes .pz .mk{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
-.s-notes .pz .mk input{width:220px;max-width:100%;min-height:36px;font-size:14px}
-.s-notes .pz .sw{width:22px;height:22px;border-radius:50%;cursor:pointer;padding:0}
 
 @media(max-width:720px){.s-home .panel.pl{max-height:32vh}}
 

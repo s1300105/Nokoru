@@ -121,11 +121,11 @@ export function listTemplates(db: DB): Template[] {
   return [...BUILTIN, ...mine];
 }
 
+const tplBody = (items: TItem[], links: [number, number][]) => JSON.stringify({ items: items.map(({ kind, x, y, w, label }) => ({ kind, x, y, w, label })), links });
+
 export function saveTemplate(db: DB, name: string, items: TItem[], links: [number, number][]): Template {
   const n = name.trim().slice(0, 30) || "自分の雛形";
-  const id = db
-    .prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)")
-    .run(n, JSON.stringify({ items: items.map(({ kind, x, y, w, label }) => ({ kind, x, y, w, label })), links }), nowIso()).lastInsertRowid;
+  const id = db.prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)").run(n, tplBody(items, links), nowIso()).lastInsertRowid;
   return listTemplates(db).find((t) => t.id === `u-${id}`)!;
 }
 
@@ -137,10 +137,15 @@ function mineId(db: DB, id: string): number {
   return n;
 }
 
-export function renameTemplate(db: DB, id: string, name: string): Template {
+/** 名前と、部品の並び（渡したときだけ）を直す。直しても、その雛形から書いたノートは変わらない */
+export function updateTemplate(db: DB, id: string, name: string, items?: TItem[], links?: [number, number][]): Template {
   const n = name.trim().slice(0, 30);
   if (!n) throw new UserError("雛形の名前を入れてください。");
-  db.prepare("UPDATE templates SET name = ? WHERE id = ?").run(n, mineId(db, id));
+  const row = mineId(db, id);
+  if (items) {
+    if (!items.length) throw new UserError("部品を1つ以上置いてください。");
+    db.prepare("UPDATE templates SET name = ?, body = ? WHERE id = ?").run(n, tplBody(items, links ?? []), row);
+  } else db.prepare("UPDATE templates SET name = ? WHERE id = ?").run(n, row);
   return listTemplates(db).find((t) => t.id === id)!;
 }
 
@@ -168,11 +173,12 @@ function kindRow(db: DB, id: number): number {
   return id;
 }
 
-/** 名前を変えても、すでにノートに置いた部品の見出しは変わらない */
-export function renameKind(db: DB, id: number, name: string) {
+/** 名前と色を直す。すでにノートに置いた部品は、見出しはそのまま、色は新しい色になる */
+export function updateKind(db: DB, id: number, name: string, swatch: string) {
   const n = name.trim().slice(0, 16);
   if (!n) throw new UserError("部品の名前を入れてください。");
-  db.prepare("UPDATE custom_kinds SET name = ? WHERE id = ?").run(n, kindRow(db, id));
+  const s = (SWATCHES as readonly string[]).includes(swatch) ? swatch : "gray";
+  db.prepare("UPDATE custom_kinds SET name = ?, swatch = ? WHERE id = ?").run(n, s, kindRow(db, id));
   return listKinds(db).find((k) => k.id === id)!;
 }
 

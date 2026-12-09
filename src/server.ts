@@ -22,7 +22,7 @@ import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTh
 import { createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
-import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, renameKind, renameTemplate, saveTemplate } from "./templates.js";
+import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, updateKind, updateTemplate, saveTemplate } from "./templates.js";
 
 export interface AppDeps {
   db: DB;
@@ -305,12 +305,14 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/templates", (req, res) => void res.json(saveTemplate(db, String(req.body?.name ?? ""), req.body?.items ?? [], req.body?.links ?? [])));
   app.get("/api/kinds", (_req, res) => void res.json(listKinds(db)));
   app.post("/api/kinds", (req, res) => void res.json(addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
-  app.put("/api/templates/:id", (req, res) => void res.json(renameTemplate(db, String(req.params.id), String(req.body?.name ?? ""))));
+  app.put("/api/templates/:id", (req, res) =>
+    void res.json(updateTemplate(db, String(req.params.id), String(req.body?.name ?? ""), req.body?.items ?? undefined, req.body?.links ?? undefined)),
+  );
   app.delete("/api/templates/:id", (req, res) => {
     deleteTemplate(db, String(req.params.id));
     res.json({ ok: true });
   });
-  app.put("/api/kinds/:id", (req, res) => void res.json(renameKind(db, num(req.params.id), String(req.body?.name ?? ""))));
+  app.put("/api/kinds/:id", (req, res) => void res.json(updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""))));
   app.delete("/api/kinds/:id", (req, res) => {
     deleteKind(db, num(req.params.id));
     res.json({ ok: true });

@@ -8,7 +8,8 @@ import { Busy, toast } from "../ui";
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
  * 下書きは自動で保存。「ノートとして保存」で地図に ● が置かれる。
  * 見た目は UI案（新規ページ／会話を横に開いて整理）のまま。design.css の .s-page を使う。
- * #/template は雛形づくり：同じ紙に部品を並べてつなぎ、名前を付けて雛形として保存する（中身は書かない・会話は開かない）。
+ * #/template は雛形づくり、#/template/u-3 は作った雛形を直す：同じ紙に部品を並べてつなぎ、名前を付けて保存する（中身は書かない・会話は開かない）。
+ * 部品を作る・直す画面（PartEdit）と同じく、上の帯の右に「やめる」「保存」。
  */
 
 const PH: Record<string, string> = {
@@ -47,7 +48,7 @@ interface Past {
 const newKey = () => `b${Math.random().toString(36).slice(2, 9)}`;
 
 /** スマホ幅か（UI案にない。部品を縦に並べ、会話を上に置く） */
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   const [n, setN] = useState(() => window.matchMedia(NARROW).matches);
   useEffect(() => {
     const m = window.matchMedia(NARROW);
@@ -124,6 +125,7 @@ function AutoText(props: {
 export function Page({ route }: { route: Route }) {
   const tplMode = route.path[0] === "template";
   const param = tplMode ? "new" : (route.path[1] ?? "new");
+  const tplEdit = tplMode ? (route.path[1] ?? "") : "";
   const convParam = Number(route.q.get("conv") ?? 0) || null;
   const narrow = useNarrow();
   const [noteId, setNoteId] = useState<number | null>(null);
@@ -212,7 +214,19 @@ export function Page({ route }: { route: Route }) {
         setLoaded(true);
       })
       .catch((e: Error) => setErr(e.message));
-  }, [param, convParam, tplMode]);
+  }, [param, convParam, tplMode, tplEdit]);
+
+  // 作った雛形を直すときは、その雛形の名前と並びを紙に出す
+  useEffect(() => {
+    if (!tplEdit || !templates.length) return;
+    const t = templates.find((x) => x.id === tplEdit && !x.builtin);
+    if (!t) return toast("この雛形は見つかりません。");
+    const ps = t.items.map((it) => ({ key: newKey(), kind: it.kind, label: it.label || nameOf(it.kind), text: "", x: it.x, y: it.y, w: it.w, fromConv: null }));
+    setTitle(t.name);
+    setParts(ps);
+    setLinks(t.links.filter(([a, b]) => ps[a] && ps[b]).map(([a, b]) => [ps[a]!.key, ps[b]!.key]));
+    setTpl("");
+  }, [tplEdit, templates.length]);
 
   useEffect(() => {
     const t = templates.find((x) => x.id === tpl);
@@ -342,14 +356,15 @@ export function Page({ route }: { route: Route }) {
     setStartTpl(false);
     setLinkFrom("");
   };
-  const postTemplate = (name: string) => {
+  const tplBody = (name: string) => {
     const idx = new Map(parts.map((p, i) => [p.key, i]));
-    return api.post<Template>("/api/templates", {
+    return {
       name,
       items: parts.map((p) => ({ kind: p.kind === "none" ? "ts" : p.kind, x: p.x, y: p.y, w: p.w, label: p.label })),
       links: links.filter(([a, b]) => idx.has(a) && idx.has(b)).map(([a, b]) => [idx.get(a), idx.get(b)]),
-    });
+    };
   };
+  const postTemplate = (name: string) => api.post<Template>("/api/templates", tplBody(name));
   const saveTemplate = async () => {
     const name = newTpl.trim();
     if (!name) return;
@@ -368,8 +383,8 @@ export function Page({ route }: { route: Route }) {
   const saveAsTemplate = async () => {
     setBusy(true);
     try {
-      const t = await postTemplate(title.trim());
-      toast(`雛形「${t.name}」を作りました`);
+      if (tplEdit) await api.put(`/api/templates/${tplEdit}`, tplBody(title.trim()));
+      else await postTemplate(title.trim());
       go("#/parts?t");
     } catch (e) {
       toast((e as Error).message);
@@ -570,12 +585,11 @@ export function Page({ route }: { route: Route }) {
         <span style="flex:1" />
         {tplMode ? (
           <>
-            <span style="font-size:12px;color:#8E887C">{!title.trim() ? "上に雛形の名前を入れる" : !parts.length ? "部品を1つ以上置く" : ""}</span>
             <a class="btn q" href="#/parts">
               やめる
             </a>
             <button class="btn pri" type="button" disabled={busy || !title.trim() || !parts.length} onClick={saveAsTemplate}>
-              雛形として保存
+              保存
             </button>
           </>
         ) : (

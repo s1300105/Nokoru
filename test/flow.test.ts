@@ -15,7 +15,7 @@ import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/no
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
-import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, renameKind, renameTemplate, saveTemplate } from "../src/templates.js";
+import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, updateKind, updateTemplate, saveTemplate } from "../src/templates.js";
 import { importSample, setup } from "./helpers.js";
 
 const part = (key: string, kind: string, text: string, i: number): PartIn => ({ key, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null });
@@ -191,21 +191,24 @@ describe("ノート", () => {
 });
 
 describe("部品と雛形", () => {
-  it("作った部品と雛形は名前を変えて消せる。最初からある雛形は直せず、消した部品を置いたノートは中身が残る", () => {
+  it("作った部品と雛形は直して消せる。最初からある雛形は直せず、消した部品を置いたノートは中身が残る", () => {
     const ctx = setup();
     const k = addKind(ctx.db, "仮説", "pink");
     const id = createNote(ctx.db, ctx.today, { title: "仮説のノート", parts: [{ ...part("p0", `u${k.id}`, "円高だと下がる？", 0), label: "仮説" }], links: [] });
-    expect(renameKind(ctx.db, k.id, "見立て")).toEqual({ id: k.id, name: "見立て", swatch: "pink" });
+    expect(updateKind(ctx.db, k.id, "見立て", "yellow")).toEqual({ id: k.id, name: "見立て", swatch: "yellow" });
     deleteKind(ctx.db, k.id);
     expect(listKinds(ctx.db)).toEqual([]);
     const p0 = getNote(ctx.db, id)!.parts[0]!;
     expect([p0.label, p0.text]).toEqual(["仮説", "円高だと下がる？"]);
-    expect(() => renameKind(ctx.db, k.id, "x")).toThrow();
+    expect(() => updateKind(ctx.db, k.id, "x", "pink")).toThrow();
 
     const t = saveTemplate(ctx.db, "私の型", [{ kind: "sum", x: 40, y: 130, w: 300, label: "まとめ" }], []);
-    expect(renameTemplate(ctx.db, t.id, "  新しい型 ").name).toBe("新しい型");
-    expect(() => renameTemplate(ctx.db, t.id, " ")).toThrow();
-    expect(() => renameTemplate(ctx.db, "b-kj", "x")).toThrow();
+    expect(updateTemplate(ctx.db, t.id, "  新しい型 ").name).toBe("新しい型");
+    const moved = updateTemplate(ctx.db, t.id, "新しい型", [{ kind: "q", x: 60, y: 200, w: 280 }, { kind: "sum", x: 400, y: 200, w: 280 }], [[0, 1]]);
+    expect([moved.items.map((i) => i.kind), moved.links]).toEqual([["q", "sum"], [[0, 1]]]);
+    expect(() => updateTemplate(ctx.db, t.id, " ")).toThrow();
+    expect(() => updateTemplate(ctx.db, t.id, "空", [])).toThrow();
+    expect(() => updateTemplate(ctx.db, "b-kj", "x")).toThrow();
     expect(() => deleteTemplate(ctx.db, "b-kj")).toThrow();
     deleteTemplate(ctx.db, t.id);
     expect(listTemplates(ctx.db).some((x) => x.id === t.id)).toBe(false);

@@ -10,6 +10,7 @@ import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
 import { Notes } from "./screens/Notes";
 import { Page } from "./screens/Page";
+import { PartEdit } from "./screens/PartEdit";
 import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { useRoute } from "./route";
@@ -31,6 +32,7 @@ const SKIN: Record<string, string> = {
   search: "notes",
   page: "page",
   template: "page",
+  part: "page",
   parts: "notes",
   convs: "inbox",
   analysis: "analysis",
@@ -39,7 +41,7 @@ const SKIN: Record<string, string> = {
 };
 
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && at === "template");
+  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && (at === "template" || at === "part"));
   return (
     <aside class="side" aria-label="サイドバー">
       <div class="ws">
@@ -129,6 +131,9 @@ function App() {
       break;
     case "parts":
       screen = <Parts route={route} />;
+      break;
+    case "part":
+      screen = <PartEdit route={route} />;
       break;
     case "convs":
       screen = <Inbox />;
