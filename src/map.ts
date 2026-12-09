@@ -1,6 +1,6 @@
 import { nowIso } from "./config.js";
 import type { DB } from "./db.js";
-import { deleteConvs, parseRef, ref, type ConvRow } from "./convs/store.js";
+import { deleteConvs, OTHER, parseRef, ref, type ConvRow } from "./convs/store.js";
 import { logReaction } from "./log.js";
 
 /**
@@ -59,7 +59,8 @@ export function mapView(db: DB) {
   const count = new Map<number, number>();
   for (const c of convs) count.set(c.theme_id!, (count.get(c.theme_id!) ?? 0) + 1);
   for (const n of notes) count.set(n.theme_id, (count.get(n.theme_id) ?? 0) + 1);
-  const circles = packCircles(themes.filter((t) => count.get(t.id)).map((t) => ({ id: t.id, name: t.name, n: count.get(t.id)! })));
+  // 点のあるテーマと、空でも「その他」（テーマを決めていない点の入り先・ドラッグで落とせる場所）
+  const circles = packCircles(themes.filter((t) => count.get(t.id) || t.name === OTHER).map((t) => ({ id: t.id, name: t.name, n: count.get(t.id) ?? 0 })));
   const byTheme = new Map(circles.map((c) => [c.id, c]));
   const at = (theme: number, x: number, y: number) => {
     const c = byTheme.get(theme)!;

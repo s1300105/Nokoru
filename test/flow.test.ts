@@ -46,7 +46,9 @@ describe("地図", () => {
     const ctx = setup();
     const ids = await importSample(ctx);
     const m = mapView(ctx.db);
-    expect(m.themes.map((t) => t.name).sort()).toEqual(["仕事", "家事", "日経株価", "運動"].sort());
+    expect(m.themes.map((t) => t.name).sort()).toEqual(["その他", "仕事", "家事", "日経株価", "運動"].sort());
+    // 空の「その他」も円として出る
+    expect(m.themes.find((t) => t.name === "その他")!.n).toBe(0);
     expect(m.counts).toMatchObject({ convs: 19, notes: 0 });
     for (const n of m.nodes) {
       const c = m.themes.find((t) => t.id === n.theme)!;
@@ -116,6 +118,7 @@ describe("テーマを決めていない点", () => {
         .run(title, title, theme);
     add("テーマなし", null);
     add("分けられなかった", Number(db.prepare("INSERT INTO themes(name, created_at) VALUES ('分類できなかったもの', '')").run().lastInsertRowid));
+    db.prepare("DELETE FROM themes WHERE name = 'その他'").run();
     db.pragma("user_version = 2");
     db.close();
     db = openDb(file);

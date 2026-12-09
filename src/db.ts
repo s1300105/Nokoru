@@ -225,6 +225,11 @@ const MIGRATIONS: string[] = [
     WHERE (theme_id IS NULL AND status = 'saved') OR theme_id IN (SELECT id FROM themes WHERE name = '分類できなかったもの');
   DELETE FROM themes WHERE name = '分類できなかったもの';
   `,
+  `
+  -- 「その他」は空でも地図に出すので、はじめから作っておく
+  INSERT INTO themes(name, created_at)
+    SELECT 'その他', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS (SELECT 1 FROM themes WHERE name = 'その他');
+  `,
 ];
 
 export function openDb(file: string): DB {
