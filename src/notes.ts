@@ -36,7 +36,7 @@ export function cleanStyle(s: unknown): LinkStyle | undefined {
   const o = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
   const dir = DIRS.includes(String(o.dir ?? "")) ? (String(o.dir ?? "") as LinkStyle["dir"]) : "";
   const dash = !!o.dash;
-  const label = String(o.label ?? "").trim().slice(0, 20);
+  const label = String(o.label ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
   if (!dir && !dash && !label) return undefined;
   return { ...(dir ? { dir } : {}), ...(dash ? { dash } : {}), ...(label ? { label } : {}) };
 }

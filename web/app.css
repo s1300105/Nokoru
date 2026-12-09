@@ -159,7 +159,7 @@ html,body{margin:0}
 .s-page .lnk{position:absolute;z-index:3;transform:translate(-50%,-50%);min-width:12px;height:12px;padding:0;border:1.5px solid #A39D90;border-radius:999px;background:#F6F3EC;cursor:pointer;font:inherit;font-size:12px;color:#4A4539}
 .s-page .lnk::after{content:"";position:absolute;inset:-8px}
 .s-page .lnk:hover,.s-page .lnk.on{border-color:#26231E}
-.s-page .lnk.t{height:auto;min-height:22px;padding:1px 8px;border-color:#DCD6C9;white-space:nowrap}
+.s-page .lnk.t{height:auto;min-height:22px;width:max-content;max-width:15em;padding:2px 8px;border-color:#DCD6C9;border-radius:10px;line-height:1.45;text-align:center;overflow-wrap:anywhere}
 .s-page .lpop{width:230px;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:1px}
 .s-page .lpop .lrow{display:flex;flex-direction:column;gap:1px;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid #E4DFD3}
 .s-page .lpop .ck{width:14px;height:14px;flex:none;box-sizing:border-box;border:1.5px solid #A39D90;border-radius:50%}

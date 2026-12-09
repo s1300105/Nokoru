@@ -233,11 +233,12 @@ describe("線の種類・囲み・大きさ", () => {
         ["a", "b", { dir: ">", label: "だから" }],
         ["b", "f", { dir: "<>", dash: true }],
         ["a", "f", { dir: "x" as never, label: "" }],
+        ["f", "a", { label: "あ".repeat(70) }],
       ],
     });
     const n = getNote(ctx.db, id)!;
     expect(n.parts.map((p) => [p.kind, p.h])).toEqual([["frame", 300], ["basis", 0], ["sum", 160]]);
-    expect(n.links).toEqual([["a", "b", { dir: ">", label: "だから" }], ["b", "f", { dir: "<>", dash: true }], ["a", "f"]]);
+    expect(n.links).toEqual([["a", "b", { dir: ">", label: "だから" }], ["b", "f", { dir: "<>", dash: true }], ["a", "f"], ["f", "a", { label: "あ".repeat(60) }]]);
 
     const t = saveTemplate(ctx.db, "線の型", [{ kind: "frame", x: 20, y: 110, w: 700, h: 300, label: "グループ" }, { kind: "q", x: 60, y: 160, w: 200 }], [[1, 0, { dir: "<", label: "  とは " }]]);
     expect(t.items[0]).toEqual({ kind: "frame", x: 20, y: 110, w: 700, h: 300, label: "グループ" });

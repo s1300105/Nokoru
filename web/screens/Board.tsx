@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { Link, LinkStyle } from "../api";
 
 /**
@@ -45,7 +46,7 @@ export function withStyle(l: Link, patch: LinkStyle): Link {
   const st: LinkStyle = {};
   if (s.dir) st.dir = s.dir;
   if (s.dash) st.dash = true;
-  if (s.label?.trim()) st.label = s.label.slice(0, 20);
+  if (s.label?.trim()) st.label = s.label.slice(0, 60);
   return Object.keys(st).length ? [l[0], l[1], st] : [l[0], l[1]];
 }
 
@@ -74,6 +75,13 @@ export function LinkPop(props: {
 }) {
   const st = styleOfLink(props.link);
   const dir = st.dir ?? "";
+  // 線の上の言葉が長いと印の背が高くなるので、小窓はその下から出す
+  const [below, setBelow] = useState(14);
+  useLayoutEffect(() => {
+    const h = (document.querySelector(".lnk.on") as HTMLElement | null)?.offsetHeight ?? 12;
+    const v = Math.round(h / 2) + 8;
+    if (v !== below) setBelow(v);
+  });
   const a = short(props.aName);
   const b = short(props.bName);
   const dirs: [LinkStyle["dir"], string][] = [
@@ -83,7 +91,7 @@ export function LinkPop(props: {
     ["<>", "両方向き"],
   ];
   return (
-    <div class="pop lpop" role="dialog" aria-label="線の種類" style={`left:${props.x}px;top:${props.y + 14}px`} onPointerDown={(e) => e.stopPropagation()}>
+    <div class="pop lpop" role="dialog" aria-label="線の種類" style={`left:${props.x}px;top:${props.y + below}px`} onPointerDown={(e) => e.stopPropagation()}>
       <div class="lrow" role="radiogroup" aria-label="線の向き">
         {dirs.map(([k, n]) => (
           <button key={k} class="pi" type="button" role="radio" aria-checked={dir === k} onClick={() => props.onChange({ dir: k })}>
@@ -99,14 +107,14 @@ export function LinkPop(props: {
       <label class="sh" for="lk-label">
         線の上の言葉
       </label>
-      <input
+      <textarea
         id="lk-label"
-        type="text"
-        maxLength={20}
+        rows={3}
+        maxLength={60}
         placeholder="だから・対立 など"
         value={st.label ?? ""}
-        onInput={(e) => props.onChange({ label: e.currentTarget.value })}
-        style="margin:0 6px 6px;width:auto;min-height:34px;font-size:14px"
+        onInput={(e) => props.onChange({ label: e.currentTarget.value.replace(/\n/g, "") })}
+        style="margin:0 6px 6px;width:auto;font-size:14px;line-height:1.5;resize:none"
       />
       <button class="pi" type="button" style="color:#8A2B22" onClick={props.onRemove}>
         線を外す
