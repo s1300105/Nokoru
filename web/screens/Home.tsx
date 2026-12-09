@@ -134,6 +134,8 @@ export function Home({ route }: { route: Route }) {
   const [tHold, setTHold] = useState<{ id: number; cx: number; cy: number } | null>(null);
   // 狭い画面では、線の凡例は押したときだけ出す
   const [lgOpen, setLgOpen] = useState(false);
+  // カーソルを重ねている点（名前はそのときだけ出す）
+  const [hover, setHover] = useState("");
   // 押した線の意味（押した位置は見えている地図の座標）
   const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: Mark } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -743,11 +745,15 @@ export function Home({ route }: { route: Route }) {
           .map((n) => n.ref)
       : [],
   );
+  // 点の名前は、ふだんは出さない。カーソルを重ねたとき・選ぶ途中・関係を見ているときだけ出す
   const showLabel = (n: MapNode) =>
-    !isConv(n) ||
+    n.ref === hover ||
     anTop.has(n.ref) ||
     (n.ref === sel && !menu) ||
     !!mergeFrom ||
+    !!parFrom ||
+    isHelper(n.ref) ||
+    (lk && (n.ref === sel || linkedTo(n.ref))) ||
     n.ref === fresh ||
     n.ref === hold?.ref;
 
@@ -935,7 +941,8 @@ export function Home({ route }: { route: Route }) {
                 class="nd"
                 type="button"
                 aria-label={label}
-                title={n.label}
+                onPointerEnter={(e) => e.pointerType === "mouse" && setHover(n.ref)}
+                onPointerLeave={() => setHover((h) => (h === n.ref ? "" : h))}
                 aria-expanded={sel === n.ref && menu}
                 data-ref={n.ref}
                 style={`left:${p.left}px;top:${p.top}px`}
