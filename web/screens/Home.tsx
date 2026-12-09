@@ -37,6 +37,28 @@ const GAP = 2;
 type Circle = { id: number; cx: number; cy: number; r: number };
 /** 円を (x, y) に置くと、ほかの円と重なるか */
 const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.some((o) => Math.hypot(x - o.cx, y - o.cy) < o.r + r + GAP);
+/** 線を押したときに出す意味（サーバーの関係の決め方と同じ言い方） */
+const REL_DESC: Record<string, string> = {
+  解決の手がかり: "一方の疑問に、もう一方が答えています",
+  似たまとめ: "同じ結論や見方のノートです",
+  相反するまとめ: "結論が食い違っているノートです",
+  関連する問い: "疑問どうしがつながっています",
+  同じテーマ: "同じテーマのノートです",
+};
+const AN_DESC: Record<string, string> = {
+  解けそう: "一方の疑問に、もう一方が答えていそうです",
+  似ている: "同じ結論や見方です",
+  食い違う: "結論が食い違っています",
+  問いがつながる: "疑問どうしがつながっています",
+  同じテーマ: "同じテーマにあります",
+  遠い: "関係は薄いです",
+};
+const CLUE_DESC: Record<string, string> = {
+  前提: "先に知っておくと、この会話が分かりやすくなるノートです",
+  似た例: "同じ形の具体例が書いてあるノートです",
+  似た考え: "同じ結論や見方のノートです",
+  近い話題: "話題が近いノートです",
+};
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
@@ -72,6 +94,8 @@ export function Home({ route }: { route: Route }) {
   const [tHold, setTHold] = useState<{ id: number; cx: number; cy: number } | null>(null);
   // 狭い画面では、線の凡例は押したときだけ出す
   const [lgOpen, setLgOpen] = useState(false);
+  // 押した線の意味（押した位置は見えている地図の座標）
+  const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
   const moved = useRef(false);
@@ -228,6 +252,7 @@ export function Home({ route }: { route: Route }) {
         moved.current = true;
         box.current?.setPointerCapture?.(e.pointerId);
         setMenu(false);
+        setEdge(null);
       }
       const p = themeAt(td, e);
       setTHold({ id: td.id, cx: p.x, cy: p.y });
@@ -244,6 +269,7 @@ export function Home({ route }: { route: Route }) {
         moved.current = true;
         box.current?.setPointerCapture?.(e.pointerId);
         setMenu(false);
+        setEdge(null);
       }
       setHold({ ref: nd.ref, x: nd.x + dx / scale, y: nd.y + dy / scale });
       return;
@@ -454,6 +480,7 @@ export function Home({ route }: { route: Route }) {
 
   const pick = async (n: MapNode) => {
     if (moved.current) return;
+    setEdge(null);
     if (ask) return cancelMove();
     if (parFrom) {
       if (n.ref === parFrom || g.descOf(parFrom).includes(n.ref)) return;
@@ -498,6 +525,7 @@ export function Home({ route }: { route: Route }) {
 
   const bg = () => {
     if (moved.current) return;
+    if (edge) return setEdge(null);
     if (ask) return cancelMove();
     if (impOpen) return setImpOpen(false);
     if (parFrom) return setParFrom("");
@@ -514,6 +542,7 @@ export function Home({ route }: { route: Route }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      setEdge(null);
       setAsk(null);
       setHold(null);
       setParFrom("");
@@ -593,7 +622,9 @@ export function Home({ route }: { route: Route }) {
   const dotR = (n: MapNode) => (isConv(n) ? (on(n) ? 8 : 6.5) + (big(n.ref) ? 1.5 : 0) : (on(n) ? 9 : 7) + (big(n.ref) ? 2 : 0));
 
   // 線
-  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number };
+  type Tip = { t: string; d: string; ends: string };
+  type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip };
+  const both = (a: MapNode, b: MapNode) => `「${short(a.label, 14)}」と「${short(b.label, 14)}」`;
   const lines: L[] = [];
   if (cur && anOn && anMap) {
     for (const n of N) {
@@ -601,7 +632,15 @@ export function Home({ route }: { route: Route }) {
       const r = anMap.get(n.ref);
       if (!r) continue;
       const far = r.g === "遠い";
-      lines.push({ a: cur, b: n, c: REL[r.g] ?? REL["遠い"], w: 1 + r.s * 4, dash: far ? "2 6" : undefined, op: far ? 0.5 : 0.35 + r.s * 0.6 });
+      lines.push({
+        a: cur,
+        b: n,
+        c: REL[r.g] ?? REL["遠い"],
+        w: 1 + r.s * 4,
+        dash: far ? "2 6" : undefined,
+        op: far ? 0.5 : 0.35 + r.s * 0.6,
+        tip: { t: `分析：${r.g}`, d: `${AN_DESC[r.g] ?? ""}（線が太いほど強い）`, ends: both(cur, n) },
+      });
     }
   } else if (!anOn) {
     for (const e of data.rels) {
@@ -610,15 +649,26 @@ export function Home({ route }: { route: Route }) {
       if (!a || !b || !g.shownSet.has(a.ref) || !g.shownSet.has(b.ref)) continue;
       if (!lk && (g.parOf(a.ref) === b.ref || g.parOf(b.ref) === a.ref)) continue;
       const hit = lk && (e.a === sel || e.b === sel);
-      lines.push({ a, b, c: REL[REL_OF_KIND[e.kind] ?? "同じテーマ"], w: hit ? 3 : 1.5, op: lk ? (hit ? 0.95 : 0.12) : hp ? 0.12 : 0.6 });
+      lines.push({
+        a,
+        b,
+        c: REL[REL_OF_KIND[e.kind] ?? "同じテーマ"],
+        w: hit ? 3 : 1.5,
+        op: lk ? (hit ? 0.95 : 0.12) : hp ? 0.12 : 0.6,
+        tip: { t: e.kind, d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
+      });
     }
     if (!lk && !hp)
       for (const s of data.sources) {
         const a = g.byRef.get(s.note);
         const b = g.byRef.get(s.conv);
-        if (a && b && g.shownSet.has(a.ref) && g.shownSet.has(b.ref)) lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9 });
+        if (a && b && g.shownSet.has(a.ref) && g.shownSet.has(b.ref)) lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元の会話", d: "この会話からノートを作りました", ends: both(a, b) } });
       }
-    if (cur) for (const h of helps) lines.push({ a: cur, b: g.byRef.get(h.note)!, c: INK, w: 2.5, dash: "6 5", op: 0.9 });
+    if (cur)
+      for (const h of helps) {
+        const b = g.byRef.get(h.note)!;
+        lines.push({ a: cur, b, c: INK, w: 2.5, dash: "6 5", op: 0.9, tip: { t: `手がかり：${h.kind}`, d: CLUE_DESC[h.kind] ?? "", ends: both(cur, b) } });
+      }
   }
 
   const wedges = anOn
@@ -631,7 +681,14 @@ export function Home({ route }: { route: Route }) {
         const hx = (-dy / L) * 3.6;
         const hy = (dx / L) * 3.6;
         const mine = !!cur && (n.ref === sel || p.ref === sel);
-        return { key: n.ref, pts: `${p.x + hx},${p.y + hy} ${p.x - hx},${p.y - hy} ${n.x},${n.y}`, op: mine ? 0.62 : lk || hp ? 0.1 : 0.26 };
+        return {
+          key: n.ref,
+          a: p,
+          b: n,
+          pts: `${p.x + hx},${p.y + hy} ${p.x - hx},${p.y - hy} ${n.x},${n.y}`,
+          op: mine ? 0.62 : lk || hp ? 0.1 : 0.26,
+          tip: { t: "親と子", d: "太いほうが親、細いほうが子です", ends: `親「${short(p.label, 14)}」→ 子「${short(n.label, 14)}」` },
+        };
       });
 
   // 分析中に名前を出す会話は、関係の強いものから 3 つまで（多いと重なって読めない。ほかは右の一覧にある）
@@ -773,6 +830,27 @@ export function Home({ route }: { route: Route }) {
               <circle key={n.ref} cx={n.x} cy={n.y} r={dotR(n)} fill={o ? ACCENT : INK} stroke={o ? BG : "none"} stroke-width={2} opacity={nodeOp(n)} />
             );
           })}
+          {/* 線を押しやすくするための、見えない太い線。押すと意味を出す */}
+          {[...wedges.map((w) => ({ ...w, c: INK, dash: undefined as string | undefined })), ...lines].map((l, i) => (
+            <line
+              key={`hit${i}`}
+              class="eh"
+              x1={l.a.x}
+              y1={l.a.y}
+              x2={l.b.x}
+              y2={l.b.y}
+              stroke="transparent"
+              stroke-width={14 / scale}
+              pointer-events="stroke"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (moved.current || !vb) return;
+                const r = box.current!.getBoundingClientRect();
+                setMenu(false);
+                setEdge({ x: vb.x + (e.clientX - r.left) / scale, y: vb.y + (e.clientY - r.top) / scale, ...l.tip, c: l.c, dash: l.dash });
+              }}
+            />
+          ))}
         </svg>
       )}
 
@@ -999,6 +1077,25 @@ export function Home({ route }: { route: Route }) {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 押した線の意味 */}
+      {edge && vb && (
+        <div class="menu" role="dialog" aria-label="線の意味" style={popAt(edge.x, edge.y)} onClick={(e) => e.stopPropagation()}>
+          <span class="hd" style="white-space:normal;max-width:300px">
+            <span style="display:flex;align-items:center;gap:8px">
+              <svg width="22" height="6" viewBox="0 0 22 6" aria-hidden="true">
+                <line x1="1" y1="3" x2="21" y2="3" stroke={edge.c} stroke-width="2.5" stroke-dasharray={edge.dash} stroke-linecap="round" />
+              </svg>
+              {edge.t}
+            </span>
+            <span style="display:block;font-size:12px;font-weight:400;color:#4A4539;padding-top:4px">{edge.d}</span>
+            <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:4px">{edge.ends}</span>
+          </span>
+          <button type="button" onClick={() => setEdge(null)}>
+            閉じる
+          </button>
         </div>
       )}
 
