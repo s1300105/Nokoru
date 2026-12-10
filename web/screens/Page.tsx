@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, md, track, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
+import { api, BLUEPRINT, md, track, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
 import { ArrowDefs, LinkPop, segment, styleOfLink, withStyle, type Box } from "./Board";
+import { BpCount, BpFoot, countOf } from "./Blueprint";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -581,7 +582,8 @@ export function Page({ route }: { route: Route }) {
       </div>
     );
 
-  const tplName = templates.find((t) => t.id === tpl)?.name ?? "白紙";
+  const isBp = tpl === BLUEPRINT;
+  const tplName = isBp ? "問いの設計図" : templates.find((t) => t.id === tpl)?.name ?? "白紙";
   const byKey = new Map(parts.map((p) => [p.key, p]));
   const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? "囲み" : nameOf(p.kind));
   // 紙の広さ：置いた部品の右と下に余白を残して広げる
@@ -642,6 +644,15 @@ export function Page({ route }: { route: Route }) {
     const walk = (up: string, d: number) =>
       byPos.filter((q) => parent.get(q.key) === up).forEach((q) => (order.push(q.key), depth.set(q.key, d), walk(q.key, d + 1)));
     walk("", 0);
+    // 問いの設計図は、問い → 使える → 一部だけ → まだ（学ぶ順）の順に並べる
+    if (isBp) {
+      const at = (q: Part) => (!q.bp ? 0 : q.bp.state === "known" ? 1 : q.bp.state === "part" ? 2 : 3);
+      order.sort((a, b) => {
+        const pa = byKey.get(a)!;
+        const pb = byKey.get(b)!;
+        return at(pa) - at(pb) || (pa.bp?.no ?? 0) - (pb.bp?.no ?? 0);
+      });
+    }
     return new Map(order.map((k, i) => [k, i + 3]));
   })();
   const pastOf = new Map(pasts.map((p) => [p.turnId, p]));
@@ -660,11 +671,18 @@ export function Page({ route }: { route: Route }) {
       {tplMode && <Crumb up={["#/parts?t", "部品と雛形"]} here={tplEdit ? "雛形を直す" : "雛形を作る"} />}
       <div class="bar" style={narrow ? "position:relative" : ""}>
         <div style={anchor}>
-          <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
-            <IconDoc />
-            <span style="overflow:hidden;text-overflow:ellipsis;max-width:16em">{tplName}</span>
-            <i class="cv" aria-hidden="true" />
-          </button>
+          {isBp ? (
+            <a class="tb" href="#/ask">
+              <IconDoc />
+              <span>{tplName}</span>
+            </a>
+          ) : (
+            <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
+              <IconDoc />
+              <span style="overflow:hidden;text-overflow:ellipsis;max-width:16em">{tplName}</span>
+              <i class="cv" aria-hidden="true" />
+            </button>
+          )}
           {pop === "tpl" && (
             <div role="menu" aria-label="白紙か雛形を選ぶ" class="pop" style={popAt}>
               <div class="popl">
@@ -975,6 +993,11 @@ export function Page({ route }: { route: Route }) {
                   setTitle(e.currentTarget.value);
                 }}
               />
+              {isBp && (
+                <div class="bpbar" style={narrow ? "position:static" : ""}>
+                  <BpCount count={countOf(parts)} />
+                </div>
+              )}
               {/* 囲み：部品より下に描く。大きい囲みほど下 */}
               {[...parts]
                 .filter((p) => isFrame(p.kind))
@@ -1051,7 +1074,8 @@ export function Page({ route }: { route: Route }) {
                 const st = styleOf(p.kind, custom);
                 const shape = shapeOf(p.kind, custom);
                 const me = linkFrom === p.key;
-                const frame = `border:1px solid ${me ? "#2F5D8C" : "#DCD6C9"};box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
+                const gap = p.bp?.state === "gap";
+                const frame = `border:${gap ? "1.5px dashed" : "1px solid"} ${me ? "#2F5D8C" : gap ? "#C9A64A" : "#DCD6C9"};${gap ? "background:#FDFAF2;" : ""}box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
                 return (
                   <div
                     key={p.key}
@@ -1079,6 +1103,11 @@ export function Page({ route }: { route: Route }) {
                         >
                           <IconGrip />
                         </button>
+                      )}
+                      {p.bp?.no && (
+                        <span class="bpn" title="学ぶ順番">
+                          {p.bp.no}
+                        </span>
                       )}
                       <input
                         class="lab"
@@ -1124,6 +1153,15 @@ export function Page({ route }: { route: Route }) {
                         onInput={(v) => upd(p.key, { text: v })}
                       />
                     )}
+                    {isBp && narrow && (() => {
+                      // スマホでは線が見えないので、どこへ・どんな言葉でつながるかを一行で出す
+                      const l = links.find(([a]) => a === p.key);
+                      const to = l && byKey.get(l[1]);
+                      if (!l || !to) return null;
+                      const w = styleOfLink(l).label;
+                      return <p class="bpto">→ {w ? `${w}：` : ""}{to.text.length > 24 ? to.text.slice(0, 23) + "…" : to.text}</p>;
+                    })()}
+                    {p.bp && <BpFoot bp={p.bp} />}
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />

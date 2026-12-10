@@ -13,6 +13,7 @@ import { Page } from "./screens/Page";
 import { PartEdit } from "./screens/PartEdit";
 import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
+import { Ask } from "./screens/Blueprint";
 import { useRoute } from "./route";
 import { Asker, Toaster } from "./ui";
 
@@ -22,6 +23,7 @@ const NAV: [string, string, string][] = [
   ["analysis", "分析", "#/analysis"],
   ["search", "検索", "#/search"],
   ["page", "ノート作成", "#/page/new"],
+  ["ask", "問いの設計図", "#/ask"],
   ["parts", "部品と雛形", "#/parts"],
 ];
 
@@ -38,6 +40,7 @@ const SKIN: Record<string, string> = {
   analysis: "analysis",
   compare: "compare",
   themes: "brief",
+  ask: "analysis",
 };
 
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
@@ -46,7 +49,7 @@ function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
     <aside class="side" aria-label="サイドバー">
       <div class="ws">
         <span class="logo" aria-hidden="true">
-          N
+          W
         </span>
         <span>Wakeline</span>
       </div>
@@ -147,6 +150,9 @@ function App() {
       break;
     case "themes":
       screen = <Brief route={route} />;
+      break;
+    case "ask":
+      screen = <Ask />;
       break;
     default:
       screen = <Home route={route} />;

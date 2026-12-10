@@ -15,6 +15,7 @@ import { parseFile, parsePaste } from "./convs/parse.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
+import { listBlueprints, makeBlueprint } from "./blueprint.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
@@ -292,11 +293,14 @@ export async function createApp(deps: AppDeps) {
         w: Number(p.w) || 280,
         h: Math.max(0, Number(p.h) || 0),
         fromConv: p.fromConv ? Number(p.fromConv) : null,
+        bp: p.bp,
       })),
       links: (Array.isArray(b?.links) ? b.links : []).map((l: unknown) => cleanLink(l, String)).filter((l): l is Link => !!l),
     });
     res.json({ ok: true });
   });
+  app.get("/api/blueprints", (_req, res) => void res.json(listBlueprints(ctx())));
+  app.post("/api/blueprints", async (req, res) => void res.json(await makeBlueprint(ctx(), String(req.body?.question ?? ""))));
   app.post("/api/notes/:id/save", async (req, res) => void res.json(await saveNote(ctx(), num(req.params.id))));
   app.delete("/api/notes/:id", (req, res) => {
     deleteNote(db, num(req.params.id));

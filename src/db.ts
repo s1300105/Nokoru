@@ -251,6 +251,10 @@ export const MIGRATIONS: string[] = [
   -- 名前を Nokoru から Wakeline に変えた。アプリが作った説明の会話の印も変える
   UPDATE convs SET source = 'wakeline', ai = 'Wakeline' WHERE source = 'nokoru';
   `,
+  `
+  -- 問いの設計図の部品：使える・一部だけ・まだ（？）と、外の AI に聞く質問・元にした部品（JSON）
+  ALTER TABLE parts ADD COLUMN bp TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DB {

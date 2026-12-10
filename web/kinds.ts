@@ -18,6 +18,8 @@ export const KINDS: Record<string, KindStyle> = {
   none: { name: "会話から", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   frame: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   oval: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
+  // 問いの設計図の「？」（まだ分からないこと）
+  gap: { name: "？ まだ分からない", ink: "#6B4E0F", bg: "#FBF0D3", dot: "#D6A93A" },
 };
 
 /** 囲み：部品をまとめて囲む枠。動かすと中の部品も一緒に動く（frame は四角、oval は楕円） */

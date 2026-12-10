@@ -320,3 +320,138 @@ export const judge: Task<JudgeIn, JudgeOut> = {
     };
   },
 };
+
+/* ───────── 問いの設計図 ───────── */
+
+export interface DecomposeIn {
+  question: string;
+}
+export interface Need {
+  id: number;
+  text: string;
+  why: string;
+  /** つながる先。0 は問いそのもの、ほかは別の Need の id（その前提になる） */
+  to: number;
+  label: string;
+}
+/**
+ * 問いを、答えを理解するのに要る知識に分ける。
+ * 本人のノートはまだ見せない（すでに知っていることに引っぱられて、要る知識を見落とさないように）。
+ */
+export const decompose: Task<DecomposeIn, { needs: Need[] }> = {
+  id: "decompose",
+  version: "decompose/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 3000,
+  system: [
+    "ある人が新しい問いを持っています。その答えを本人が自分で理解できるようになるために、理解しておくべき知識を分けて並べます。答えそのものは書きません。",
+    "- needs: 4〜7件。答えに直接要るものと、その前提になるものを含めます。",
+    "- id: 1 から順の番号。",
+    "- text: 理解すべきことを、短い問いの形で（40字以内。例：1円の円高で、輸出企業の利益はどれくらい変わる？）。",
+    "- why: なぜそれが要るかを1文で（40字以内）。",
+    "- to: その知識がつながる先。問いに直接つながるなら 0、別の知識の前提なら、その知識の id。",
+    "- label: つながる先への線に書く言葉（12字以内。例：だから、どのくらい効く？、ただし）。",
+    "一般的な教科書の章立てではなく、この問いに答えるのに本当に要るものだけにします。やさしい日本語で。",
+  ].join("\n"),
+  user: (i) => `問い: ${i.question}`,
+  schema: obj({ needs: arr(obj({ id: int(), text: str(), why: str(), to: int(), label: str() })) }),
+  check(json) {
+    const j = json as { needs: Need[] };
+    if (!j || !Array.isArray(j.needs) || !j.needs.length) throw new Error("bad");
+    const ids = new Set(j.needs.map((n) => n.id));
+    const needs = j.needs.slice(0, 7).map((n) => ({
+      id: n.id,
+      text: short(String(n.text), 60),
+      why: short(String(n.why ?? ""), 60),
+      // ない先や自分自身を指していたら、問いにつなぐ
+      to: n.to !== n.id && ids.has(n.to) ? n.to : 0,
+      label: short(String(n.label ?? ""), 16),
+    }));
+    return { needs };
+  },
+  mock(i) {
+    const q = i.question.replace(/[？?。！!\s]+$/u, "");
+    // 漢字・カタカナの続き（2字以上）を、問いの中の言葉として使う
+    const words = [...new Set(q.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? [])].slice(0, 2);
+    const a = words[0] ?? q;
+    const b = words[1] ?? a;
+    return {
+      needs: [
+        { id: 1, text: `${a}とは何か`, why: "問いの出発点になる言葉だから", to: 0, label: "まず" },
+        { id: 2, text: `${a}が${b}に効く仕組み`, why: "どうつながるかが答えの中心だから", to: 0, label: "だから" },
+        { id: 3, text: `${b}はどう決まるのか`, why: "仕組みを考える前提になるから", to: 2, label: "前提" },
+        { id: 4, text: "どんなときに当てはまらないか", why: "いつも同じとは限らないから", to: 0, label: "ただし" },
+        { id: 5, text: "どのくらいの大きさで効くのか", why: "問いが「どのくらい」を聞いているから", to: 2, label: "どのくらい？" },
+      ],
+    };
+  },
+};
+
+export interface MatchIn {
+  question: string;
+  needs: { id: number; text: string; cands: { id: number; from: string; text: string; sim: number }[] }[];
+  /** mock で使う目安（埋め込みの近さ） */
+  th: { known: number; part: number };
+}
+export interface MatchItem {
+  need: number;
+  state: "known" | "part" | "gap";
+  /** 使う候補の id（使わないなら 0） */
+  use: number;
+  why: string;
+  lack: string;
+  ask: string;
+}
+/** 要る知識ごとに、本人のノートの部品で足りるかを判定し、足りないところは外の AI に聞く質問を作る */
+export const matchNeeds: Task<MatchIn, { items: MatchItem[] }> = {
+  id: "match-needs",
+  version: "match-needs/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 4000,
+  system: [
+    "ある人が新しい問いを持っています。答えを理解するのに要る知識ごとに、本人が自分のノートに書いてきた部品（候補）が使えるかを判定します。",
+    "- state: known＝候補の中身だけで、その知識を理解していると言える／part＝関係はあるが、一部が足りない／gap＝使える候補がない。迷ったら厳しいほうにします。",
+    "- use: known と part のとき、使う候補の id。gap なら 0。",
+    "- why: known と part のとき、その候補が使える理由を、候補の言葉を引いて1文で（40字以内）。gap なら空。",
+    "- lack: part のとき、足りないことを1文で（40字以内）。それ以外は空。",
+    "- ask: part と gap のとき、本人が ChatGPT や Claude などに聞く質問（150字以内）。本人がすでに理解していること（known の候補）があれば「〜は分かっています。」と前置きし、そのうえで足りない点だけを具体的に聞きます。known なら空。",
+    "候補は本人が書いたものです。書いていないことを補って known にはしません。同じ候補を2つの知識に使いません。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `問い: ${i.question}`,
+      "",
+      ...i.needs.map((n) =>
+        [`[知識 ${n.id}] ${n.text}`, ...(n.cands.length ? n.cands.map((c) => `  - 候補 ${c.id}（${c.from}）：${short(c.text, 240)}`) : ["  - 候補なし"])].join("\n"),
+      ),
+    ].join("\n"),
+  schema: obj({ items: arr(obj({ need: int(), state: oneOf(["known", "part", "gap"]), use: int(), why: str(), lack: str(), ask: str() })) }),
+  check(json) {
+    const j = json as { items: MatchItem[] };
+    if (!j || !Array.isArray(j.items)) throw new Error("bad");
+    return j;
+  },
+  mock(i) {
+    const used = new Set<number>();
+    const pick = (n: MatchIn["needs"][number]) => n.cands.find((c) => !used.has(c.id));
+    const first = i.needs.map(pick).find((c) => c && c.sim >= i.th.known);
+    const pre = first ? `「${short(first.text.replace(/。$/, ""), 40)}」ということは分かっています。` : "";
+    return {
+      items: i.needs.map((n) => {
+        const c = pick(n);
+        if (c && c.sim >= i.th.part) used.add(c.id);
+        const state = c && c.sim >= i.th.known ? "known" : c && c.sim >= i.th.part ? "part" : "gap";
+        return {
+          need: n.id,
+          state,
+          use: state === "gap" ? 0 : c!.id,
+          why: state === "gap" ? "" : `「${short(c!.text, 24)}」と書いているから`,
+          lack: state === "part" ? `${short(n.text, 30)}までは書いていない` : "",
+          ask: state === "known" ? "" : `${pre}「${i.question}」を理解したいです。${n.text}を、具体例を1つ使って説明してください。`,
+        };
+      }),
+    };
+  },
+};

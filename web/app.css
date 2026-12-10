@@ -166,3 +166,32 @@ html,body{margin:0}
 .s-page .lpop .ck.sq{border-radius:3px}
 .s-page .lpop [aria-checked=true] .ck{border:4.5px solid #26231E}
 .s-page .lpop .sh{padding:6px 10px 4px}
+
+/* 問いの設計図 */
+.askf{display:flex;flex-direction:column;gap:10px}
+.askf textarea{width:100%;box-sizing:border-box;font:inherit;font-size:17px;line-height:1.6;padding:12px 14px;border:1px solid #D6D0C2;border-radius:10px;background:#FBF9F4;color:#1E1B17;resize:vertical}
+.askf textarea:focus-visible{outline:2px solid #2F5D8C;outline-offset:1px}
+.askf .sh,.bpl .sh{padding:0;margin:0}
+.bpl{display:flex;flex-direction:column;gap:2px}
+.bpl .sh{margin-bottom:6px}
+.bpl a{display:flex;flex-direction:column;gap:4px;padding:12px 4px;border-top:1px solid #E4DFD3;text-decoration:none;color:#26231E}
+.bpl a:hover .t{text-decoration:underline}
+.bpl .t{font-size:15px;font-weight:600;line-height:1.5}
+.bpl .m{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#6B665C}
+.bpc{display:inline-flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#4A4539}
+.bpc>span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.bpc i{width:10px;height:10px;border-radius:3px;box-sizing:border-box}
+.bpc i.k{background:#6AA66E}
+.bpc i.p{background:#FBF0D3;border:1.5px solid #6AA66E}
+.bpc i.g{border:1.5px dashed #C9A64A}
+.s-page .bpbar{position:absolute;left:42px;top:84px;font-size:13px}
+.s-page .bpn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:999px;background:#6B4E0F;color:#FBF9F4;font-size:12px;font-weight:700}
+.s-page .bpf{display:flex;flex-direction:column;gap:6px;padding:0 12px 10px}
+.s-page .bpf .lack{margin:0;font-size:13px;line-height:1.5;color:#6B4E0F}
+.s-page .bpf .src{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#6B665C;text-decoration:none;align-self:flex-start}
+.s-page .bpf .src:hover{text-decoration:underline}
+.s-page .bpf .src .dot{width:8px;height:8px;border-radius:999px;background:#26231E}
+.s-page .bpf .askb{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border:1px solid #D6C79F;border-radius:999px;background:#FBF0D3;color:#6B4E0F;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.s-page .bpf .askq{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:8px;background:#F3EFE6}
+.s-page .bpf .askq p{margin:0;font-size:13px;line-height:1.6;color:#26231E;user-select:text}
+.s-page .bpto{margin:0;padding:0 12px 8px;font-size:12px;line-height:1.5;color:#6B665C}

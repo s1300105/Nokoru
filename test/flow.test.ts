@@ -11,7 +11,8 @@ import { importConv } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
-import { createNote, getNote, listNotes, saveNote, type PartIn } from "../src/notes.js";
+import { BLUEPRINT, cleanBp, createNote, getNote, listNotes, saveNote, updateNote, type PartIn } from "../src/notes.js";
+import { listBlueprints, makeBlueprint } from "../src/blueprint.js";
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
@@ -143,7 +144,8 @@ describe("テーマの円を動かす", () => {
 describe("名前を Wakeline に変えた", () => {
   it("前に Nokoru として作った説明の会話は、Wakeline の会話になる", () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), "wakeline-")), "t.sqlite");
-    const before = MIGRATIONS.length - 1;
+    const before = MIGRATIONS.findIndex((m) => m.includes("source = 'wakeline'"));
+    expect(before).toBeGreaterThan(0);
     let db = new Database(file);
     db.exec(MIGRATIONS.slice(0, before).join("\n"));
     db.prepare("INSERT INTO convs(source, ai, fingerprint, title, day, imported_at) VALUES ('nokoru', 'Nokoru', 'f', '説明', '2026-12-01', '2026-12-01')").run();
@@ -314,5 +316,62 @@ describe("はじめての取り込みのテーマ分け", () => {
       .sort((a, b) => a[0]! - b[0]!);
     expect(g).toEqual([[0, 1, 2], [3, 4], [5]]);
     expect(groupBySimilarity([], 0.9)).toEqual([]);
+  });
+});
+
+describe("問いの設計図", () => {
+  it("問いを分け、整理した部品と照らし合わせ、？に番号と質問をつける", async () => {
+    const ctx = setup();
+    const old = createNote(ctx.db, "2026-11-01", {
+      title: "円高と株価のきほん",
+      parts: [part("p0", "sum", "円高とは何か：円の値打ちが上がること。", 0), part("p1", "sum", "日経平均はどう決まるのか：大きな会社の株価の平均で決まる。", 1)],
+      links: [],
+    });
+    await saveNote({ ...ctx, today: "2026-11-01" }, old);
+    await expect(makeBlueprint(ctx, "  ")).rejects.toThrow("問いを書いてください");
+
+    const { id } = await makeBlueprint(ctx, "円高が進むと、日経平均はどのくらい下がる？");
+    const n = getNote(ctx.db, id)!;
+    expect(n.template).toBe(BLUEPRINT);
+    expect(n.status).toBe("draft");
+    const q = n.parts.filter((p) => p.kind === "q");
+    expect(q.map((p) => p.text)).toEqual(["円高が進むと、日経平均はどのくらい下がる？"]);
+    const rest = n.parts.filter((p) => p.kind !== "q");
+    expect(rest.length).toBeGreaterThanOrEqual(4);
+    expect(rest.every((p) => p.bp)).toBe(true);
+    // どの部品も、線で問いへつながる
+    expect(n.links.length).toBe(rest.length);
+    // 使える部品は元のノートを指し、同じ部品は二度使わない
+    const known = rest.filter((p) => p.bp!.state !== "gap");
+    expect(known.length).toBeGreaterThan(0);
+    expect(known.every((p) => p.bp!.src?.note === old)).toBe(true);
+    expect(new Set(known.map((p) => p.bp!.src!.key)).size).toBe(known.length);
+    // まだ分からない部品には 1 から順の番号と、外の AI に聞く質問がある
+    const todo = rest.filter((p) => p.bp!.state !== "known");
+    expect(todo.map((p) => p.bp!.no).sort()).toEqual(todo.map((_, i) => i + 1));
+    expect(todo.every((p) => (p.bp!.ask ?? "").length > 0)).toBe(true);
+    expect(rest.filter((p) => p.bp!.state === "gap").every((p) => p.kind === "gap")).toBe(true);
+
+    // 一覧の数
+    const [b] = listBlueprints(ctx);
+    expect(b!.id).toBe(id);
+    expect(b!.count.known + b!.count.part + b!.count.gap).toBe(rest.length);
+
+    // 書き直して保存しても設計図の情報は残る
+    updateNote(ctx.db, id, { title: n.title, template: n.template, sideConv: null, parts: n.parts, links: n.links });
+    expect(getNote(ctx.db, id)!.parts.map((p) => p.bp)).toEqual(n.parts.map((p) => p.bp));
+
+    // 設計図のノートは次の設計図の部品の候補にならない
+    await saveNote(ctx, id);
+    const second = getNote(ctx.db, (await makeBlueprint(ctx, "円高はなぜ株価に効く？")).id)!;
+    expect(second.parts.every((p) => !p.bp?.src || p.bp.src.note === old)).toBe(true);
+    ctx.db.close();
+  });
+
+  it("おかしな設計図の情報は捨てる", () => {
+    expect(cleanBp(null)).toBeUndefined();
+    expect(cleanBp({ state: "x" })).toBeUndefined();
+    expect(cleanBp({ state: "gap", no: -1, ask: "  a  b " })).toEqual({ state: "gap", ask: "a b" });
+    expect(cleanBp({ state: "known", src: { note: "x", key: "p0" } })).toEqual({ state: "known" });
   });
 });

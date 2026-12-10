@@ -20,6 +20,7 @@ export const KIND_NAME: Record<string, string> = {
   none: "会話から",
   frame: "囲み",
   oval: "囲み",
+  gap: "まだ分からない",
 };
 
 /** 線の種類。dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
@@ -46,6 +47,42 @@ export function cleanLink<K>(l: unknown, key: (v: unknown) => K): Link<K> | null
   return st ? [key(l[0]), key(l[1]), st] : [key(l[0]), key(l[1])];
 }
 
+/** 問いの設計図の部品の状態。known 使える／part 一部だけ／gap まだ（？） */
+export interface Bp {
+  state: "known" | "part" | "gap";
+  /** 学ぶ順番（？ と 一部だけ に付ける） */
+  no?: number;
+  /** 外の AI に聞く質問 */
+  ask?: string;
+  /** 一部だけのとき、足りないこと */
+  lack?: string;
+  /** 使えると判断した理由 */
+  why?: string;
+  /** 元にしたノートの部品 */
+  src?: { note: number; key: string; title: string; day: string };
+}
+/** 問いの設計図のノートの印（notes.template に入れる） */
+export const BLUEPRINT = "bp";
+
+const cut = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+export function cleanBp(v: unknown): Bp | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  const state = o.state === "known" || o.state === "part" || o.state === "gap" ? o.state : null;
+  if (!state) return undefined;
+  const bp: Bp = { state };
+  const no = Number(o.no);
+  if (Number.isInteger(no) && no > 0 && no < 100) bp.no = no;
+  for (const [k, n] of [["ask", 400], ["lack", 120], ["why", 120]] as const) {
+    const t = cut(o[k], n);
+    if (t) bp[k] = t;
+  }
+  const s = o.src as Record<string, unknown> | undefined;
+  if (s && typeof s === "object" && Number.isInteger(Number(s.note)) && s.key)
+    bp.src = { note: Number(s.note), key: cut(s.key, 40), title: cut(s.title, 200), day: cut(s.day, 10) };
+  return bp;
+}
+
 export interface PartIn {
   key: string;
   kind: string;
@@ -56,6 +93,7 @@ export interface PartIn {
   w: number;
   h?: number;
   fromConv: number | null;
+  bp?: Bp;
 }
 
 export interface NoteIn {
@@ -102,10 +140,11 @@ export function updateNote(db: DB, id: number, n: NoteIn): void {
     );
     db.prepare("DELETE FROM parts WHERE note_id = ?").run(id);
     db.prepare("DELETE FROM part_links WHERE note_id = ?").run(id);
-    const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, h, from_conv, emb) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, h, from_conv, emb, bp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     for (const p of n.parts.slice(0, 400)) {
       const o = old.get(p.key);
-      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.h ?? 0, p.fromConv, o && o.text === p.text ? o.emb : null);
+      const bp = cleanBp(p.bp);
+      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.h ?? 0, p.fromConv, o && o.text === p.text ? o.emb : null, bp ? JSON.stringify(bp) : "");
     }
     const keys = new Set(n.parts.map((p) => p.key));
     const lins = db.prepare("INSERT INTO part_links(note_id, a, b, dir, dash, label) VALUES (?, ?, ?, ?, ?, ?)");
@@ -119,7 +158,7 @@ export function getNote(db: DB, id: number) {
     | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null }
     | undefined;
   if (!n) return null;
-  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
+  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
     key: string;
     kind: string;
     label: string;
@@ -129,6 +168,7 @@ export function getNote(db: DB, id: number) {
     w: number;
     h: number;
     from_conv: number | null;
+    bp: string;
   }[];
   const links = (db.prepare("SELECT a, b, dir, dash, label FROM part_links WHERE note_id = ?").all(id) as { a: string; b: string; dir: string; dash: number; label: string }[]).map(
     (l) => cleanLink([l.a, l.b, { dir: l.dir, dash: !!l.dash, label: l.label }], String)!,
@@ -141,7 +181,10 @@ export function getNote(db: DB, id: number) {
     sideConv: n.side_conv,
     day: n.day,
     theme: n.theme_id,
-    parts: parts.map((p) => ({ key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, h: p.h, fromConv: p.from_conv })),
+    parts: parts.map((p) => {
+      const bp = p.bp ? cleanBp(JSON.parse(p.bp)) : undefined;
+      return { key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, h: p.h, fromConv: p.from_conv, ...(bp ? { bp } : {}) };
+    }),
     links,
     sources: noteSources(db, id),
   };
