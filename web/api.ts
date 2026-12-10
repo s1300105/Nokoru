@@ -70,11 +70,10 @@ export interface Bp {
   why?: string;
   src?: { note: number; key: string; title: string; day: string };
   need?: string;
-  /** ？ を埋めるのに使った会話と、その中の文 */
-  conv?: BpConv;
-  quote?: string;
-  /** 会話から見つけた、埋める候補 */
-  fill?: { text: string; quote: string; conv: BpConv };
+  /** この ？ から作ったノート */
+  note?: number;
+  /** 外の AI との会話の中で見つけた手がかりの文 */
+  fill?: { quote: string; conv: BpConv };
 }
 export interface BpConv {
   id: number;
@@ -100,6 +99,8 @@ export interface Note {
   parts: Part[];
   links: Link[];
   sources: { id: number; title: string; ai: string; day: string; deleted: boolean }[];
+  /** 問いの設計図の ？ から作ったノートのとき、元の設計図 */
+  from?: { bp: number; key: string; title: string };
 }
 export interface ConvDetail {
   id: number;

@@ -15,7 +15,7 @@ import { parseFile, parsePaste } from "./convs/parse.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
-import { buildAnswer, fillFromConv, listBlueprints, makeBlueprint } from "./blueprint.js";
+import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "./blueprint.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
@@ -302,8 +302,13 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/blueprints", (_req, res) => void res.json(listBlueprints(ctx())));
   app.post("/api/blueprints", async (req, res) => void res.json(await makeBlueprint(ctx(), String(req.body?.question ?? ""))));
   app.post("/api/blueprints/:id/fill", async (req, res) => void res.json(await fillFromConv(ctx(), num(req.params.id), num(req.body?.conv))));
+  app.post("/api/blueprints/:id/note", (req, res) => void res.json(noteFromGap(ctx(), num(req.params.id), String(req.body?.key ?? ""))));
   app.post("/api/blueprints/:id/answer", async (req, res) => void res.json(await buildAnswer(ctx(), num(req.params.id))));
-  app.post("/api/notes/:id/save", async (req, res) => void res.json(await saveNote(ctx(), num(req.params.id))));
+  app.post("/api/notes/:id/save", async (req, res) => {
+    const id = num(req.params.id);
+    const r = await saveNote(ctx(), id);
+    res.json({ ...r, bp: backToBlueprint(ctx(), id) });
+  });
   app.delete("/api/notes/:id", (req, res) => {
     deleteNote(db, num(req.params.id));
     res.json({ ok: true });

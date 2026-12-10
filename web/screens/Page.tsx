@@ -154,7 +154,8 @@ export function Page({ route }: { route: Route }) {
   const [startTpl, setStartTpl] = useState(false);
   const [linkFrom, setLinkFrom] = useState("");
   const [saving, setSaving] = useState<"" | "dirty" | "saving" | "saved">("");
-  const [savedInfo, setSavedInfo] = useState<{ withConv: boolean; warning: string } | null>(null);
+  const [savedInfo, setSavedInfo] = useState<{ withConv: boolean; warning: string; bp: { id: number; filled: boolean } | null } | null>(null);
+  const [from, setFrom] = useState<Note["from"] | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   // 会話
@@ -215,6 +216,8 @@ export function Page({ route }: { route: Route }) {
     idRef.current = id;
     creating.current = null;
     touched.current = false;
+    // 前に開いていたノートの紙の位置を持ち越さない
+    document.querySelector(".s-page .cvs")?.scrollTo(0, 0);
     setNoteId(id);
     setSavedInfo(null);
     setLinkFrom("");
@@ -229,6 +232,7 @@ export function Page({ route }: { route: Route }) {
       setLinks([]);
       setStatus("draft");
       setSideConv(tplMode ? null : convParam);
+      setFrom(null);
       setStarted(tplMode || !!convParam);
       setSaving("");
       setLoaded(true);
@@ -243,6 +247,7 @@ export function Page({ route }: { route: Route }) {
         setParts(n.parts);
         setLinks(n.links);
         setSideConv(n.sideConv);
+        setFrom(n.from ?? null);
         setStatus(n.status);
         setStarted(true);
         setSaving("");
@@ -471,9 +476,9 @@ export function Page({ route }: { route: Route }) {
     setErr("");
     try {
       const id = await flush();
-      const r = await api.post<{ ref: string; first: boolean; sources: number; warning: string }>(`/api/notes/${id}/save`);
+      const r = await api.post<{ ref: string; first: boolean; sources: number; warning: string; bp: { id: number; filled: boolean } | null }>(`/api/notes/${id}/save`);
       setStatus("saved");
-      setSavedInfo({ withConv: r.sources > 0, warning: r.warning });
+      setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp });
       setPop("");
       track("note-save", r.first ? "first" : "again");
     } catch (e) {
@@ -598,13 +603,13 @@ export function Page({ route }: { route: Route }) {
       const r = await api.post<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }>(`/api/blueprints/${id}/fill`, { conv });
       track("blueprint", "fill");
       if (!r.items.length) {
-        toast("この会話には、？ の答えになる所が見つかりませんでした");
+        toast("この会話には、？ の手がかりが見つかりませんでした");
         return;
       }
       edit();
       const got = new Map(r.items.map((i) => [i.key, i.fill]));
       setParts((ps) => ps.map((p) => (got.has(p.key) && p.bp ? { ...p, bp: { ...p.bp, fill: got.get(p.key) } } : p)));
-      toast(`${r.items.length} つの ？ に、会話から答えの候補が見つかりました`);
+      toast(`${r.items.length} つの ？ に、会話から手がかりが見つかりました`);
       showPart(r.items[0]!.key);
     } catch (e) {
       toast((e as Error).message);
@@ -616,7 +621,7 @@ export function Page({ route }: { route: Route }) {
     if (sideConv) return void fillFrom(sideConv);
     fillNext.current = true;
     setPop("pick");
-    toast("？ を埋める会話を選んでください");
+    toast("手がかりを探す会話を選んでください");
   };
   const pasteAndFill = async (text: string) => {
     try {
@@ -633,21 +638,16 @@ export function Page({ route }: { route: Route }) {
       return false;
     }
   };
-  // 候補で ？ を埋める：まだ分からない → 使える（会話の文を残す）。線の点線もやめる
-  const applyFill = (key: string) => {
-    edit();
-    setParts((ps) =>
-      ps.map((p) => {
-        const f = p.bp?.fill;
-        if (p.key !== key || !p.bp || !f) return p;
-        const wasGap = p.bp.state === "gap";
-        const need = p.bp.need || (wasGap ? p.text : "");
-        const bp: Bp = { state: "known", ...(need ? { need } : {}), ...(p.bp.src ? { src: p.bp.src, why: p.bp.why } : {}), conv: f.conv, quote: f.quote };
-        return { ...p, kind: wasGap ? "sum" : p.kind, text: wasGap ? f.text : `${p.text}\n${f.text}`, bp };
-      }),
-    );
-    setLinks((ls) => ls.map((l) => (l[0] === key && l[2]?.dash ? withStyle(l, { dash: false }) : l)));
-    track("blueprint", "fill-use");
+  // ？ から、それを理解するためのノートへ（作ってあれば開く）。会話の中の手がかりの文があれば一緒に渡す
+  const toNote = async (key: string) => {
+    try {
+      const id = await flush();
+      const r = await api.post<{ id: number }>(`/api/blueprints/${id}/note`, { key });
+      track("blueprint", "to-note");
+      go(`#/page/${r.id}`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
   };
   // 答えの部品は、いちばん下の部品のさらに下、問いの真下に置く
   const answer = async () => {
@@ -933,6 +933,11 @@ export function Page({ route }: { route: Route }) {
             {savedInfo.withConv ? "ノートになり、横に開いていた会話とつながりました" : "ノートになりました"}
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
+            {savedInfo.bp && (
+              <a class="btn pri" href={`#/page/${savedInfo.bp.id}`}>
+                設計図に戻る
+              </a>
+            )}
             <a class="btn q" href={`#/compare/${noteId}`}>
               過去と比べる
             </a>
@@ -940,6 +945,11 @@ export function Page({ route }: { route: Route }) {
               地図で見る
             </a>
           </div>
+          {savedInfo.bp && (
+            <span class="sub" style="flex-basis:100%">
+              {savedInfo.bp.filled ? "設計図の ？ が、このノートのまとめで「使える」になりました" : "「まとめ」の部品を書いて保存すると、設計図の ？ が「使える」になります"}
+            </span>
+          )}
           {savedInfo.warning && (
             <span class="sub" style="flex-basis:100%">
               {savedInfo.warning}
@@ -1086,18 +1096,23 @@ export function Page({ route }: { route: Route }) {
                   setTitle(e.currentTarget.value);
                 }}
               />
+              {from && (
+                <a class="bpfrom" href={`#/page/${from.bp}`} title={from.title} style={narrow ? "position:static" : ""}>
+                  ← 問いの設計図に戻る
+                </a>
+              )}
               {isBp && (
                 <div class="bpbar" style={narrow ? "position:static" : ""}>
                   <BpCount count={countOf(parts)} />
                   {bpBusy ? (
-                    <Busy text={bpBusy === "fill" ? "会話から ？ の答えを探しています" : "部品を組み合わせて、答えを組み立てています"} />
+                    <Busy text={bpBusy === "fill" ? "会話から ？ の手がかりを探しています" : "部品を組み合わせて、答えを組み立てています"} />
                   ) : (
                     <span class="bpact">
                       {parts.some((p) => p.bp && p.bp.state !== "known") && (
                         <>
                           <Importer open={pasteOpen} setOpen={setPasteOpen} busy={false} onPaste={pasteAndFill} down />
                           <button class="btn" type="button" onClick={startFill}>
-                            会話から ？ を埋める
+                            会話から手がかりを探す
                           </button>
                         </>
                       )}
@@ -1273,7 +1288,7 @@ export function Page({ route }: { route: Route }) {
                       const w = styleOfLink(l).label;
                       return <p class="bpto">→ {w ? `${w}：` : ""}{to.text.length > 24 ? to.text.slice(0, 23) + "…" : to.text}</p>;
                     })()}
-                    {p.bp && <BpFoot bp={p.bp} onFill={() => applyFill(p.key)} onDrop={() => upd(p.key, { bp: { ...p.bp!, fill: undefined } })} />}
+                    {p.bp && <BpFoot bp={p.bp} onNote={() => void toNote(p.key)} onDrop={() => upd(p.key, { bp: { ...p.bp!, fill: undefined } })} />}
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />

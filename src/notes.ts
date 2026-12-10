@@ -63,11 +63,10 @@ export interface Bp {
   src?: { note: number; key: string; title: string; day: string };
   /** 要る知識（短い問いの形）。？ を埋めたあとも残す */
   need?: string;
-  /** ？ を埋めるのに使った会話と、その中の文 */
-  conv?: BpConv;
-  quote?: string;
-  /** 会話から見つけた、埋める候補（まだ埋めていない） */
-  fill?: { text: string; quote: string; conv: BpConv };
+  /** この ？ から作ったノート */
+  note?: number;
+  /** 外の AI との会話の中で見つけた、この ？ の手がかりの文（ノートにするとき渡す） */
+  fill?: { quote: string; conv: BpConv };
 }
 export interface BpConv {
   id: number;
@@ -100,12 +99,11 @@ export function cleanBp(v: unknown): Bp | undefined {
     bp.src = { note: Number(s.note), key: cut(s.key, 40), title: cut(s.title, 200), day: cut(s.day, 10) };
   const need = cut(o.need, 60);
   if (need) bp.need = need;
-  const conv = cleanConv(o.conv);
-  const quote = cut(o.quote, 400);
-  if (conv && quote) Object.assign(bp, { conv, quote });
+  const note = Number(o.note);
+  if (Number.isInteger(note) && note > 0) bp.note = note;
   const f = o.fill as Record<string, unknown> | undefined;
   const fc = f && typeof f === "object" ? cleanConv(f.conv) : undefined;
-  if (fc && cut(f!.text, 200) && cut(f!.quote, 400)) bp.fill = { text: cut(f!.text, 200), quote: cut(f!.quote, 400), conv: fc };
+  if (fc && cut(f!.quote, 400)) bp.fill = { quote: cut(f!.quote, 400), conv: fc };
   return bp;
 }
 
@@ -181,7 +179,7 @@ export function updateNote(db: DB, id: number, n: NoteIn): void {
 
 export function getNote(db: DB, id: number) {
   const n = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as
-    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null }
+    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; bp_from: string }
     | undefined;
   if (!n) return null;
   const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
@@ -213,7 +211,15 @@ export function getNote(db: DB, id: number) {
     }),
     links,
     sources: noteSources(db, id),
+    ...(n.bp_from ? { from: fromOf(db, n.bp_from) } : {}),
   };
+}
+
+/** ？ から作ったノートの、元の設計図と ？ */
+function fromOf(db: DB, v: string) {
+  const [bp, key] = [Number(v.split(":")[0]), v.slice(v.indexOf(":") + 1)];
+  const t = db.prepare("SELECT title FROM notes WHERE id = ?").get(bp) as { title: string } | undefined;
+  return t ? { bp, key, title: t.title } : undefined;
 }
 
 export function noteSources(db: DB, id: number) {

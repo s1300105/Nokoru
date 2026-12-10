@@ -5,7 +5,7 @@ import { dot, embedder, fromBlob } from "./embed.js";
 import { composeAnswer, decompose, fillGaps, matchNeeds, type MatchItem, type Need } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { UserError } from "./map.js";
-import { BLUEPRINT, createNote, ensurePartEmbs, getNote, kindName, type Bp, type BpConv, type PartIn } from "./notes.js";
+import { BLUEPRINT, createNote, ensurePartEmbs, getNote, kindName, updateNote, type Bp, type BpConv, type PartIn } from "./notes.js";
 import type { Link } from "./notes.js";
 
 /**
@@ -183,7 +183,7 @@ export function listBlueprints(ctx: Ctx) {
   });
 }
 
-/* ───── 第2弾：外の AI との会話で ？ を埋める・答えを組み立てる ───── */
+/* ───── 第2弾：外の AI との会話から ？ の手がかりを探し、？ からノートを作る・答えを組み立てる ───── */
 
 function blueprintNote(ctx: Ctx, noteId: number) {
   const n = getNote(ctx.db, noteId);
@@ -194,8 +194,8 @@ const q0 = (n: { parts: { key: string; text: string }[]; title: string }) => n.p
 const norm = (t: string) => t.replace(/[\s「」『』"“”]/g, "");
 
 /**
- * 会話の中から、？（と 一部だけ）の答えになる文を探して、埋める候補を返す。
- * 候補の文が会話の中に本当にあるかを確かめ、ないものは捨てる。保存はしない（画面で「埋める」を押したら入る）。
+ * 会話の中から、？（と 一部だけ）の答えになる文を探して、手がかりとして返す。
+ * 文が会話の中に本当にあるかを確かめ、ないものは捨てる。保存はしない（画面が部品に付けて保存する）。
  */
 export async function fillFromConv(ctx: Ctx, noteId: number, convId: number): Promise<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }> {
   const { db, llm } = ctx;
@@ -228,7 +228,7 @@ export async function fillFromConv(ctx: Ctx, noteId: number, convId: number): Pr
     const key = byNo.get(it.no);
     if (!key || seen.has(key) || !whole.includes(norm(it.quote))) continue;
     seen.add(key);
-    out.push({ key, fill: { text: it.fill, quote: it.quote.slice(0, 400), conv: { id: c.id, title: c.title, day: c.day } } });
+    out.push({ key, fill: { quote: it.quote.slice(0, 400), conv: { id: c.id, title: c.title, day: c.day } } });
   }
   logReaction(db, {
     stype: "blueprint-fill",
@@ -267,4 +267,78 @@ export async function buildAnswer(ctx: Ctx, noteId: number): Promise<{ text: str
     promptVersion: composeAnswer.version,
   });
   return { text: missing ? `${answer}\n\nまだ言えないこと：${missing}` : answer };
+}
+
+/**
+ * ？ から、それを理解するためのノート（下書き）を作る。すでに作っていればそれを返す。
+ * 問いの部品に ？ を入れ、会話の中で見つけた手がかりの文があれば「会話から」の部品にして、その会話を横に開いておく。
+ */
+export function noteFromGap(ctx: Ctx, bpId: number, key: string): { id: number } {
+  const { db } = ctx;
+  const n = blueprintNote(ctx, bpId);
+  const p = n.parts.find((x) => x.key === key && x.bp && x.bp.state !== "known");
+  if (!p) throw new UserError("この ？ はもう埋まっています。");
+  const from = `${bpId}:${key}`;
+  const need = p.bp!.need || p.text;
+  const f = p.bp!.fill;
+  const quotePart = (y: number): PartIn => ({ key: `c${Date.now().toString(36)}`, kind: "none", label: "会話から", text: f!.quote, x: 420, y, w: 340, fromConv: f!.conv.id });
+  // 設計図の ？ に、作ったノートを覚えさせ、渡した手がかりは消す
+  const mark = (id: number) => {
+    const parts = n.parts.map((x) => {
+      if (x.key !== key) return x;
+      const { fill: _, ...bp } = x.bp!;
+      return { ...x, bp: { ...bp, note: id } };
+    });
+    updateNote(db, bpId, { title: n.title, template: n.template, sideConv: n.sideConv, parts, links: n.links });
+    return { id };
+  };
+  const had = db.prepare("SELECT id FROM notes WHERE bp_from = ? ORDER BY id DESC LIMIT 1").get(from) as { id: number } | undefined;
+  if (had) {
+    // 作ってあるノートに、まだ入れていない手がかりの文を足す
+    const c = getNote(db, had.id)!;
+    if (f && !c.parts.some((x) => x.text === f.quote)) {
+      const y = Math.max(140, ...c.parts.filter((x) => x.x >= 400).map((x) => x.y + 160));
+      updateNote(db, c.id, { title: c.title, template: c.template, sideConv: c.sideConv ?? f.conv.id, parts: [...c.parts, quotePart(y)], links: c.links });
+    }
+    return mark(had.id);
+  }
+  // 問い・空のまとめ（ここに自分の言葉で書くと、保存したとき設計図の ？ が埋まる）・手がかりの文
+  const parts: PartIn[] = [
+    { key: "q", kind: "q", label: "", text: need, x: 40, y: 140, w: 340, fromConv: null },
+    { key: "s", kind: "sum", label: "", text: "", x: 40, y: 330, w: 340, fromConv: null },
+  ];
+  if (f) parts.push(quotePart(140));
+  const id = createNote(db, ctx.today, { title: need, sideConv: f?.conv.id ?? n.sideConv ?? null, parts, links: [] });
+  db.prepare("UPDATE notes SET bp_from = ? WHERE id = ?").run(from, id);
+  return mark(id);
+}
+
+/**
+ * ？ から作ったノートを保存したとき：ノートの「まとめ」で、元の設計図の ？ を「使える」にする。
+ * まとめがまだなければ埋めない（filled: false）。
+ */
+export function backToBlueprint(ctx: Ctx, noteId: number): { id: number; title: string; filled: boolean } | null {
+  const { db } = ctx;
+  const c = getNote(db, noteId);
+  if (!c?.from) return null;
+  const n = getNote(db, c.from.bp);
+  const p = n?.parts.find((x) => x.key === c.from!.key);
+  if (!n || !p?.bp || !(p.bp.state !== "known" || p.bp.src?.note === noteId)) return null;
+  const sums = c.parts.filter((x) => x.kind === "sum" && x.text.trim());
+  if (!sums.length) return { id: n.id, title: n.title, filled: false };
+  const bp: Bp = {
+    state: "known",
+    need: p.bp.need || p.text,
+    note: noteId,
+    src: { note: noteId, key: sums[0]!.key, title: c.title, day: c.day },
+  };
+  const parts = n.parts.map((x) => (x.key === p.key ? { ...x, kind: "sum", label: "", text: sums.map((s) => s.text.trim()).join("\n"), bp } : x));
+  // 点線（まだ）だった線を実線にする
+  const links = n.links.map((l) => {
+    if (l[0] !== p.key || !l[2]?.dash) return l;
+    const { dash: _, ...st } = l[2];
+    return (Object.keys(st).length ? [l[0], l[1], st] : [l[0], l[1]]) as typeof l;
+  });
+  updateNote(db, n.id, { title: n.title, template: n.template, sideConv: n.sideConv, parts, links });
+  return { id: n.id, title: n.title, filled: true };
 }

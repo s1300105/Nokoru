@@ -466,25 +466,23 @@ export interface FillIn {
 export interface FillItem {
   no: number;
   quote: string;
-  fill: string;
 }
 /**
- * 本人が外の AI に聞いた会話から、？ の答えになっている文を探す。
- * 文は会話から一字一句そのまま抜き出させ、あとで会話の中にあるかを確かめる（ないものは捨てる）。
+ * 本人が外の AI に聞いた会話から、？ の手がかりになる文を探す（本人がそれを読んで、自分でノートにする）。
+ * 文は会話から一字一句そのまま抜き出させ、あとで会話の中にあるかを確かめる（ないものは捨てる）。言い換えはさせない。
  */
 export const fillGaps: Task<FillIn, { items: FillItem[] }> = {
   id: "fill-gaps",
-  version: "fill-gaps/1",
+  version: "fill-gaps/2",
   heavy: true,
   effort: "medium",
   maxTokens: 4000,
   system: [
-    "ある人が新しい問いを理解するために、まだ分からないこと（？）を外の AI に聞きました。その会話から、それぞれの ？ の答えになっているところを探します。",
+    "ある人が新しい問いを理解するために、まだ分からないこと（？）を外の AI に聞きました。その会話から、それぞれの ？ の答えになっているところを探します。本人がそこを読んで、自分の言葉でノートにまとめます。",
     "- items: 会話の中に答えがある ？ だけ。答えがない ？ は入れません。",
     "- no: ？ の番号。",
     "- quote: 答えになっている AI の返答の文を、一字一句そのまま抜き出します（1〜3文、200字以内）。言い換えたり、離れた文をつなぎ合わせたりしません。",
-    "- fill: quote の中身を、本人のノートに書く1〜2文に（80字以内。「〜する。」「〜だ。」の形）。quote に書いていないことは足しません。",
-    "「一部だけ」の ？ は、すでに分かっていること（分かっている）を繰り返さず、足りないところだけを fill に書きます。",
+    "「一部だけ」の ？ は、すでに分かっていること（分かっている）ではなく、足りないところに答えている文を選びます。",
   ].join("\n"),
   user: (i) =>
     [
@@ -496,14 +494,14 @@ export const fillGaps: Task<FillIn, { items: FillItem[] }> = {
       "会話:",
       i.conv,
     ].join("\n"),
-  schema: obj({ items: arr(obj({ no: int(), quote: str(), fill: str() })) }),
+  schema: obj({ items: arr(obj({ no: int(), quote: str() })) }),
   check(json) {
     const j = json as { items: FillItem[] };
     if (!j || !Array.isArray(j.items)) throw new Error("bad");
     return {
       items: j.items
-        .filter((x) => Number.isInteger(x.no) && typeof x.quote === "string" && typeof x.fill === "string" && x.quote.trim() && x.fill.trim())
-        .map((x) => ({ no: x.no, quote: x.quote.trim(), fill: short(x.fill, 120) })),
+        .filter((x) => Number.isInteger(x.no) && typeof x.quote === "string" && x.quote.trim())
+        .map((x) => ({ no: x.no, quote: x.quote.trim() })),
     };
   },
   mock(i) {
@@ -525,7 +523,7 @@ export const fillGaps: Task<FillIn, { items: FillItem[] }> = {
         .sort((a, b) => b.n - a.n)[0];
       if (!best || !best.n) continue;
       used.add(best.s);
-      items.push({ no: g.no, quote: best.s, fill: short(best.s, 80) });
+      items.push({ no: g.no, quote: best.s });
     }
     return { items };
   },

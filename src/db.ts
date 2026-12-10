@@ -255,6 +255,10 @@ export const MIGRATIONS: string[] = [
   -- 問いの設計図の部品：使える・一部だけ・まだ（？）と、外の AI に聞く質問・元にした部品（JSON）
   ALTER TABLE parts ADD COLUMN bp TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- 問いの設計図の ？ から作ったノート：どの設計図のどの部品から来たか（"設計図の id:部品の key"）
+  ALTER TABLE notes ADD COLUMN bp_from TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DB {

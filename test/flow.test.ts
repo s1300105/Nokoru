@@ -12,7 +12,7 @@ import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
 import { BLUEPRINT, cleanBp, createNote, getNote, listNotes, saveNote, updateNote, type PartIn } from "../src/notes.js";
-import { buildAnswer, fillFromConv, listBlueprints, makeBlueprint } from "../src/blueprint.js";
+import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "../src/blueprint.js";
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
@@ -368,7 +368,7 @@ describe("問いの設計図", () => {
     ctx.db.close();
   });
 
-  it("外の AI との会話から ？ の答えの候補を探し、部品から答えを組み立てる", async () => {
+  it("外の AI との会話から ？ の手がかりを探し、？ からノートを作り、保存すると ？ が埋まる", async () => {
     const ctx = setup();
     const old = createNote(ctx.db, "2026-11-01", { title: "円高のきほん", parts: [part("p0", "sum", "円高とは何か：円の値打ちが上がること。", 0)], links: [] });
     await saveNote({ ...ctx, today: "2026-11-01" }, old);
@@ -381,28 +381,55 @@ describe("問いの設計図", () => {
       { mask: true },
     );
 
+    // 手がかり：自分の質問ではなく、AI の返答の文をそのまま
     const { items } = await fillFromConv(ctx, id, conv.id);
     expect(items.length).toBeGreaterThan(0);
     const n = getNote(ctx.db, id)!;
     for (const it of items) {
       expect(n.parts.find((p) => p.key === it.key)!.bp!.state).not.toBe("known");
       expect(it.fill.conv.id).toBe(conv.id);
-      // 自分の質問ではなく、AI の返答から抜き出す
       expect(it.fill.quote).toContain("輸出企業");
     }
-    // 候補は保存しても残る
-    const withFill = n.parts.map((p) => (p.key === items[0]!.key ? { ...p, bp: { ...p.bp!, fill: items[0]!.fill } } : p));
-    updateNote(ctx.db, id, { title: n.title, template: n.template, sideConv: conv.id, parts: withFill, links: n.links });
-    expect(getNote(ctx.db, id)!.parts.find((p) => p.key === items[0]!.key)!.bp!.fill).toEqual(items[0]!.fill);
-
     // 会話にない文を返されたら捨てる
-    const no = n.parts.find((p) => p.bp?.state === "gap")!.bp!.no!;
-    const liar = { ...ctx, llm: { modelFor: () => "mock", run: async () => ({ items: [{ no, quote: "会話にない文です。", fill: "作り話" }] }) } as never };
+    const gapNo = n.parts.find((p) => p.bp?.state === "gap")!.bp!.no!;
+    const liar = { ...ctx, llm: { modelFor: () => "mock", run: async () => ({ items: [{ no: gapNo, quote: "会話にない文です。" }] }) } as never };
     expect((await fillFromConv(liar, id, conv.id)).items).toEqual([]);
+
+    // 手がかりを付けて保存してから、？ からノートを作る
+    const key = items[0]!.key;
+    const withFill = n.parts.map((p) => (p.key === key ? { ...p, bp: { ...p.bp!, fill: items[0]!.fill } } : p));
+    updateNote(ctx.db, id, { title: n.title, template: n.template, sideConv: null, parts: withFill, links: n.links });
+    const child = noteFromGap(ctx, id, key).id;
+    const c = getNote(ctx.db, child)!;
+    expect(c.from).toEqual({ bp: id, key, title: n.title });
+    expect(c.sideConv).toBe(conv.id);
+    expect(c.parts.find((p) => p.kind === "q")!.text).toBe(n.parts.find((p) => p.key === key)!.bp!.need);
+    expect(c.parts.find((p) => p.kind === "none")).toMatchObject({ text: items[0]!.fill.quote, fromConv: conv.id });
+    // 設計図の ？ はノートを覚え、渡した手がかりは消える。もう一度押すと同じノート
+    const after = getNote(ctx.db, id)!.parts.find((p) => p.key === key)!.bp!;
+    expect(after.note).toBe(child);
+    expect(after.fill).toBeUndefined();
+    expect(noteFromGap(ctx, id, key).id).toBe(child);
+
+    // まとめを書かずに保存：まだ埋まらない
+    await saveNote(ctx, child);
+    expect(backToBlueprint(ctx, child)).toEqual({ id, title: n.title, filled: false });
+    // まとめを書いて保存：？ が「使える」になり、点線が実線になる
+    updateNote(ctx.db, child, { ...c, parts: c.parts.map((p) => (p.kind === "sum" ? { ...p, text: "輸出企業の利益が減るので、日経平均は下がりやすい。" } : p)) });
+    await saveNote(ctx, child);
+    expect(backToBlueprint(ctx, child)!.filled).toBe(true);
+    const b = getNote(ctx.db, id)!;
+    const filled = b.parts.find((p) => p.key === key)!;
+    expect(filled).toMatchObject({ kind: "sum", text: "輸出企業の利益が減るので、日経平均は下がりやすい。" });
+    expect(filled.bp).toMatchObject({ state: "known", note: child, src: { note: child } });
+    expect(b.links.find(([a]) => a === key)![2]?.dash).toBeUndefined();
+    // 埋まった ？ からはノートを作れない
+    expect(() => noteFromGap(ctx, id, key)).toThrow("もう埋まっています");
 
     // 答え：？ を除いた部品から組み立て、まだ ？ が残っていれば言えないことを添える
     const { text } = await buildAnswer(ctx, id);
     expect(text).toContain("円の値打ちが上がること");
+    expect(text).toContain("輸出企業の利益が減る");
     expect(text).toContain("まだ言えないこと");
     ctx.db.close();
   });
@@ -412,7 +439,7 @@ describe("問いの設計図", () => {
     expect(cleanBp({ state: "x" })).toBeUndefined();
     expect(cleanBp({ state: "gap", no: -1, ask: "  a  b " })).toEqual({ state: "gap", ask: "a b" });
     expect(cleanBp({ state: "known", src: { note: "x", key: "p0" } })).toEqual({ state: "known" });
-    expect(cleanBp({ state: "gap", fill: { text: "a", quote: "", conv: { id: 1 } } })).toEqual({ state: "gap" });
-    expect(cleanBp({ state: "known", conv: { id: 2, title: "t", day: "2026-12-01" }, quote: "q" })).toEqual({ state: "known", conv: { id: 2, title: "t", day: "2026-12-01" }, quote: "q" });
+    expect(cleanBp({ state: "gap", fill: { quote: "", conv: { id: 1 } } })).toEqual({ state: "gap" });
+    expect(cleanBp({ state: "gap", note: "x", fill: { quote: "q", conv: { id: 2, title: "t", day: "2026-12-01" } } })).toEqual({ state: "gap", fill: { quote: "q", conv: { id: 2, title: "t", day: "2026-12-01" } } });
   });
 });
