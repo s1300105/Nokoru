@@ -25,8 +25,8 @@ export const MIGRATIONS: string[] = [
   -- ○ AI との会話
   CREATE TABLE convs (
     id INTEGER PRIMARY KEY,
-    source TEXT NOT NULL,              -- chatgpt | claude | paste | nokoru
-    ai TEXT NOT NULL,                  -- ChatGPT / Claude / AI / Nokoru
+    source TEXT NOT NULL,              -- chatgpt | claude | paste | wakeline
+    ai TEXT NOT NULL,                  -- ChatGPT / Claude / AI / Wakeline
     ext_id TEXT,                       -- エクスポートの中の id（同じ会話を二重に入れないため）
     fingerprint TEXT NOT NULL,         -- 本文から作る目印（貼り付けの二重取り込みを防ぐ）
     title TEXT NOT NULL,
@@ -173,7 +173,7 @@ export const MIGRATIONS: string[] = [
     paras TEXT NOT NULL,               -- JSON
     start_kind TEXT NOT NULL,          -- note | answer | none
     start_label TEXT NOT NULL,
-    conv_id INTEGER,                   -- 点線の ○（Nokoru との会話）
+    conv_id INTEGER,                   -- 点線の ○（Wakeline との会話）
     made_day TEXT NOT NULL,
     wrong INTEGER NOT NULL DEFAULT 0,
     model TEXT NOT NULL,
@@ -246,6 +246,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE part_links ADD COLUMN dir TEXT NOT NULL DEFAULT '';
   ALTER TABLE part_links ADD COLUMN dash INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE part_links ADD COLUMN label TEXT NOT NULL DEFAULT '';
+  `,
+  `
+  -- 名前を Nokoru から Wakeline に変えた。アプリが作った説明の会話の印も変える
+  UPDATE convs SET source = 'wakeline', ai = 'Wakeline' WHERE source = 'nokoru';
   `,
 ];
 

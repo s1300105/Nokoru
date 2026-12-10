@@ -48,7 +48,7 @@ function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
         <span class="logo" aria-hidden="true">
           N
         </span>
-        <span>Nokoru</span>
+        <span>Wakeline</span>
       </div>
       <nav class="nav" aria-label="メインメニュー">
         {NAV.map(([k, label, href]) => (

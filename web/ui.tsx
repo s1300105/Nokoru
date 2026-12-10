@@ -114,7 +114,7 @@ export function Busy({ text, n = 3 }: { text: string; n?: number }) {
   );
 }
 
-/** ○ 聞いた ／ 点線の ○ Nokoru が作った ／ ● ノートにした */
+/** ○ 聞いた ／ 点線の ○ Wakeline が作った ／ ● ノートにした */
 export function Marks({ marks, label }: { marks: string[]; label?: string }) {
   return (
     <span class="cs" aria-label={label} role={label ? "img" : undefined}>

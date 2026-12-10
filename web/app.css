@@ -7,7 +7,7 @@ html,body{margin:0}
 .main{min-height:100vh}
 [hidden]{display:none!important}
 
-/* 聞いた ○ ／ Nokoru が作った 点線の ○ ／ ノートにした ● （分析の UI案の印） */
+/* 聞いた ○ ／ Wakeline が作った 点線の ○ ／ ノートにした ● （分析の UI案の印） */
 .cs{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}
 .cs .o{width:12px;height:12px;border-radius:50%;display:block;box-sizing:border-box;border:1.5px solid #8E887C;flex:none}
 .cs .f{width:12px;height:12px;border-radius:50%;display:block;background:#26231E;flex:none}

@@ -8,7 +8,7 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob |
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch {
-    throw new Error("Nokoru のサーバーにつながりません。起動しているか確かめてください。");
+    throw new Error("Wakeline のサーバーにつながりません。起動しているか確かめてください。");
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && (data as { error?: string }).error) || `うまくいきませんでした（${res.status}）`);

@@ -5,19 +5,20 @@ import { config } from "./config.js";
 
 /**
  * 会話の本文を、圧縮してから暗号化して持つ（AES-256-GCM）。
- * 鍵は .env の NOKORU_DATA_KEY。なければ初回に作って .env に書き足す（.env はコミットしない）。
+ * 鍵は .env の WAKELINE_DATA_KEY。なければ初回に作って .env に書き足す（.env はコミットしない）。
  */
 let key: Buffer | null = null;
 
 export function setDataKey(hex: string): void {
   const k = Buffer.from(hex, "hex");
-  if (k.length !== 32) throw new Error("NOKORU_DATA_KEY は 64 文字の16進数にしてください。");
+  if (k.length !== 32) throw new Error("WAKELINE_DATA_KEY は 64 文字の16進数にしてください。");
   key = k;
 }
 
 export function ensureDataKey(): void {
   if (key) return;
-  const fromEnv = process.env.NOKORU_DATA_KEY?.trim();
+  // 名前を Nokoru から変えた。前の名前で書いた鍵もそのまま読む
+  const fromEnv = (process.env.WAKELINE_DATA_KEY || process.env.NOKORU_DATA_KEY)?.trim();
   if (fromEnv) {
     setDataKey(fromEnv);
     return;
@@ -26,11 +27,11 @@ export function ensureDataKey(): void {
   const head = existsSync(config.envFile) && !readFileSync(config.envFile, "utf8").endsWith("\n") ? "\n" : "";
   appendFileSync(
     config.envFile,
-    `${head}# 会話の本文を暗号化する鍵（自動で作りました。なくすと保存した会話を読めなくなります）\nNOKORU_DATA_KEY=${hex}\n`,
+    `${head}# 会話の本文を暗号化する鍵（自動で作りました。なくすと保存した会話を読めなくなります）\nWAKELINE_DATA_KEY=${hex}\n`,
   );
-  process.env.NOKORU_DATA_KEY = hex;
+  process.env.WAKELINE_DATA_KEY = hex;
   setDataKey(hex);
-  console.log("  会話を暗号化する鍵を作り、.env に書き足しました（NOKORU_DATA_KEY）。");
+  console.log("  会話を暗号化する鍵を作り、.env に書き足しました（WAKELINE_DATA_KEY）。");
 }
 
 function need(): Buffer {

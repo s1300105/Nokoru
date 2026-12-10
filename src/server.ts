@@ -82,7 +82,7 @@ export async function createApp(deps: AppDeps) {
       model: llm.mode === "mock" ? "mock" : config.model,
       embedder: embedder().name,
       today: day(),
-      convs: n("SELECT COUNT(*) n FROM convs WHERE source != 'nokoru'"),
+      convs: n("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'"),
       notes: n("SELECT COUNT(*) n FROM notes WHERE status = 'saved'"),
       running: (db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined)?.id ?? null,
     });
@@ -161,7 +161,7 @@ export async function createApp(deps: AppDeps) {
     for (const g of groups) for (const c of g.convIds) stuck.set(c, (stuck.get(c) ?? 0) + 1);
     const noted = new Set((db.prepare("SELECT nc.conv_id FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE n.status = 'saved'").all() as { conv_id: number }[]).map((r) => r.conv_id));
     const convs = (
-      db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'nokoru' ORDER BY day DESC, id DESC").all() as {
+      db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'wakeline' ORDER BY day DESC, id DESC").all() as {
         id: number;
         title: string;
         ai: string;
@@ -248,7 +248,7 @@ export async function createApp(deps: AppDeps) {
     }));
     const notes = (db.prepare("SELECT id FROM notes ORDER BY id").all() as { id: number }[]).map((n) => getNote(db, n.id));
     const all = (sql: string) => db.prepare(sql).all();
-    res.setHeader("Content-Disposition", `attachment; filename="nokoru-${day()}.json"`);
+    res.setHeader("Content-Disposition", `attachment; filename="wakeline-${day()}.json"`);
     res.json({
       exportedAt: new Date().toISOString(),
       themes: all("SELECT id, name FROM themes"),
@@ -379,7 +379,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error(`Node.js 22 以上が必要です（今は ${process.version}）。README の「Node.js を用意する」を見てください。`);
     process.exit(1);
   }
-  console.log("Nokoru を起動しています…");
+  console.log("Wakeline を起動しています…");
   ensureDataKey();
   const db = openDb(config.dbPath);
   await prepareEmbedder();
@@ -396,7 +396,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       );
       process.exit(1);
     }
-    console.log(`Nokoru: http://localhost:${config.port}`);
+    console.log(`Wakeline: http://localhost:${config.port}`);
     console.log(`  AI: ${llm.mode === "mock" ? "mock（API を呼びません）" : config.model}`);
     console.log(`  埋め込み: ${embedder().name}`);
   });

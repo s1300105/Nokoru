@@ -15,7 +15,11 @@ export const config = {
     return Number(process.env.PORT ?? 3000);
   },
   get dbPath() {
-    return process.env.DB_PATH ?? path.join(ROOT, "data", "nokoru.sqlite");
+    if (process.env.DB_PATH) return process.env.DB_PATH;
+    // 名前を Nokoru から変えた。前の名前のファイルしかなければ、それを使い続ける
+    const now = path.join(ROOT, "data", "wakeline.sqlite");
+    const old = path.join(ROOT, "data", "nokoru.sqlite");
+    return !existsSync(now) && existsSync(old) ? old : now;
   },
   /** live: Anthropic の API を呼ぶ ／ mock: 呼ばずに決まった規則で返す */
   get llmMode(): "live" | "mock" {

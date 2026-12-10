@@ -9,7 +9,7 @@ export interface RawTurn {
 }
 
 export interface RawConv {
-  source: "chatgpt" | "claude" | "paste" | "nokoru";
+  source: "chatgpt" | "claude" | "paste" | "wakeline";
   ai: string;
   extId?: string;
   title?: string;

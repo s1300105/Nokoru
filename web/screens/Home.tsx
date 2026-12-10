@@ -7,7 +7,7 @@ import { go, type Route } from "../route";
 import { Busy, toast } from "../ui";
 
 /**
- * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Nokoru が作った説明。
+ * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
  * 押すとメニュー。「分析」で、押した点からほかのすべての点への関係を線の色と太さで見せる。
  */
 
@@ -950,7 +950,7 @@ export function Home({ route }: { route: Route }) {
         !empty &&
         N.map((n) => {
           const p = S(n.x, n.y);
-          const label = `${n.label}（${isConv(n) ? (n.made ? "Nokoru が作った説明" : "AIとの会話") : "ノート"}）`;
+          const label = `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "AIとの会話") : "ノート"}）`;
           return (
             <Fragment key={n.ref}>
               <button
@@ -1242,7 +1242,7 @@ export function Home({ route }: { route: Route }) {
             {madeN > 0 && (
               <span>
                 <i style="background:#F6F3EC;border:1.5px dashed #26231E;width:12px;height:12px;box-sizing:border-box" />
-                Nokoru の説明
+                Wakeline の説明
               </span>
             )}
             <span>

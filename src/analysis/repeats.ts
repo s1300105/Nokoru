@@ -34,7 +34,7 @@ export function repeatGroups(db: DB): RepeatGroup[] {
     .prepare(
       `SELECT t.id, t.emb, COALESCE(c.merged_into, c.id) AS conv_id, c.day, c.ai, c.theme_id
        FROM turns t JOIN convs c ON c.id = t.conv_id
-       WHERE t.role = 'user' AND t.hide IS NULL AND t.emb IS NOT NULL AND c.hidden = 0 AND c.source != 'nokoru'
+       WHERE t.role = 'user' AND t.hide IS NULL AND t.emb IS NOT NULL AND c.hidden = 0 AND c.source != 'wakeline'
        ORDER BY c.day, t.id`,
     )
     .all() as { id: number; emb: Buffer; conv_id: number; day: string; ai: string; theme_id: number | null }[];

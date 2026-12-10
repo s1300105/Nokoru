@@ -59,7 +59,7 @@ function fitItem(db: DB, g: RepeatGroup, today: string) {
   const ex = explainFor(db, g);
   const note = noteOfExplain(db, ex);
   const made = ex && !ex.wrong ? ex.made_day : null;
-  // 時間の順に並べた印：o 聞いた ／ k Nokoru が説明を作った ／ f ノートにした
+  // 時間の順に並べた印：o 聞いた ／ k Wakeline が説明を作った ／ f ノートにした
   const marks: { c: string; day: string }[] = g.items.map((i) => ({ c: "o", day: i.day }));
   if (made) marks.push({ c: "k", day: made });
   if (note) marks.push({ c: "f", day: note.day });
@@ -128,7 +128,7 @@ export async function makeExplain(ctx: Ctx, key: number, redo: boolean) {
   // 「なるほど」と言った直前の説明（同じテーマの会話から）
   const worked: { day: string; text: string }[] = [];
   const convIds = g.themeId
-    ? (db.prepare("SELECT id, day FROM convs WHERE theme_id = ? AND source != 'nokoru' ORDER BY day DESC LIMIT 30").all(g.themeId) as { id: number; day: string }[])
+    ? (db.prepare("SELECT id, day FROM convs WHERE theme_id = ? AND source != 'wakeline' ORDER BY day DESC LIMIT 30").all(g.themeId) as { id: number; day: string }[])
     : [];
   for (const c of convIds) {
     const turns = readTurns(db, c.id);
@@ -170,7 +170,7 @@ export async function makeExplain(ctx: Ctx, key: number, redo: boolean) {
   const now = nowIso();
 
   return db.transaction(() => {
-    // 作った説明は、点線の ○「Nokoru との会話」として地図に置く
+    // 作った説明は、点線の ○「Wakeline との会話」として地図に置く
     const turns = [
       { role: "user" as const, text: out.question },
       { role: "ai" as const, text: out.paragraphs.join("\n\n") },
@@ -188,7 +188,7 @@ export async function makeExplain(ctx: Ctx, key: number, redo: boolean) {
         db
           .prepare(
             `INSERT INTO convs(source, ai, fingerprint, title, summary, theme_id, day, imported_at, x, y, emb, named_by, prompt_version)
-             VALUES ('nokoru', 'Nokoru', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES ('wakeline', 'Wakeline', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(fingerprint(turns) + ":" + now, out.question, out.cause, themeId, ctx.today, now, pos.x, pos.y, qEmb ? toBlob(qEmb) : null, model, explain.version)
           .lastInsertRowid,

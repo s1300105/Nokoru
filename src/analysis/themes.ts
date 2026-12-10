@@ -12,7 +12,7 @@ export function gaps(db: DB) {
       const notes = (db.prepare("SELECT COUNT(*) n FROM notes WHERE status = 'saved' AND theme_id = ?").get(t.id) as { n: number }).n;
       const convs = db
         .prepare(
-          `SELECT id, title, ai, day FROM convs c WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND source != 'nokoru'
+          `SELECT id, title, ai, day FROM convs c WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND source != 'wakeline'
            AND NOT EXISTS (SELECT 1 FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE nc.conv_id = c.id AND n.status = 'saved')
            ORDER BY day DESC, id DESC`,
         )

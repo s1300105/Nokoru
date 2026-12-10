@@ -140,9 +140,23 @@ describe("テーマの円を動かす", () => {
   });
 });
 
+describe("名前を Wakeline に変えた", () => {
+  it("前に Nokoru として作った説明の会話は、Wakeline の会話になる", () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "wakeline-")), "t.sqlite");
+    const before = MIGRATIONS.length - 1;
+    let db = new Database(file);
+    db.exec(MIGRATIONS.slice(0, before).join("\n"));
+    db.prepare("INSERT INTO convs(source, ai, fingerprint, title, day, imported_at) VALUES ('nokoru', 'Nokoru', 'f', '説明', '2026-12-01', '2026-12-01')").run();
+    db.pragma(`user_version = ${before}`);
+    db.close();
+    db = openDb(file);
+    expect(db.prepare("SELECT source, ai FROM convs").get()).toEqual({ source: "wakeline", ai: "Wakeline" });
+  });
+});
+
 describe("テーマを決めていない点", () => {
   it("前に入れた、テーマのない点と「分類できなかったもの」は「その他」に入り、地図に載る", () => {
-    const file = path.join(mkdtempSync(path.join(tmpdir(), "nokoru-")), "t.sqlite");
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "wakeline-")), "t.sqlite");
     // 「その他」を入れる前（2つめの変更まで）のデータベースを作る
     let db = new Database(file);
     db.exec(MIGRATIONS[0]! + MIGRATIONS[1]!);

@@ -79,7 +79,7 @@ export function mapView(db: DB) {
       ...at(c.theme_id!, c.x, c.y),
       parent: c.parent,
       folded: !!c.folded,
-      made: c.source === "nokoru",
+      made: c.source === "wakeline",
       merged: mergedCount.get(c.id) ?? 0,
       noted: noted.has(ref("c", c.id)),
     })),

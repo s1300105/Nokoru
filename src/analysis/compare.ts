@@ -60,7 +60,7 @@ function convQuestions(db: DB, where: string, params: unknown[], label: (day: st
     db
       .prepare(
         `SELECT t.id, t.emb, c.day, COALESCE(c.merged_into, c.id) AS cid FROM turns t JOIN convs c ON c.id = t.conv_id
-         WHERE t.role = 'user' AND t.hide IS NULL AND t.emb IS NOT NULL AND c.source != 'nokoru' AND ${where}`,
+         WHERE t.role = 'user' AND t.hide IS NULL AND t.emb IS NOT NULL AND c.source != 'wakeline' AND ${where}`,
       )
       .all(...params) as { id: number; emb: Buffer; day: string; cid: number }[]
   ).map((t) => ({ id: `t${t.id}`, text: "", where: label(t.day), day: t.day, emb: fromBlob(t.emb)!, open: `c${t.cid}` }));

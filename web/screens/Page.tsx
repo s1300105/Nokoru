@@ -653,7 +653,7 @@ export function Page({ route }: { route: Route }) {
   // スマホ幅では小窓を上の帯の幅いっぱいに出す（はみ出さないように）
   const anchor = narrow ? "position:static" : "position:relative";
   const popAt = narrow ? "left:12px;right:12px;width:auto" : "";
-  const made = (source: string | undefined) => source === "nokoru";
+  const made = (source: string | undefined) => source === "wakeline";
 
   return (
     <>

@@ -146,7 +146,7 @@ export function Start({ route }: { route: Route }) {
           class="serif"
           style="display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: .04em; color: #1E1B17; text-decoration: none"
         >
-          Nokoru
+          Wakeline
         </a>
         <span style="font-size: 12px">{stepLabel}</span>
       </div>

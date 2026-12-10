@@ -267,7 +267,7 @@ function Fit({ narrow }: { narrow: boolean }) {
             <div class="box">
               <div class="bh">
                 <i class="k" aria-hidden="true" />
-                <span>Nokoru が作った説明</span>
+                <span>Wakeline が作った説明</span>
                 <span class="form">{ex.form}の形</span>
               </div>
               {ex.paras.map((p, i) => (

@@ -1,8 +1,8 @@
 /**
- * 試し用：作り話の会話とノートを入れた Nokoru を起動する。
+ * 試し用：作り話の会話とノートを入れた Wakeline を起動する。
  *   npm run demo
  *
- * - データは data/demo.sqlite（起動のたびに作り直す）。ふだんのデータ（data/nokoru.sqlite）には触らない。
+ * - データは data/demo.sqlite（起動のたびに作り直す）。ふだんのデータ（data/wakeline.sqlite）には触らない。
  * - AI は mock（API を呼ばない・料金はかからない）。答えは決まった形の仮のものです。
  * - 日付は、今日から数えて入れ直す（いちばん新しい会話が昨日）。
  */
@@ -30,7 +30,7 @@ if (major < 22) {
   process.exit(1);
 }
 
-console.log("Nokoru（試し用）を準備しています…");
+console.log("Wakeline（試し用）を準備しています…");
 // 試し用のデータだけに使う、決まった鍵（ふだんの鍵は .env にある）
 setDataKey("6e6f6b6f72752d64656d6f2d6b65792d6f6e6c792d666f722d64656d6f2d2121");
 const file = path.join(ROOT, "data", "demo.sqlite");
@@ -123,13 +123,13 @@ for (const e of events) await e.run();
 // 「円高と株価のきほん」を「為替と株価の動き」の親にする
 chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
 
-// 「会議を時間内に終わらせる」の聞き直しには、Nokoru が作った説明（点線の ○）を入れておく
+// 「会議を時間内に終わらせる」の聞き直しには、Wakeline が作った説明（点線の ○）を入れておく
 const meeting = repeatGroups(db).find((g) => g.items.some((i) => i.title.includes("会議")));
 if (meeting) await makeExplain(ctx(addDays(day0, -16)), meeting.key, false);
 
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
 console.log(
-  `  会話 ${count("SELECT COUNT(*) n FROM convs WHERE source != 'nokoru'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
+  `  会話 ${count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
 );
 
 const app = await createApp({ db, llm, today: () => day0 });
@@ -141,7 +141,7 @@ app.listen(port, "127.0.0.1", (err?: NodeJS.ErrnoException) => {
     );
     process.exit(1);
   }
-  console.log(`Nokoru（試し用）: http://localhost:${port}`);
+  console.log(`Wakeline（試し用）: http://localhost:${port}`);
   console.log(`  AI: mock（API を呼びません） ・ 埋め込み: ${embedder().name}`);
   console.log("  止めるときは Ctrl+C");
 });
