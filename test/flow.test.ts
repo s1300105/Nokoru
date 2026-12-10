@@ -12,7 +12,7 @@ import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
 import { BLUEPRINT, cleanBp, createNote, getNote, listNotes, saveNote, updateNote, type PartIn } from "../src/notes.js";
-import { listBlueprints, makeBlueprint } from "../src/blueprint.js";
+import { buildAnswer, fillFromConv, listBlueprints, makeBlueprint } from "../src/blueprint.js";
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
@@ -368,10 +368,51 @@ describe("問いの設計図", () => {
     ctx.db.close();
   });
 
+  it("外の AI との会話から ？ の答えの候補を探し、部品から答えを組み立てる", async () => {
+    const ctx = setup();
+    const old = createNote(ctx.db, "2026-11-01", { title: "円高のきほん", parts: [part("p0", "sum", "円高とは何か：円の値打ちが上がること。", 0)], links: [] });
+    await saveNote({ ...ctx, today: "2026-11-01" }, old);
+    await expect(fillFromConv(ctx, old, 1)).rejects.toThrow("問いの設計図が見つかりません");
+    const { id } = await makeBlueprint(ctx, "円高が進むと、日経平均はどのくらい下がる？");
+    await expect(fillFromConv(ctx, id, 999)).rejects.toThrow("会話が見つかりません");
+    const conv = await importConv(
+      ctx,
+      parsePaste("あなた：円高が日経平均に効く仕組みは？\nChatGPT：日経平均には輸出企業が多いので、円高は日経平均の重しになりやすいです。\nあなた：ありがとう", ctx.today),
+      { mask: true },
+    );
+
+    const { items } = await fillFromConv(ctx, id, conv.id);
+    expect(items.length).toBeGreaterThan(0);
+    const n = getNote(ctx.db, id)!;
+    for (const it of items) {
+      expect(n.parts.find((p) => p.key === it.key)!.bp!.state).not.toBe("known");
+      expect(it.fill.conv.id).toBe(conv.id);
+      // 自分の質問ではなく、AI の返答から抜き出す
+      expect(it.fill.quote).toContain("輸出企業");
+    }
+    // 候補は保存しても残る
+    const withFill = n.parts.map((p) => (p.key === items[0]!.key ? { ...p, bp: { ...p.bp!, fill: items[0]!.fill } } : p));
+    updateNote(ctx.db, id, { title: n.title, template: n.template, sideConv: conv.id, parts: withFill, links: n.links });
+    expect(getNote(ctx.db, id)!.parts.find((p) => p.key === items[0]!.key)!.bp!.fill).toEqual(items[0]!.fill);
+
+    // 会話にない文を返されたら捨てる
+    const no = n.parts.find((p) => p.bp?.state === "gap")!.bp!.no!;
+    const liar = { ...ctx, llm: { modelFor: () => "mock", run: async () => ({ items: [{ no, quote: "会話にない文です。", fill: "作り話" }] }) } as never };
+    expect((await fillFromConv(liar, id, conv.id)).items).toEqual([]);
+
+    // 答え：？ を除いた部品から組み立て、まだ ？ が残っていれば言えないことを添える
+    const { text } = await buildAnswer(ctx, id);
+    expect(text).toContain("円の値打ちが上がること");
+    expect(text).toContain("まだ言えないこと");
+    ctx.db.close();
+  });
+
   it("おかしな設計図の情報は捨てる", () => {
     expect(cleanBp(null)).toBeUndefined();
     expect(cleanBp({ state: "x" })).toBeUndefined();
     expect(cleanBp({ state: "gap", no: -1, ask: "  a  b " })).toEqual({ state: "gap", ask: "a b" });
     expect(cleanBp({ state: "known", src: { note: "x", key: "p0" } })).toEqual({ state: "known" });
+    expect(cleanBp({ state: "gap", fill: { text: "a", quote: "", conv: { id: 1 } } })).toEqual({ state: "gap" });
+    expect(cleanBp({ state: "known", conv: { id: 2, title: "t", day: "2026-12-01" }, quote: "q" })).toEqual({ state: "known", conv: { id: 2, title: "t", day: "2026-12-01" }, quote: "q" });
   });
 });

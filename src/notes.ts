@@ -21,6 +21,7 @@ export const KIND_NAME: Record<string, string> = {
   frame: "囲み",
   oval: "囲み",
   gap: "まだ分からない",
+  ans: "答え",
 };
 
 /** 線の種類。dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
@@ -60,11 +61,28 @@ export interface Bp {
   why?: string;
   /** 元にしたノートの部品 */
   src?: { note: number; key: string; title: string; day: string };
+  /** 要る知識（短い問いの形）。？ を埋めたあとも残す */
+  need?: string;
+  /** ？ を埋めるのに使った会話と、その中の文 */
+  conv?: BpConv;
+  quote?: string;
+  /** 会話から見つけた、埋める候補（まだ埋めていない） */
+  fill?: { text: string; quote: string; conv: BpConv };
+}
+export interface BpConv {
+  id: number;
+  title: string;
+  day: string;
 }
 /** 問いの設計図のノートの印（notes.template に入れる） */
 export const BLUEPRINT = "bp";
 
 const cut = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+function cleanConv(v: unknown): BpConv | undefined {
+  const c = v as Record<string, unknown> | undefined;
+  if (!c || typeof c !== "object" || !Number.isInteger(Number(c.id)) || Number(c.id) <= 0) return undefined;
+  return { id: Number(c.id), title: cut(c.title, 200), day: cut(c.day, 10) };
+}
 export function cleanBp(v: unknown): Bp | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
@@ -80,6 +98,14 @@ export function cleanBp(v: unknown): Bp | undefined {
   const s = o.src as Record<string, unknown> | undefined;
   if (s && typeof s === "object" && Number.isInteger(Number(s.note)) && s.key)
     bp.src = { note: Number(s.note), key: cut(s.key, 40), title: cut(s.title, 200), day: cut(s.day, 10) };
+  const need = cut(o.need, 60);
+  if (need) bp.need = need;
+  const conv = cleanConv(o.conv);
+  const quote = cut(o.quote, 400);
+  if (conv && quote) Object.assign(bp, { conv, quote });
+  const f = o.fill as Record<string, unknown> | undefined;
+  const fc = f && typeof f === "object" ? cleanConv(f.conv) : undefined;
+  if (fc && cut(f!.text, 200) && cut(f!.quote, 400)) bp.fill = { text: cut(f!.text, 200), quote: cut(f!.quote, 400), conv: fc };
   return bp;
 }
 

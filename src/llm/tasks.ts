@@ -455,3 +455,126 @@ export const matchNeeds: Task<MatchIn, { items: MatchItem[] }> = {
     };
   },
 };
+
+export interface FillIn {
+  question: string;
+  /** 埋めたい ？（一部だけのものは、すでに分かっていること have と、足りないこと lack つき） */
+  gaps: { no: number; text: string; have: string; lack: string }[];
+  /** 外の AI との会話（個人情報は伏せ済み） */
+  conv: string;
+}
+export interface FillItem {
+  no: number;
+  quote: string;
+  fill: string;
+}
+/**
+ * 本人が外の AI に聞いた会話から、？ の答えになっている文を探す。
+ * 文は会話から一字一句そのまま抜き出させ、あとで会話の中にあるかを確かめる（ないものは捨てる）。
+ */
+export const fillGaps: Task<FillIn, { items: FillItem[] }> = {
+  id: "fill-gaps",
+  version: "fill-gaps/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 4000,
+  system: [
+    "ある人が新しい問いを理解するために、まだ分からないこと（？）を外の AI に聞きました。その会話から、それぞれの ？ の答えになっているところを探します。",
+    "- items: 会話の中に答えがある ？ だけ。答えがない ？ は入れません。",
+    "- no: ？ の番号。",
+    "- quote: 答えになっている AI の返答の文を、一字一句そのまま抜き出します（1〜3文、200字以内）。言い換えたり、離れた文をつなぎ合わせたりしません。",
+    "- fill: quote の中身を、本人のノートに書く1〜2文に（80字以内。「〜する。」「〜だ。」の形）。quote に書いていないことは足しません。",
+    "「一部だけ」の ？ は、すでに分かっていること（分かっている）を繰り返さず、足りないところだけを fill に書きます。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `問い: ${i.question}`,
+      "",
+      "？:",
+      ...i.gaps.map((g) => [`- ？${g.no}：${g.text}`, g.have ? `  分かっている：${short(g.have, 160)}` : "", g.lack ? `  足りない：${g.lack}` : ""].filter(Boolean).join("\n")),
+      "",
+      "会話:",
+      i.conv,
+    ].join("\n"),
+  schema: obj({ items: arr(obj({ no: int(), quote: str(), fill: str() })) }),
+  check(json) {
+    const j = json as { items: FillItem[] };
+    if (!j || !Array.isArray(j.items)) throw new Error("bad");
+    return {
+      items: j.items
+        .filter((x) => Number.isInteger(x.no) && typeof x.quote === "string" && typeof x.fill === "string" && x.quote.trim() && x.fill.trim())
+        .map((x) => ({ no: x.no, quote: x.quote.trim(), fill: short(x.fill, 120) })),
+    };
+  },
+  mock(i) {
+    // 会話の文を区切り、？ の言葉（漢字・カタカナの続き）を多く含む文を選ぶ
+    const sents = i.conv
+      .split("\n")
+      .filter((l) => !l.startsWith("あなた："))
+      .map((l) => l.replace(/^[^：]{1,20}：/, ""))
+      .flatMap((l) => l.split(/(?<=[。！？])/))
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 8);
+    const used = new Set<string>();
+    const items: FillItem[] = [];
+    for (const g of i.gaps) {
+      const words = g.text.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? [];
+      const best = sents
+        .filter((s) => !used.has(s))
+        .map((s) => ({ s, n: words.filter((w) => s.includes(w)).length }))
+        .sort((a, b) => b.n - a.n)[0];
+      if (!best || !best.n) continue;
+      used.add(best.s);
+      items.push({ no: g.no, quote: best.s, fill: short(best.s, 80) });
+    }
+    return { items };
+  },
+};
+
+export interface AnswerIn {
+  question: string;
+  /** 紙の上の部品。to はつながる先（0 は問い）、label は線の言葉 */
+  parts: { id: number; kind: string; text: string; to: number; label: string }[];
+  /** まだ分からないこと */
+  gaps: string[];
+}
+/** 本人が整理した部品だけを、線のつながりに沿って組み合わせ、問いへの答えにする */
+export const composeAnswer: Task<AnswerIn, { answer: string; missing: string }> = {
+  id: "compose-answer",
+  version: "compose-answer/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 3000,
+  system: [
+    "ある人が、自分で整理した部品を紙の上で線でつなぎ、問いに答えようとしています。部品を組み合わせて、問いへの答えを組み立てます。",
+    "- answer: 問いへの答えを3〜6文で（400字以内。「〜する。」「〜だ。」の形）。部品の中身だけを使い、線の言葉（まず・だから・ただし など）が示すつながりに沿って並べます。部品に書いていないことは足しません。",
+    "- missing: まだ分からないことがあって言い切れない点があれば、何が分かれば言えるかを1文で（80字以内）。なければ空。",
+    "部品がたりなくて答えにならないときは、言えるところまでを answer に書き、残りを missing に書きます。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `問い: ${i.question}`,
+      "",
+      "部品:",
+      ...i.parts.map((p) => `- [${p.id}] ${p.kind}：${short(p.text, 300)}${p.to >= 0 ? `　→ ${p.to ? `[${p.to}]` : "問い"}${p.label ? `（${p.label}）` : ""}` : ""}`),
+      "",
+      "まだ分からないこと:",
+      ...(i.gaps.length ? i.gaps.map((g) => `- ${g}`) : ["（なし）"]),
+    ].join("\n"),
+  schema: obj({ answer: str(), missing: str() }),
+  check(json) {
+    const j = json as { answer: string; missing: string };
+    if (!j || typeof j.answer !== "string" || !j.answer.trim()) throw new Error("bad");
+    return { answer: short(j.answer, 600), missing: short(String(j.missing ?? ""), 120) };
+  },
+  mock(i) {
+    // 問いに近い順（問いに直接つながるもの → その前提）に、部品の文を並べる
+    const direct = i.parts.filter((p) => p.to === 0);
+    const rest = i.parts.filter((p) => p.to !== 0);
+    const body = [...rest, ...direct].map((p) => (/[。！？]$/.test(p.text) ? p.text : `${p.text}。`)).join("");
+    return {
+      answer: short(body || "まだ組み立てられる部品がない。", 400),
+      missing: i.gaps.length ? `「${short(i.gaps[0]!, 40)}」が分かれば、もっとはっきり言える。` : "",
+    };
+  },
+};

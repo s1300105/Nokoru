@@ -20,6 +20,7 @@ export const KINDS: Record<string, KindStyle> = {
   oval: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   // 問いの設計図の「？」（まだ分からないこと）
   gap: { name: "？ まだ分からない", ink: "#6B4E0F", bg: "#FBF0D3", dot: "#D6A93A" },
+  ans: { name: "答え", ink: "#7A2E14", bg: "#F7E3D8", dot: "#D6683D" },
 };
 
 /** 囲み：部品をまとめて囲む枠。動かすと中の部品も一緒に動く（frame は四角、oval は楕円） */

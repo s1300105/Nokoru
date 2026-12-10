@@ -1,10 +1,11 @@
 import type { Ctx } from "./convs/importer.js";
-import { ref } from "./convs/store.js";
+import { readTurns, ref } from "./convs/store.js";
+import { maskPii } from "./convs/pii.js";
 import { dot, embedder, fromBlob } from "./embed.js";
-import { decompose, matchNeeds, type MatchItem, type Need } from "./llm/tasks.js";
+import { composeAnswer, decompose, fillGaps, matchNeeds, type MatchItem, type Need } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { UserError } from "./map.js";
-import { BLUEPRINT, createNote, ensurePartEmbs, kindName, type Bp, type PartIn } from "./notes.js";
+import { BLUEPRINT, createNote, ensurePartEmbs, getNote, kindName, type Bp, type BpConv, type PartIn } from "./notes.js";
 import type { Link } from "./notes.js";
 
 /**
@@ -130,12 +131,13 @@ export async function makeBlueprint(ctx: Ctx, question: string): Promise<{ id: n
     const p = pos.get(n.id)!;
     const key = `n${n.id}`;
     if (st === "gap") {
-      const bp: Bp = { state: "gap", no: order.get(n.id), ask: it?.ask || `「${q}」を理解したいです。${n.text}を、具体例を使って説明してください。` };
+      const bp: Bp = { state: "gap", need: n.text, no: order.get(n.id), ask: it?.ask || `「${q}」を理解したいです。${n.text}を、具体例を使って説明してください。` };
       parts.push({ key, kind: "gap", label: "", text: n.text, x: p.x, y: p.y, w: W, fromConv: null, bp });
     } else {
       const c = byId[it!.use - 1]!;
       const bp: Bp = {
         state: st,
+        need: n.text,
         why: it!.why,
         src: { note: c.note, key: c.key, title: c.title, day: c.day },
         ...(st === "part" ? { no: order.get(n.id), lack: it!.lack, ask: it!.ask } : {}),
@@ -179,4 +181,90 @@ export function listBlueprints(ctx: Ctx) {
     }
     return { id: n.id, title: n.title || "（題なし）", day: n.day, saved: n.status === "saved", count };
   });
+}
+
+/* ───── 第2弾：外の AI との会話で ？ を埋める・答えを組み立てる ───── */
+
+function blueprintNote(ctx: Ctx, noteId: number) {
+  const n = getNote(ctx.db, noteId);
+  if (!n || n.template !== BLUEPRINT) throw new UserError("問いの設計図が見つかりません。");
+  return n;
+}
+const q0 = (n: { parts: { key: string; text: string }[]; title: string }) => n.parts.find((p) => p.key === "q")?.text || n.title;
+const norm = (t: string) => t.replace(/[\s「」『』"“”]/g, "");
+
+/**
+ * 会話の中から、？（と 一部だけ）の答えになる文を探して、埋める候補を返す。
+ * 候補の文が会話の中に本当にあるかを確かめ、ないものは捨てる。保存はしない（画面で「埋める」を押したら入る）。
+ */
+export async function fillFromConv(ctx: Ctx, noteId: number, convId: number): Promise<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }> {
+  const { db, llm } = ctx;
+  const n = blueprintNote(ctx, noteId);
+  const c = db.prepare("SELECT id, title, day, ai FROM convs WHERE id = ?").get(convId) as (BpConv & { ai: string }) | undefined;
+  if (!c) throw new UserError("会話が見つかりません。");
+  const open = n.parts.filter((p) => p.bp && p.bp.state !== "known");
+  if (!open.length) throw new UserError("埋める ？ がありません。");
+  // 番号のない部品にも、仮の番号を振る（AI とのやりとりにだけ使う）
+  const noOf = new Map(open.map((p, i) => [p.key, p.bp!.no ?? 100 + i]));
+  const lines: string[] = [];
+  for (const t of readTurns(db, convId)) {
+    if (t.hide) continue;
+    lines.push(`${t.role === "user" ? "あなた" : c.ai}：${maskPii(t.text).text.replace(/\s+/g, " ")}`);
+  }
+  let conv = lines.join("\n");
+  if (conv.length > 12000) conv = conv.slice(0, 12000) + "\n（以下略）";
+  const gaps = open.map((p) => ({
+    no: noOf.get(p.key)!,
+    text: p.bp!.need || p.text,
+    have: p.bp!.state === "part" ? p.text : "",
+    lack: p.bp!.lack ?? "",
+  }));
+  const { items } = await llm.run(fillGaps, { question: q0(n), gaps, conv });
+  const whole = norm(conv);
+  const byNo = new Map(open.map((p) => [noOf.get(p.key)!, p.key]));
+  const seen = new Set<string>();
+  const out: { key: string; fill: NonNullable<Bp["fill"]> }[] = [];
+  for (const it of items) {
+    const key = byNo.get(it.no);
+    if (!key || seen.has(key) || !whole.includes(norm(it.quote))) continue;
+    seen.add(key);
+    out.push({ key, fill: { text: it.fill, quote: it.quote.slice(0, 400), conv: { id: c.id, title: c.title, day: c.day } } });
+  }
+  logReaction(db, {
+    stype: "blueprint-fill",
+    target: ref("n", noteId),
+    reaction: `found ${out.length}/${open.length}`,
+    method: "llm",
+    model: llm.modelFor(fillGaps as never),
+    promptVersion: fillGaps.version,
+  });
+  return { items: out };
+}
+
+/** 紙の上の部品（？ を除く）を、線のつながりに沿って組み合わせ、問いへの答えの文にする。保存はしない */
+export async function buildAnswer(ctx: Ctx, noteId: number): Promise<{ text: string }> {
+  const { db, llm } = ctx;
+  const n = blueprintNote(ctx, noteId);
+  const skip = new Set(["q", "ans", "frame", "oval", "tl"]);
+  const use = n.parts.filter((p) => !skip.has(p.kind) && p.key !== "ans" && p.text.trim() && p.bp?.state !== "gap");
+  const idOf = new Map(use.map((p, i) => [p.key, i + 1]));
+  const parts = use.map((p) => {
+    const l = n.links.find(([a]) => a === p.key);
+    const to = !l ? -1 : l[1] === "q" ? 0 : idOf.get(l[1]) ?? -1;
+    return { id: idOf.get(p.key)!, kind: kindName(db, p.kind, p.label), text: p.text, to, label: l?.[2]?.label ?? "" };
+  });
+  const gaps = n.parts
+    .filter((p) => p.bp && p.bp.state !== "known")
+    .map((p) => (p.bp!.state === "gap" ? p.bp!.need || p.text : `${p.bp!.need || p.text}（${p.bp!.lack ?? "一部だけ"}）`));
+  if (!parts.length) throw new UserError("答えに使える部品がまだありません。先に ？ を埋めてください。");
+  const { answer, missing } = await llm.run(composeAnswer, { question: q0(n), parts, gaps });
+  logReaction(db, {
+    stype: "blueprint-answer",
+    target: ref("n", noteId),
+    reaction: "made",
+    method: "llm",
+    model: llm.modelFor(composeAnswer as never),
+    promptVersion: composeAnswer.version,
+  });
+  return { text: missing ? `${answer}\n\nまだ言えないこと：${missing}` : answer };
 }

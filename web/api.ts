@@ -69,6 +69,17 @@ export interface Bp {
   lack?: string;
   why?: string;
   src?: { note: number; key: string; title: string; day: string };
+  need?: string;
+  /** ？ を埋めるのに使った会話と、その中の文 */
+  conv?: BpConv;
+  quote?: string;
+  /** 会話から見つけた、埋める候補 */
+  fill?: { text: string; quote: string; conv: BpConv };
+}
+export interface BpConv {
+  id: number;
+  title: string;
+  day: string;
 }
 /** 問いの設計図のノートの印（Note.template） */
 export const BLUEPRINT = "bp";

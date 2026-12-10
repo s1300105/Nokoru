@@ -110,9 +110,11 @@ export function countOf(parts: Part[]) {
   return c;
 }
 
-/** 部品の下に出す：元にしたノート・足りないこと・外の AI に聞く質問 */
-export function BpFoot({ bp }: { bp: Bp }) {
+/** 部品の下に出す：元にしたノート・足りないこと・外の AI に聞く質問・会話から見つけた候補 */
+export function BpFoot({ bp, onFill, onDrop }: { bp: Bp; onFill: () => void; onDrop: () => void }) {
   const [open, setOpen] = useState(false);
+  const [quote, setQuote] = useState(false);
+  const fill = bp.state !== "known" ? bp.fill : undefined;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(bp.ask ?? "");
@@ -131,7 +133,35 @@ export function BpFoot({ bp }: { bp: Bp }) {
           {md(bp.src.day)} {bp.src.title || "題なし"}
         </a>
       )}
-      {bp.state !== "known" && bp.ask && (
+      {bp.conv && (
+        <a class="src" href={`#/?focus=c${bp.conv.id}`} title={bp.quote}>
+          <i class="hol" aria-hidden="true" />
+          {md(bp.conv.day)} {bp.conv.title || "題なし"}
+        </a>
+      )}
+      {fill && (
+        <div class="fillc">
+          <p>{fill.text}</p>
+          <span class="fs">
+            <i class="hol" aria-hidden="true" />
+            {md(fill.conv.day)} {fill.conv.title || "題なし"}
+          </span>
+          {quote && <blockquote>{fill.quote}</blockquote>}
+          <span class="fb">
+            <button class="btn pri" type="button" onClick={onFill}>
+              埋める
+            </button>
+            <button class="btn q" type="button" onClick={onDrop}>
+              使わない
+            </button>
+            <button class="askb" type="button" aria-expanded={quote} onClick={() => setQuote(!quote)}>
+              会話の文
+              <i class="cv" aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      )}
+      {bp.state !== "known" && bp.ask && !fill && (
         <>
           <button class="askb" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
             外の AI に聞く質問

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, BLUEPRINT, md, track, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
+import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
+import { Importer } from "../Importer";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
@@ -137,6 +138,9 @@ export function Page({ route }: { route: Route }) {
   const [tpl, setTpl] = useState("");
   const [parts, setParts] = useState<Part[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
+  const [bpBusy, setBpBusy] = useState<"" | "fill" | "ans">("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const fillNext = useRef(false);
   // 線の種類を選んでいる線（links の何番目か）
   const [linkSel, setLinkSel] = useState<number | null>(null);
   // 部品の見えている高さ（線を縁から縁へ引くため）
@@ -583,6 +587,91 @@ export function Page({ route }: { route: Route }) {
     );
 
   const isBp = tpl === BLUEPRINT;
+
+  /* ───── 問いの設計図：会話で ？ を埋める・答えを組み立てる ───── */
+  const showPart = (key: string) =>
+    setTimeout(() => document.querySelector(`.s-page [data-key="${key}"]`)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" }), 80);
+  const fillFrom = async (conv: number) => {
+    setBpBusy("fill");
+    try {
+      const id = await flush();
+      const r = await api.post<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }>(`/api/blueprints/${id}/fill`, { conv });
+      track("blueprint", "fill");
+      if (!r.items.length) {
+        toast("この会話には、？ の答えになる所が見つかりませんでした");
+        return;
+      }
+      edit();
+      const got = new Map(r.items.map((i) => [i.key, i.fill]));
+      setParts((ps) => ps.map((p) => (got.has(p.key) && p.bp ? { ...p, bp: { ...p.bp, fill: got.get(p.key) } } : p)));
+      toast(`${r.items.length} つの ？ に、会話から答えの候補が見つかりました`);
+      showPart(r.items[0]!.key);
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBpBusy("");
+    }
+  };
+  const startFill = () => {
+    if (sideConv) return void fillFrom(sideConv);
+    fillNext.current = true;
+    setPop("pick");
+    toast("？ を埋める会話を選んでください");
+  };
+  const pasteAndFill = async (text: string) => {
+    try {
+      const r = await api.post<{ status: string; id: number; warning?: string }>("/api/convs/paste", { text });
+      track("import", "paste-blueprint");
+      if (r.status === "duplicate") toast("この会話はもう取り込んであります");
+      setPasteOpen(false);
+      edit();
+      setSideConv(r.id);
+      void fillFrom(r.id);
+      return true;
+    } catch (e) {
+      toast((e as Error).message);
+      return false;
+    }
+  };
+  // 候補で ？ を埋める：まだ分からない → 使える（会話の文を残す）。線の点線もやめる
+  const applyFill = (key: string) => {
+    edit();
+    setParts((ps) =>
+      ps.map((p) => {
+        const f = p.bp?.fill;
+        if (p.key !== key || !p.bp || !f) return p;
+        const wasGap = p.bp.state === "gap";
+        const need = p.bp.need || (wasGap ? p.text : "");
+        const bp: Bp = { state: "known", ...(need ? { need } : {}), ...(p.bp.src ? { src: p.bp.src, why: p.bp.why } : {}), conv: f.conv, quote: f.quote };
+        return { ...p, kind: wasGap ? "sum" : p.kind, text: wasGap ? f.text : `${p.text}\n${f.text}`, bp };
+      }),
+    );
+    setLinks((ls) => ls.map((l) => (l[0] === key && l[2]?.dash ? withStyle(l, { dash: false }) : l)));
+    track("blueprint", "fill-use");
+  };
+  // 答えの部品は、いちばん下の部品のさらに下、問いの真下に置く
+  const answer = async () => {
+    setBpBusy("ans");
+    try {
+      const id = await flush();
+      const r = await api.post<{ text: string }>(`/api/blueprints/${id}/answer`, {});
+      track("blueprint", "answer");
+      edit();
+      setParts((ps) => {
+        if (ps.some((p) => p.key === "ans")) return ps.map((p) => (p.key === "ans" ? { ...p, text: r.text } : p));
+        const q = ps.find((p) => p.key === "q");
+        const w = 560;
+        const bottom = Math.max(140, ...ps.map((p) => p.y + Math.max(p.h ?? 0, 190)));
+        return [...ps, { key: "ans", kind: "ans", label: "", text: r.text, x: Math.max(40, Math.round(q ? q.x + q.w / 2 - w / 2 : 40)), y: bottom + 60, w, fromConv: null }];
+      });
+      setLinks((ls) => (ls.some(([a, b]) => a === "q" && b === "ans") ? ls : [...ls, ["q", "ans", { dir: ">", label: "答え" }]]));
+      showPart("ans");
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBpBusy("");
+    }
+  };
   const tplName = isBp ? "問いの設計図" : templates.find((t) => t.id === tpl)?.name ?? "白紙";
   const byKey = new Map(parts.map((p) => [p.key, p]));
   const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? "囲み" : nameOf(p.kind));
@@ -646,7 +735,7 @@ export function Page({ route }: { route: Route }) {
     walk("", 0);
     // 問いの設計図は、問い → 使える → 一部だけ → まだ（学ぶ順）の順に並べる
     if (isBp) {
-      const at = (q: Part) => (!q.bp ? 0 : q.bp.state === "known" ? 1 : q.bp.state === "part" ? 2 : 3);
+      const at = (q: Part) => (q.kind === "q" ? 0 : q.kind === "ans" ? 1 : !q.bp ? 2 : q.bp.state === "known" ? 2 : q.bp.state === "part" ? 3 : 4);
       order.sort((a, b) => {
         const pa = byKey.get(a)!;
         const pb = byKey.get(b)!;
@@ -786,6 +875,10 @@ export function Page({ route }: { route: Route }) {
                         edit();
                         setSideConv(c.id);
                         setPop("");
+                        if (fillNext.current) {
+                          fillNext.current = false;
+                          void fillFrom(c.id);
+                        }
                       }}
                     >
                       <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
@@ -996,6 +1089,23 @@ export function Page({ route }: { route: Route }) {
               {isBp && (
                 <div class="bpbar" style={narrow ? "position:static" : ""}>
                   <BpCount count={countOf(parts)} />
+                  {bpBusy ? (
+                    <Busy text={bpBusy === "fill" ? "会話から ？ の答えを探しています" : "部品を組み合わせて、答えを組み立てています"} />
+                  ) : (
+                    <span class="bpact">
+                      {parts.some((p) => p.bp && p.bp.state !== "known") && (
+                        <>
+                          <Importer open={pasteOpen} setOpen={setPasteOpen} busy={false} onPaste={pasteAndFill} down />
+                          <button class="btn" type="button" onClick={startFill}>
+                            会話から ？ を埋める
+                          </button>
+                        </>
+                      )}
+                      <button class="btn" type="button" onClick={() => void answer()}>
+                        {parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"}
+                      </button>
+                    </span>
+                  )}
                 </div>
               )}
               {/* 囲み：部品より下に描く。大きい囲みほど下 */}
@@ -1075,10 +1185,12 @@ export function Page({ route }: { route: Route }) {
                 const shape = shapeOf(p.kind, custom);
                 const me = linkFrom === p.key;
                 const gap = p.bp?.state === "gap";
-                const frame = `border:${gap ? "1.5px dashed" : "1px solid"} ${me ? "#2F5D8C" : gap ? "#C9A64A" : "#DCD6C9"};${gap ? "background:#FDFAF2;" : ""}box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
+                const ans = isBp && p.kind === "ans";
+                const frame = `border:${gap ? "1.5px dashed" : ans ? "1.5px solid" : "1px solid"} ${me ? "#2F5D8C" : gap ? "#C9A64A" : ans ? "#D6683D" : "#DCD6C9"};${gap ? "background:#FDFAF2;" : ""}box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
                 return (
                   <div
                     key={p.key}
+                    data-key={p.key}
                     class={`blk${shapeClass(shape)}`}
                     ref={watch(p.key)}
                     style={
@@ -1161,7 +1273,7 @@ export function Page({ route }: { route: Route }) {
                       const w = styleOfLink(l).label;
                       return <p class="bpto">→ {w ? `${w}：` : ""}{to.text.length > 24 ? to.text.slice(0, 23) + "…" : to.text}</p>;
                     })()}
-                    {p.bp && <BpFoot bp={p.bp} />}
+                    {p.bp && <BpFoot bp={p.bp} onFill={() => applyFill(p.key)} onDrop={() => upd(p.key, { bp: { ...p.bp!, fill: undefined } })} />}
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />
