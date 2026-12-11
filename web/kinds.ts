@@ -72,16 +72,15 @@ export function styleOf(kind: string, custom: CustomKind[] = []): KindStyle {
 
 /** 地図の線の色（関係の種類） */
 export const REL = {
-  解けそう: "#2D6CB0",
+  答えになりそう: "#2D6CB0",
   似ている: "#3E8A4C",
   食い違う: "#B8532F",
   問いがつながる: "#7A4FA8",
   同じテーマ: "#A39D90",
-  遠い: "#D6D0C2",
 } as const;
 
 export const REL_OF_KIND: Record<string, keyof typeof REL> = {
-  解決の手がかり: "解けそう",
+  解決の手がかり: "答えになりそう",
   似たまとめ: "似ている",
   相反するまとめ: "食い違う",
   関連する問い: "問いがつながる",

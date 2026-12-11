@@ -24,7 +24,7 @@ interface AnLine {
   g: keyof typeof REL;
   s: number;
 }
-const GORDER: (keyof typeof REL)[] = ["解けそう", "似ている", "食い違う", "問いがつながる", "同じテーマ"];
+const GORDER: (keyof typeof REL)[] = ["答えになりそう", "似ている"];
 const INK = "#26231E";
 const BG = "#F6F3EC";
 const ACCENT = "#A8432A";
@@ -47,7 +47,7 @@ type Mark = "check" | "eq" | "neq" | "q";
 const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq", 相反するまとめ: "neq", 関連する問い: "q" };
 const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
 /** 凡例では短く出す（カーソルで元の名前） */
-const LINE_SHORT: Record<string, string> = { 解決の手がかり: "手がかり", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元の聞いたこと: "ノートの元" };
+const LINE_SHORT: Record<string, string> = { 解決の手がかり: "答えになりそう", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元の聞いたこと: "ノートの元" };
 
 /** 印の記号（10×10 の中に線で描く。文字は使わない） */
 function markPaths(m: Mark, c: string) {
@@ -89,12 +89,8 @@ const REL_DESC: Record<string, string> = {
   同じテーマ: "同じテーマのノートです",
 };
 const AN_DESC: Record<string, string> = {
-  解けそう: "一方の疑問に、もう一方が答えていそうです",
+  答えになりそう: "一方の疑問に、もう一方が答えていそうです",
   似ている: "同じ結論や見方です",
-  食い違う: "結論が食い違っています",
-  問いがつながる: "疑問どうしがつながっています",
-  同じテーマ: "同じテーマにあります",
-  遠い: "関係は薄いです",
 };
 const CLUE_DESC: Record<string, string> = {
   前提: "先に知っておくと、この聞いたことが分かりやすくなるノートです",
@@ -440,7 +436,7 @@ export function Home({ route }: { route: Route }) {
     if (hp) return n.ref === sel || isHelper(n.ref) || g.parOf(sel) === n.ref || g.parOf(n.ref) === sel ? 1 : 0.3;
     if (!cur || (!anOn && !lk)) return 1;
     if (n.ref === sel) return 1;
-    if (anOn) return anMap ? 0.25 + (relOf(n.ref)?.s ?? 0.08) * 0.75 : 0.5;
+    if (anOn) return anMap ? (relOf(n.ref) ? 0.25 + relOf(n.ref)!.s * 0.75 : 0.2) : 0.5;
     return linkedTo(n.ref) ? 1 : 0.25;
   };
 
@@ -680,14 +676,12 @@ export function Home({ route }: { route: Route }) {
       if (n.ref === sel) continue;
       const r = anMap.get(n.ref);
       if (!r) continue;
-      const far = r.g === "遠い";
       lines.push({
         a: cur,
         b: n,
-        c: REL[r.g] ?? REL["遠い"],
+        c: REL[r.g],
         w: 1 + r.s * 4,
-        dash: far ? "2 6" : undefined,
-        op: far ? 0.5 : 0.35 + r.s * 0.6,
+        op: 0.35 + r.s * 0.6,
         tip: { t: `分析：${r.g}`, d: `${AN_DESC[r.g] ?? ""}（線が太いほど強い）`, ends: both(cur, n) },
       });
     }
@@ -745,7 +739,7 @@ export function Home({ route }: { route: Route }) {
   // 分析中に名前を出す会話は、関係の強いものから 3 つまで（多いと重なって読めない。ほかは右の一覧にある）
   const anTop = new Set(
     anOn && anMap
-      ? N.filter((n) => isConv(n) && n.ref !== sel && (relOf(n.ref)?.g ?? "遠い") !== "遠い")
+      ? N.filter((n) => isConv(n) && n.ref !== sel && !!relOf(n.ref))
           .sort((a, b) => (relOf(b.ref)?.s ?? 0) - (relOf(a.ref)?.s ?? 0))
           .slice(0, 3)
           .map((n) => n.ref)
@@ -778,7 +772,6 @@ export function Home({ route }: { route: Route }) {
   const groups = anOn && anMap
     ? GORDER.map((name) => ({ name, items: N.filter((n) => n.ref !== sel && anMap.get(n.ref)?.g === name) })).filter((x) => x.items.length)
     : [];
-  const farN = anOn && anMap ? N.filter((n) => n.ref !== sel && (anMap.get(n.ref)?.g ?? "遠い") === "遠い").length : 0;
 
   // メニューの位置：点の右に出す。下のほうの点なら上へ、右端の点なら左へ。狭い画面では下にまとめて出す
   const popAt = (x: number, y: number) => {
@@ -1380,7 +1373,7 @@ export function Home({ route }: { route: Route }) {
               </div>
             </div>
           ))}
-          {anMap && <span style="font-size:13px;color:#6B665C">遠い {farN}</span>}
+          {anMap && !groups.length && <span style="font-size:13px;color:#6B665C">近いものはありません</span>}
         </aside>
       )}
     </div>
