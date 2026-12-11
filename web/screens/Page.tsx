@@ -1157,15 +1157,15 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                 <div class="bpbar" style={narrow ? "position:static" : `top:26px;zoom:${1 / zm}`}>
                   <BpCount count={countOf(parts)} />
                   {bpBusy ? (
-                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "答えを作っています"} />
+                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "まとめています"} />
                   ) : (
                     <span class="bpact">
                       {parts.some((p) => p.bp && p.bp.state !== "known") && (
                         <AskConv open={pasteOpen} setOpen={setPasteOpen} convs={convList} current={sideConv} onPaste={pasteAndFill} onPick={pickAndFill} day={md} />
                       )}
-                      <Tip text="分かっている部品をつないで、問いの答えにする" down left>
+                      <Tip text="分かっている部品から、問いの答えを図に書き足す" down left>
                         <button class="btn" type="button" onClick={() => void answer()}>
-                          {parts.some((p) => p.key === "ans") ? "答えを作り直す" : "答えを作る"}
+                          {parts.some((p) => p.key === "ans") ? "まとめ直す" : "まとめる"}
                         </button>
                       </Tip>
                       {(zm < 1 || fitNow < 1) && (
