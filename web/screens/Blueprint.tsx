@@ -84,22 +84,23 @@ export function Ask() {
   );
 }
 
-/** 使える・一部だけ・まだ の数 */
+/** 使える・一部だけ・まだ の数（0 のものは出さない） */
 export function BpCount({ count }: { count: { known: number; part: number; gap: number } }) {
+  const items = (
+    [
+      ["k", "使える", count.known],
+      ["p", "一部だけ", count.part],
+      ["g", "まだ", count.gap],
+    ] as const
+  ).filter(([, , n]) => n > 0);
   return (
     <span class="bpc">
-      <span>
-        <i class="k" aria-hidden="true" />
-        使える {count.known}
-      </span>
-      <span>
-        <i class="p" aria-hidden="true" />
-        一部だけ {count.part}
-      </span>
-      <span>
-        <i class="g" aria-hidden="true" />
-        まだ {count.gap}
-      </span>
+      {items.map(([c, name, n]) => (
+        <span key={c}>
+          <i class={c} aria-hidden="true" />
+          {name} {n}
+        </span>
+      ))}
     </span>
   );
 }
@@ -140,7 +141,7 @@ export function BpFoot({ bp, onNote, onDrop }: { bp: Bp; onNote: () => void; onD
             {md(fill.conv.day)} {fill.conv.title || "題なし"}
           </span>
           <span class="fb">
-            <button class="btn pri" type="button" onClick={onNote}>
+            <button class="btn" type="button" onClick={onNote}>
               {bp.note ? "ノートに入れる" : "ノートにする"}
             </button>
             <button class="btn q" type="button" onClick={onDrop}>
@@ -150,7 +151,7 @@ export function BpFoot({ bp, onNote, onDrop }: { bp: Bp; onNote: () => void; onD
         </div>
       )}
       {bp.state !== "known" && !fill && (
-        <button class={bp.note ? "btn tonote" : "btn pri tonote"} type="button" onClick={onNote}>
+        <button class="btn tonote" type="button" onClick={onNote}>
           {bp.note ? "ノートを開く" : "ノートにする"}
         </button>
       )}

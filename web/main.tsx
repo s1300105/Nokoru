@@ -109,6 +109,9 @@ function App() {
   const [fb, setFb] = useState(false);
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
+  // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
+  const [bpOpen, setBpOpen] = useState<number | null>(null);
+  const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
   useEffect(() => {
     track("view", at || "home");
     window.scrollTo(0, 0);
@@ -130,7 +133,7 @@ function App() {
       break;
     case "page":
     case "template":
-      screen = <Page route={route} />;
+      screen = <Page route={route} onBp={setBpOpen} />;
       break;
     case "parts":
       screen = <Parts route={route} />;
@@ -158,7 +161,7 @@ function App() {
   }
   return (
     <div class={`app s-${SKIN[at] ?? "home"}`}>
-      <Side at={at} onFeedback={() => setFb(true)} />
+      <Side at={navAt} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}
       </main>

@@ -125,7 +125,8 @@ function AutoText(props: {
   );
 }
 
-export function Page({ route }: { route: Route }) {
+/** onBp：開いているのが問いの設計図なら、そのノートの id を知らせる（サイドバーで「問いの設計図」を光らせる） */
+export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null) => void }) {
   const tplMode = route.path[0] === "template";
   const param = tplMode ? "new" : (route.path[1] ?? "new");
   const tplEdit = tplMode ? (route.path[1] ?? "") : "";
@@ -183,6 +184,19 @@ export function Page({ route }: { route: Route }) {
   // 画面を離れたあとに下書きが作られても、その下書きへ連れ戻さない
   const alive = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
+  // 紙の縮み具合（問いの設計図は、開いたとき全体が見えるように縮める）
+  const [zoom, setZoom] = useState(1);
+  const fitted = useRef(false);
+  const zm = narrow ? 1 : zoom;
+
+  useEffect(() => {
+    onBp?.(tpl === BLUEPRINT ? noteId : null);
+  }, [tpl, noteId]);
+  useEffect(() => () => onBp?.(null), []);
+  useEffect(() => {
+    fitted.current = false;
+    setZoom(1);
+  }, [param]);
 
   useEffect(() => {
     ro.current = new ResizeObserver((es) =>
@@ -515,7 +529,7 @@ export function Page({ route }: { route: Route }) {
         })
         .map((q) => ({ key: q.key, ox: q.x - p.x, oy: q.y - p.y }));
     }
-    drag.current = { key: p.key, dx: e.clientX - p.x, dy: e.clientY - p.y, members };
+    drag.current = { key: p.key, dx: e.clientX / zm - p.x, dy: e.clientY / zm - p.y, members };
     // 囲みは下に、ほかの部品は上に重ねる（並び順が重なり順）
     if (!isFrame(p.kind)) setParts((ps) => [...ps.filter((x) => x.key !== p.key), p]);
   };
@@ -529,15 +543,15 @@ export function Page({ route }: { route: Route }) {
   const onMove = (e: PointerEvent) => {
     const z = sizing.current;
     if (z) {
-      const w = Math.round(Math.max(z.frame ? 160 : 120, Math.min(2000, z.w0 + e.clientX - z.sx)));
-      const h = Math.round(Math.max(z.frame ? 100 : 56, Math.min(2000, z.h0 + e.clientY - z.sy)));
+      const w = Math.round(Math.max(z.frame ? 160 : 120, Math.min(2000, z.w0 + (e.clientX - z.sx) / zm)));
+      const h = Math.round(Math.max(z.frame ? 100 : 56, Math.min(2000, z.h0 + (e.clientY - z.sy) / zm)));
       setParts((ps) => ps.map((p) => (p.key === z.key ? { ...p, w, h } : p)));
       return;
     }
     const d = drag.current;
     if (!d) return;
-    const x = Math.max(0, e.clientX - d.dx);
-    const y = Math.max(90, e.clientY - d.dy);
+    const x = Math.max(0, e.clientX / zm - d.dx);
+    const y = Math.max(90, e.clientY / zm - d.dy);
     const off = new Map(d.members.map((m) => [m.key, m]));
     setParts((ps) =>
       ps.map((p) => {
@@ -592,6 +606,24 @@ export function Page({ route }: { route: Route }) {
     );
 
   const isBp = tpl === BLUEPRINT;
+  // 全体が見える縮み具合（見えている枠と、部品が置いてある広さから。半分より小さくはしない）
+  const fitZoom = () => {
+    const sc = canvas.current?.parentElement;
+    if (!sc || !parts.length) return 1;
+    let w = 0;
+    let h = 0;
+    for (const p of parts) {
+      const b = boxOf(p);
+      w = Math.max(w, b.x + b.w);
+      h = Math.max(h, b.y + b.h);
+    }
+    return Math.max(0.5, Math.min(1, (sc.clientWidth - 16) / (w + 40), (sc.clientHeight - 16) / (h + 40)));
+  };
+  if (isBp && loaded && !narrow && !fitted.current && parts.length > 0 && Object.keys(hs).length > 0) {
+    fitted.current = true;
+    setTimeout(() => setZoom(fitZoom()), 0);
+  }
+  const fitNow = isBp && !narrow ? fitZoom() : 1;
 
   /* ───── 問いの設計図：会話で ？ を埋める・答えを組み立てる ───── */
   const showPart = (key: string) =>
@@ -1071,7 +1103,7 @@ export function Page({ route }: { route: Route }) {
             <div
               class="board"
               ref={canvas}
-              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px`}
+              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px${zm < 1 ? `;zoom:${zm}` : ""}`}
               onPointerDown={pan.down}
               onPointerMove={(e) => pan.move(e) || onMove(e)}
               onPointerUp={() => {
@@ -1087,27 +1119,32 @@ export function Page({ route }: { route: Route }) {
                 e.preventDefault();
                 const k = e.dataTransfer?.getData("text/plain") ?? "";
                 const r = canvas.current!.getBoundingClientRect();
-                const x = Math.round(e.clientX - r.left - 120);
-                const y = Math.round(e.clientY - r.top - 24);
+                const x = Math.round((e.clientX - r.left) / zm - 120);
+                const y = Math.round((e.clientY - r.top) / zm - 24);
                 if (k.startsWith("kind:")) add(k.slice(5), x, y);
                 else if (k.trim()) addQuote(k.trim().slice(0, 240), x, y);
               }}
             >
-              <label for="pg-title" style={SR}>
-                タイトル
-              </label>
-              <input
-                id="pg-title"
-                class="ttl serif"
-                type="text"
-                placeholder={titleHint}
-                value={title}
-                style={narrow ? "position:static;width:100%;font-size:22px;flex:none" : ""}
-                onInput={(e) => {
-                  edit();
-                  setTitle(e.currentTarget.value);
-                }}
-              />
+              {/* 問いの設計図は、問いの部品が題を兼ねる */}
+              {!isBp && (
+                <>
+                  <label for="pg-title" style={SR}>
+                    タイトル
+                  </label>
+                  <input
+                    id="pg-title"
+                    class="ttl serif"
+                    type="text"
+                    placeholder={titleHint}
+                    value={title}
+                    style={narrow ? "position:static;width:100%;font-size:22px;flex:none" : ""}
+                    onInput={(e) => {
+                      edit();
+                      setTitle(e.currentTarget.value);
+                    }}
+                  />
+                </>
+              )}
               {from && (
                 <a class="bpfrom" href={`#/page/${from.bp}`} aria-label="問いの設計図に戻る" style={narrow ? "position:relative;align-self:flex-start" : ""}>
                   ← 設計図
@@ -1117,20 +1154,27 @@ export function Page({ route }: { route: Route }) {
                 </a>
               )}
               {isBp && (
-                <div class="bpbar" style={narrow ? "position:static" : ""}>
+                <div class="bpbar" style={narrow ? "position:static" : `top:26px;zoom:${1 / zm}`}>
                   <BpCount count={countOf(parts)} />
                   {bpBusy ? (
-                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "答えを組み立てています"} />
+                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "答えを作っています"} />
                   ) : (
                     <span class="bpact">
                       {parts.some((p) => p.bp && p.bp.state !== "known") && (
                         <AskConv open={pasteOpen} setOpen={setPasteOpen} convs={convList} current={sideConv} onPaste={pasteAndFill} onPick={pickAndFill} day={md} />
                       )}
-                      <Tip text={parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"} down left>
-                        <button class="btn" type="button" aria-label={parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"} onClick={() => void answer()}>
-                          答え
+                      <Tip text="分かっている部品をつないで、問いの答えにする" down left>
+                        <button class="btn" type="button" onClick={() => void answer()}>
+                          {parts.some((p) => p.key === "ans") ? "答えを作り直す" : "答えを作る"}
                         </button>
                       </Tip>
+                      {(zm < 1 || fitNow < 1) && (
+                        <Tip text={zm < 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} down left>
+                          <button class="btn q" type="button" aria-label={zm < 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} onClick={() => setZoom(zm < 1 ? 1 : fitNow)}>
+                            {zm < 1 ? "100%" : "全体"}
+                          </button>
+                        </Tip>
+                      )}
                     </span>
                   )}
                 </div>
