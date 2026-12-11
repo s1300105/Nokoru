@@ -283,6 +283,25 @@ export const MIGRATIONS: string[] = [
   -- グループ：チームのために書くノート（"item:共有の番号" か "gap:共有の番号:部品の key"）。保存するとチームに出す
   ALTER TABLE notes ADD COLUMN team_for TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- グループ：チームのノートでのテスト。結果は本人だけのもの（グループのデータには入れない）
+  CREATE TABLE team_quizzes (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,               -- 何のテストか（「はじめての人へ」や、ノートの題）
+    day TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE team_quiz_items (
+    id INTEGER PRIMARY KEY,
+    quiz_id INTEGER NOT NULL REFERENCES team_quizzes(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    items TEXT NOT NULL,               -- 元にしたチームのノート（共有の番号の JSON の並び）
+    answer TEXT,
+    verdict TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT ''
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {

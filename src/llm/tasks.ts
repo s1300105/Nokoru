@@ -758,3 +758,76 @@ export const findConflict: Task<ConflictIn, ConflictOut> = {
     return { conflict: false, point: "", aQuote: "", bQuote: "" };
   },
 };
+
+/* ───────── グループ：チームのノートでテスト（結果は本人だけ） ───────── */
+
+export interface TeamQuizIn {
+  /** チームに出されたノート（個人情報は伏せ済み） */
+  notes: { id: number; title: string; text: string }[];
+}
+export interface TeamQuizQ {
+  question: string;
+  notes: number[];
+}
+/** チームのノートを読んだ人が、中身を理解しているかを確かめる問いを 3 つまで作る */
+export const makeTeamQuiz: Task<TeamQuizIn, { items: TeamQuizQ[] }> = {
+  id: "make-team-quiz",
+  version: "make-team-quiz/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 2000,
+  system: [
+    "チームのメンバーが書いたノートがあります。これを読んだ人が、中身を本当に理解しているかを確かめる問いを作ります。答える人は、答えを自分の言葉で書きます。",
+    "- items: 問いを 3 つ（ノートが少なければ、それより少なくてよい）。",
+    "- question: 問い（60字以内、「〜のはなぜ？」「〜とはどういうこと？」など、一言では答えられない、理由や仕組みを問う形）。ノートの文をそのまま繰り返さず、理解していれば答えられる形にします。",
+    "- notes: その問いの元にしたノートの id（1〜3個）。答え合わせは、このノートの中身だけを根拠にします。",
+    "3 つの問いは、なるべく別々のことを問います。",
+  ].join("\n"),
+  user: (i) => ["ノート:", ...i.notes.map((n) => `[${n.id}] ${n.title}\n${short(n.text, 1500)}`)].join("\n"),
+  schema: obj({ items: arr(obj({ question: str(), notes: arr(int()) })) }),
+  check(json) {
+    const j = json as { items: TeamQuizQ[] };
+    if (!j || !Array.isArray(j.items)) throw new Error("bad");
+    const items = j.items
+      .filter((x) => typeof x.question === "string" && x.question.trim() && Array.isArray(x.notes))
+      .map((x) => ({ question: short(x.question, 80), notes: x.notes.filter((n) => Number.isInteger(n)).slice(0, 3) }))
+      .filter((x) => x.notes.length)
+      .slice(0, 3);
+    if (!items.length) throw new Error("bad");
+    return { items };
+  },
+  mock(i) {
+    // ノートごとに、題を「〜とはどういうこと？」の形にする
+    return {
+      items: i.notes.slice(0, 3).map((n) => ({ question: short(`${n.title.replace(/[？?。！!]+$/u, "")}とはどういうこと？`, 80), notes: [n.id] })),
+    };
+  },
+};
+
+export interface TeamGradeIn {
+  question: string;
+  answer: string;
+  /** 根拠：チームのノート（個人情報は伏せ済み） */
+  sources: { id: number; text: string }[];
+}
+/** チームのノートでの答えを、そのノートの中身だけを根拠に確かめる（gradeAnswer と同じ形。前のノートは見ない） */
+export const gradeTeamAnswer: Task<TeamGradeIn, GradeOut> = {
+  id: "grade-team-answer",
+  version: "grade-team-answer/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 3000,
+  system: [
+    "ある人が、チームのメンバーが書いたノートを読み、問いに自分の言葉で答えました。答えを、そのノート（資料）だけを根拠に確かめます。資料にないことは、正しくても間違っていても評価しません。",
+    "- verdict: ok（問いの答えの要になることが言えている）／part（一部言えている）／no（言えていない・空・的外れ）。言い回しが違っても、意味が合っていれば言えているとします。",
+    "- said: 答えのうち、資料と合っていて言えていること（短い句で、0〜3個、各30字以内）。",
+    "- missing: 問いに答えるのに要るのに、答えに足りないこと（0〜3個）。point は足りないことを短く（40字以内）、src は資料の番号、quote はそれが書いてある資料の文を一字一句そのまま（1〜2文、150字以内）。",
+    "- wrong: 答えのうち、資料と食い違うこと（0〜2個）。point は何が違うか（40字以内）、src と quote は missing と同じ。",
+    "- before: いつも null。",
+    "答えが空のときは、verdict を no にし、missing に要点を入れます。",
+  ].join("\n"),
+  user: (i) => [`問い: ${i.question}`, `答え: ${i.answer.trim() || "（分からない）"}`, "", "資料（チームのノート）:", ...i.sources.map((s) => `[${s.id}]\n${s.text}`)].join("\n"),
+  schema: gradeAnswer.schema,
+  check: (json) => ({ ...gradeAnswer.check(json), before: null }),
+  mock: (i) => ({ ...gradeAnswer.mock({ ...i, notes: [] }), before: null }),
+};

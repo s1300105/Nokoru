@@ -146,13 +146,14 @@ export async function makeBlueprint(ctx: Ctx, question: string, force = false): 
     const p = pos.get(n.id)!;
     const key = `n${n.id}`;
     if (st === "gap") {
-      const bp: Bp = { state: "gap", need: n.text, no: order.get(n.id), ask: it?.ask || `「${q}」のために知りたいです。${n.text}を、具体例を使って説明してください。` };
+      const bp: Bp = { state: "gap", need: n.text, ...(n.kind !== "know" ? { kind: n.kind } : {}), no: order.get(n.id), ask: it?.ask || `「${q}」のために知りたいです。${n.text}を、具体例を使って説明してください。` };
       parts.push({ key, kind: "gap", label: NEED_LABEL[n.kind], text: n.text, x: p.x, y: p.y, w: W, fromConv: null, bp });
     } else {
       const c = byId[it!.use - 1]!;
       const bp: Bp = {
         state: st,
         need: n.text,
+        ...(n.kind !== "know" ? { kind: n.kind } : {}),
         why: it!.why,
         src: { note: c.note, key: c.key, title: c.title, day: c.day },
         ...(st === "part" ? { no: order.get(n.id), lack: it!.lack, ask: it!.ask } : {}),
@@ -345,6 +346,7 @@ export function backToBlueprint(ctx: Ctx, noteId: number): { id: number; title: 
   const bp: Bp = {
     state: "known",
     need: p.bp.need || p.text,
+    ...(p.bp.kind ? { kind: p.bp.kind } : {}),
     note: noteId,
     src: { note: noteId, key: sums[0]!.key, title: c.title, day: c.day },
   };

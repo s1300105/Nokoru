@@ -102,3 +102,52 @@ describe("グループ", () => {
     expect(after.find((x) => x.ref === g0.ref)!.answer).toMatchObject({ by: "Cさん" });
   });
 });
+
+describe("グループ：決めたこと・地図・はじめての人へ・テスト・今週", () => {
+  it("決めることが埋まると記録され、地図・道すじ・テスト・今週に出る", async () => {
+    const t = team();
+    const ba = await makeBlueprint(t.ctx("a"), "チームの勉強会の進め方を決めたい", true);
+    const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
+    await group.share(t.as("a"), "note", ba.id);
+    await group.share(t.as("b"), "note", bb.id);
+    const gaps = await group.teamGaps(t.as("c"));
+    const dec = gaps.find((g) => g.kind === "decide" && g.count === 2)!;
+    expect(dec).toBeTruthy();
+    await group.claimGap(t.as("c"), dec.ref, true);
+    const { id: nid } = await group.writeGap(t.as("c"), dec.ref);
+    const n = getNote(t.personal("c"), nid)!;
+    updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "週1回、30分で回す。" } : p)) });
+    await group.shareTeamNote(t.as("c"), nid);
+
+    // 決めたこと：2人の設計図それぞれに、C さんのノートを根拠に
+    const ds = group.decisionList(t.as("a"));
+    expect(ds.length).toBe(2);
+    expect(ds[0]).toMatchObject({ text: "週1回、30分で回す。", by: "Cさん", basis: { title: dec.text } });
+    // 埋まったあとも「決めること」の印が残る
+    const part = getNote(t.personal("a"), ba.id)!.parts.find((p) => p.bp?.team)!;
+    expect(part.bp!.kind).toBe("decide");
+
+    // 共有の地図：近い設計図は同じ円に、2人ぶん
+    const m = group.teamMap(t.as("a"));
+    expect(m.clusters[0]!.members).toEqual(expect.arrayContaining(["Aさん", "Bさん"]));
+    expect(m.clusters[0]!.items.filter((x) => x.kind === "bp").length).toBe(2);
+
+    // はじめての人へ：ノートだけを番号つきで
+    const path = group.newcomerPath(t.as("b"));
+    expect(path.flatMap((x) => x.notes).map((x) => x.no)).toEqual([1]);
+
+    // テスト：結果は本人の個人のデータにだけ入る
+    const q = await group.startTeamQuiz(t.as("b"), null);
+    const quiz = group.getTeamQuiz(t.as("b"), q.id);
+    expect(quiz.items.length).toBe(1);
+    const r = await group.answerTeamItem(t.as("b"), quiz.items[0]!.id, "週1回、30分");
+    expect(r.verdict).not.toBeNull();
+    expect(group.myTeamQuizzes(t.as("b")).length).toBe(1);
+    expect(group.myTeamQuizzes(t.as("a")).length).toBe(0);
+    expect(() => group.getTeamQuiz(t.as("a"), q.id)).toThrow();
+
+    // 今週：数と一覧
+    const w = group.teamWeek(t.as("a"));
+    expect(w.counts).toMatchObject({ bp: 2, note: 1, gaps: 1, decisions: 2 });
+  });
+});

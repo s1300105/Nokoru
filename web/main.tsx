@@ -15,6 +15,7 @@ import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
 import { Conflicts, Gaps, Item, Shelf } from "./screens/Group";
+import { Decisions, Path, TeamMap, TeamTest, TeamWeek } from "./screens/Group2";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -31,8 +32,12 @@ const NAV: [string, string, string][] = [
 /** グループ（プロジェクト）のメニュー */
 const NAV_G: [string, string, string][] = [
   ["g", "共有の棚", "#/g"],
+  ["g/map", "共有の地図", "#/g/map"],
   ["g/gaps", "チームの？", "#/g/gaps"],
   ["g/conflicts", "食い違い", "#/g/conflicts"],
+  ["g/decisions", "決めたこと", "#/g/decisions"],
+  ["g/path", "はじめての人へ", "#/g/path"],
+  ["g/week", "今週", "#/g/week"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
@@ -94,7 +99,7 @@ const SKIN: Record<string, string> = {
 
 function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: () => void }) {
   const group = at === "g";
-  const gAt = sub === "gaps" || sub === "conflicts" ? `g/${sub}` : "g";
+  const gAt = sub === "test" ? "g/path" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
   const on = (k: string) =>
     group ? k === gAt : k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
   return (
@@ -209,8 +214,16 @@ function App() {
       screen = <Ask />;
       break;
     case "g":
-      screen =
-        route.path[1] === "item" ? <Item route={route} /> : route.path[1] === "gaps" ? <Gaps /> : route.path[1] === "conflicts" ? <Conflicts /> : <Shelf />;
+      screen = {
+        item: <Item route={route} />,
+        map: <TeamMap />,
+        gaps: <Gaps />,
+        conflicts: <Conflicts />,
+        decisions: <Decisions />,
+        path: <Path />,
+        test: <TeamTest route={route} />,
+        week: <TeamWeek />,
+      }[route.path[1] ?? ""] ?? <Shelf />;
       break;
     default:
       screen = <Home route={route} />;

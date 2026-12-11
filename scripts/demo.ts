@@ -163,7 +163,13 @@ for (const [m, d, q] of [
   const bp = await makeBlueprint(mctx(m, d), q, true);
   await group.share(as(m, d), "note", bp.id, {});
 }
-console.log(`  グループ：出したもの ${group.shelf(as("a", 0)).length} 件、食い違い ${group.conflictList(as("a", 0)).length} 件、チームの？ ${(await group.teamGaps(as("a", 0))).length} か所`);
+// C さんが、A・B さんの設計図の「決めること」を調べて決めた（決めたことに残る）
+const dec = (await group.teamGaps(as("c", 1))).find((g) => g.kind === "decide" && g.count > 1);
+if (dec) {
+  await group.claimGap(as("c", 1), dec.ref, true);
+  await write("c", 1, (await group.writeGap(as("c", 1), dec.ref)).id, "週1回、30分。毎回1人が、AI に聞いたことを1つ持ってきて話す。");
+}
+console.log(`  グループ：出したもの ${group.shelf(as("a", 0)).length} 件、食い違い ${group.conflictList(as("a", 0)).length} 件、チームの？ ${(await group.teamGaps(as("a", 0))).length} か所、決めたこと ${group.decisionList(as("a", 0)).length} 件`);
 
 const app = await createApp({ db, llm, today: () => day0, group: gdb, personal });
 const port = config.port;

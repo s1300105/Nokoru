@@ -67,6 +67,8 @@ export interface Bp {
   note?: number;
   /** 外の AI との会話の中で見つけた、この ？ の手がかりの文（ノートにするとき渡す） */
   fill?: { quote: string; conv: BpConv };
+  /** 要るものの種類（決めること・材料。知ることは付けない）。埋まったあとも残す */
+  kind?: "decide" | "material";
   /** チームのメンバーのノートで埋まったとき：誰の、どの共有か */
   team?: { by: string; item: number };
 }
@@ -106,6 +108,7 @@ export function cleanBp(v: unknown): Bp | undefined {
   const f = o.fill as Record<string, unknown> | undefined;
   const fc = f && typeof f === "object" ? cleanConv(f.conv) : undefined;
   if (fc && cut(f!.quote, 400)) bp.fill = { quote: cut(f!.quote, 400), conv: fc };
+  if (o.kind === "decide" || o.kind === "material") bp.kind = o.kind;
   const tm = o.team as Record<string, unknown> | undefined;
   if (tm && typeof tm === "object" && cut(tm.by, 40) && Number.isInteger(Number(tm.item)) && Number(tm.item) > 0) bp.team = { by: cut(tm.by, 40), item: Number(tm.item) };
   return bp;

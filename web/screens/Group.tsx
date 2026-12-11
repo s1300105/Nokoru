@@ -50,6 +50,7 @@ interface Gap {
   ref: string;
   text: string;
   label: string;
+  kind: "decide" | "material" | null;
   holders: { by: string; mine: boolean; item: number; title: string }[];
   count: number;
   taker: string | null;
@@ -57,7 +58,7 @@ interface Gap {
   answer: Ref | null;
 }
 
-function useLoad<T>(url: string) {
+export function useLoad<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   const load = async () => {
@@ -75,7 +76,7 @@ function useLoad<T>(url: string) {
   return { data, err, load };
 }
 
-const frame = (title: string, body: ComponentChildren, up?: [string, string]) => (
+export const frame = (title: string, body: ComponentChildren, up?: [string, string]) => (
   <>
     <Crumb up={up} here={up ? title : undefined} />
     <div class="wpage">
@@ -85,7 +86,7 @@ const frame = (title: string, body: ComponentChildren, up?: [string, string]) =>
   </>
 );
 
-const run = async (f: () => Promise<unknown>, after?: () => unknown) => {
+export const run = async (f: () => Promise<unknown>, after?: () => unknown) => {
   try {
     await f();
     await after?.();
@@ -191,6 +192,13 @@ export function Item({ route }: { route: Route }) {
         </span>
         <span style="flex:1" />
         <TakeActs r={row} reload={load} />
+        {d.kind === "note" && !d.mine && (
+          <Tip text="このノートで、自分の理解を確かめる（結果は自分だけ）" left>
+            <button class="btn" type="button" onClick={() => run(async () => go(`#/g/test/${(await api.post<{ id: number }>("/api/group/tests", { items: [d.id] })).id}`))}>
+              テスト
+            </button>
+          </Tip>
+        )}
       </div>
       {d.memo && <p class="gmemo">「{d.memo}」</p>}
       {d.answers && (
@@ -264,6 +272,7 @@ export function Gaps() {
                   ？
                 </i>
                 {g.text}
+                {g.kind && <span class="gk gkn">{g.kind === "decide" ? "決めること" : "材料"}</span>}
               </span>
               <span class="gm">
                 {g.holders.map((h, i) => (

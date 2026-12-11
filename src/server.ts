@@ -415,6 +415,20 @@ export async function createApp(deps: AppDeps) {
     void res.json(group.judge(gctx(), num(req.params.id), String(req.body?.verdict ?? ""), String(req.body?.memo ?? ""))),
   );
 
+  app.get("/api/group/map", (_req, res) => void res.json(group.teamMap(gctx())));
+  app.get("/api/group/decisions", (_req, res) => void res.json(group.decisionList(gctx())));
+  app.get("/api/group/path", (_req, res) => void res.json(group.newcomerPath(gctx())));
+  app.get("/api/group/week", (_req, res) => void res.json(group.teamWeek(gctx())));
+  app.get("/api/group/tests", (_req, res) => void res.json(group.myTeamQuizzes(gctx())));
+  app.post("/api/group/tests", async (req, res) => {
+    const ids = Array.isArray(req.body?.items) ? (req.body.items as unknown[]).map(num) : null;
+    res.json(await group.startTeamQuiz(gctx(), ids));
+  });
+  app.get("/api/group/tests/:id", (req, res) => void res.json(group.getTeamQuiz(gctx(), num(req.params.id))));
+  app.post("/api/group/tests/items/:id/answer", async (req, res) =>
+    void res.json(await group.answerTeamItem(gctx(), num(req.params.id), String(req.body?.answer ?? ""))),
+  );
+
   app.use("/api", (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
   app.get("/{*rest}", (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
 
