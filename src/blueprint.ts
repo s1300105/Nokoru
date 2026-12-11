@@ -2,7 +2,7 @@ import type { Ctx } from "./convs/importer.js";
 import { readTurns, ref } from "./convs/store.js";
 import { maskPii } from "./convs/pii.js";
 import { dot, embedder, fromBlob } from "./embed.js";
-import { composeAnswer, decompose, fillGaps, matchNeeds, type MatchItem, type Need } from "./llm/tasks.js";
+import { composeAnswer, decompose, fillGaps, matchNeeds, type DecomposeOut, type Goal, type MatchItem, type Need, type NeedKind } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { UserError } from "./map.js";
 import { BLUEPRINT, createNote, ensurePartEmbs, getNote, kindName, updateNote, type Bp, type BpConv, type PartIn } from "./notes.js";
@@ -81,14 +81,28 @@ function learnOrder(needs: Need[], states: Map<number, MatchItem["state"]>): Map
 
 const md = (day: string) => (day ? `${day.slice(5, 7)}/${day.slice(8, 10)}` : "");
 
-export async function makeBlueprint(ctx: Ctx, question: string): Promise<{ id: number }> {
+/** 問いの部品の名前で、何をしたいかを残す（まとめるときに使う） */
+const GOAL_LABEL: Record<Goal, string> = { know: "知りたい", make: "作りたい", decide: "決めたい" };
+export const goalOf = (label: string): Goal => (Object.entries(GOAL_LABEL).find(([, v]) => v === label)?.[0] as Goal | undefined) ?? "know";
+/** ？ の部品の名前（知ることは「？」のまま） */
+const NEED_LABEL: Record<NeedKind, string> = { know: "", decide: "決めること", material: "材料" };
+
+/** 1回 AI に聞けば済む疑問だったとき（画面は「それでも作る」を出す） */
+export class SimpleAsk extends Error {}
+// 「それでも作る」で同じ問いをもう一度送られたら、分けた結果を使い回す（AI を呼び直さない）
+let lastSplit: { q: string; out: DecomposeOut } | null = null;
+
+export async function makeBlueprint(ctx: Ctx, question: string, force = false): Promise<{ id: number }> {
   const q = question.replace(/\s+/g, " ").trim();
   if (!q) throw new UserError("問いを書いてください。");
   if (q.length > 200) throw new UserError("問いは200字以内にしてください。");
   const { db, llm } = ctx;
   const e = embedder();
 
-  const { needs } = await llm.run(decompose, { question: q });
+  const split = force && lastSplit?.q === q ? lastSplit.out : await llm.run(decompose, { question: q });
+  lastSplit = { q, out: split };
+  if (split.simple && !force) throw new SimpleAsk("1回聞けば済みそうです");
+  const { needs, goal } = split;
   await ensurePartEmbs(db);
   const pool = candidates(ctx);
   const nvs = await e.embed(needs.map((n) => n.text));
@@ -96,6 +110,7 @@ export async function makeBlueprint(ctx: Ctx, question: string): Promise<{ id: n
   const byId: Cand[] = [];
   const asked = needs.map((n, i) => ({
     id: n.id,
+    kind: n.kind,
     text: n.text,
     cands: pool
       .map((c) => ({ c, s: dot(c.v, nvs[i]!) }))
@@ -123,7 +138,7 @@ export async function makeBlueprint(ctx: Ctx, question: string): Promise<{ id: n
   const order = learnOrder(needs, states);
   const pos = layout(needs);
 
-  const parts: PartIn[] = [{ key: "q", kind: "q", label: "問い", text: q, x: -QW / 2, y: -H / 2, w: QW, fromConv: null }];
+  const parts: PartIn[] = [{ key: "q", kind: "q", label: GOAL_LABEL[goal], text: q, x: -QW / 2, y: -H / 2, w: QW, fromConv: null }];
   const links: Link[] = [];
   for (const n of needs) {
     const it = got.get(n.id);
@@ -131,8 +146,8 @@ export async function makeBlueprint(ctx: Ctx, question: string): Promise<{ id: n
     const p = pos.get(n.id)!;
     const key = `n${n.id}`;
     if (st === "gap") {
-      const bp: Bp = { state: "gap", need: n.text, no: order.get(n.id), ask: it?.ask || `「${q}」を理解したいです。${n.text}を、具体例を使って説明してください。` };
-      parts.push({ key, kind: "gap", label: "", text: n.text, x: p.x, y: p.y, w: W, fromConv: null, bp });
+      const bp: Bp = { state: "gap", need: n.text, no: order.get(n.id), ask: it?.ask || `「${q}」のために知りたいです。${n.text}を、具体例を使って説明してください。` };
+      parts.push({ key, kind: "gap", label: NEED_LABEL[n.kind], text: n.text, x: p.x, y: p.y, w: W, fromConv: null, bp });
     } else {
       const c = byId[it!.use - 1]!;
       const bp: Bp = {
@@ -257,7 +272,8 @@ export async function buildAnswer(ctx: Ctx, noteId: number): Promise<{ text: str
     .filter((p) => p.bp && p.bp.state !== "known")
     .map((p) => (p.bp!.state === "gap" ? p.bp!.need || p.text : `${p.bp!.need || p.text}（${p.bp!.lack ?? "一部だけ"}）`));
   if (!parts.length) throw new UserError("答えに使える部品がまだありません。先に ？ を埋めてください。");
-  const { answer, missing } = await llm.run(composeAnswer, { question: q0(n), parts, gaps });
+  const goal = goalOf(n.parts.find((p) => p.key === "q")?.label ?? "");
+  const { answer, missing } = await llm.run(composeAnswer, { question: q0(n), goal, parts, gaps });
   logReaction(db, {
     stype: "blueprint-answer",
     target: ref("n", noteId),

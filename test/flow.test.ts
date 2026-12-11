@@ -12,7 +12,7 @@ import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
 import { BLUEPRINT, cleanBp, createNote, getNote, listNotes, saveNote, updateNote, type PartIn } from "../src/notes.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "../src/quiz.js";
-import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "../src/blueprint.js";
+import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap, SimpleAsk } from "../src/blueprint.js";
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
 import { MIGRATIONS, openDb } from "../src/db.js";
@@ -430,6 +430,27 @@ describe("問いの設計図", () => {
     await saveNote(ctx, id);
     const second = getNote(ctx.db, (await makeBlueprint(ctx, "円高はなぜ株価に効く？")).id)!;
     expect(second.parts.every((p) => !p.bp?.src || p.bp.src.note === old)).toBe(true);
+    ctx.db.close();
+  });
+
+  it("問いの設計図：1回聞けば済む疑問は止め、作りたい・決めたいときは決めることと材料にも分ける", async () => {
+    const ctx = setup();
+    // ふつうの疑問：作らずに知らせる。「それでも作る」なら作る（何をしたいかは「知りたい」）
+    await expect(makeBlueprint(ctx, "円高とは？")).rejects.toBeInstanceOf(SimpleAsk);
+    const plain = getNote(ctx.db, (await makeBlueprint(ctx, "円高とは？", true)).id)!;
+    expect(plain.parts.find((p) => p.key === "q")!.label).toBe("知りたい");
+    // 作りたい：問いの部品に「作りたい」、？ には 決めること・材料 も入る
+    const make = getNote(ctx.db, (await makeBlueprint(ctx, "家計簿アプリを作りたい")).id)!;
+    expect(make.parts.find((p) => p.key === "q")!.label).toBe("作りたい");
+    const labels = make.parts.filter((p) => p.kind === "gap").map((p) => p.label);
+    expect(labels).toContain("決めること");
+    expect(labels).toContain("材料");
+    // 決めることの ？ には、選べる道と目安を聞く質問
+    const decide = make.parts.find((p) => p.label === "決めること")!;
+    expect(decide.bp!.ask).toContain("選ぶときの目安");
+    // 決めたい
+    const dec = getNote(ctx.db, (await makeBlueprint(ctx, "自分に合う積み立て方を決めたい")).id)!;
+    expect(dec.parts.find((p) => p.key === "q")!.label).toBe("決めたい");
     ctx.db.close();
   });
 

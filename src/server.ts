@@ -13,7 +13,7 @@ import { parseFile, parsePaste } from "./convs/parse.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
-import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "./blueprint.js";
+import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap, SimpleAsk } from "./blueprint.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
@@ -282,7 +282,14 @@ export async function createApp(deps: AppDeps) {
     res.json({ ok: true });
   });
   app.get("/api/blueprints", (_req, res) => void res.json(listBlueprints(ctx())));
-  app.post("/api/blueprints", async (req, res) => void res.json(await makeBlueprint(ctx(), String(req.body?.question ?? ""))));
+  app.post("/api/blueprints", async (req, res) => {
+    try {
+      res.json(await makeBlueprint(ctx(), String(req.body?.question ?? ""), req.body?.force === true));
+    } catch (e) {
+      if (!(e instanceof SimpleAsk)) throw e;
+      res.json({ simple: true });
+    }
+  });
   app.post("/api/blueprints/:id/fill", async (req, res) => void res.json(await fillFromConv(ctx(), num(req.params.id), num(req.body?.conv))));
   app.post("/api/blueprints/:id/note", (req, res) => void res.json(noteFromGap(ctx(), num(req.params.id), String(req.body?.key ?? ""))));
   app.post("/api/blueprints/:id/answer", async (req, res) => void res.json(await buildAnswer(ctx(), num(req.params.id))));

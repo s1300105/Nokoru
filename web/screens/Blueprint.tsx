@@ -4,9 +4,13 @@ import { go } from "../route";
 import { Busy, Crumb, Tip, toast } from "../ui";
 
 /**
- * 問いの設計図：問いを入れると、答えを理解するのに要る知識に分け、
+ * 問いの設計図：深く知りたいこと・作りたいもの・決めたいことを入れると、要るもの（知ること・決めること・材料）に分け、
  * これまで整理したノートの部品のどれが使えるかを照らし合わせて、紙の上に組む（組んだあとはノート作成の紙で開く）。
+ * 1回 AI に聞けば済む疑問なら作らずに知らせる（それでも作ることはできる）。
  */
+
+/** 使いどころを見せる例（押すと入る） */
+const EXAMPLES = ["家計簿アプリを作りたい", "自分に合う積み立て方を決めたい", "円高と株価の関係を説明できるようになりたい"];
 
 interface Row {
   id: number;
@@ -20,15 +24,21 @@ export function Ask() {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [simple, setSimple] = useState(false);
   useEffect(() => {
     api.get<Row[]>("/api/blueprints").then(setRows).catch(() => setRows([]));
   }, []);
-  const make = async () => {
+  const make = async (force = false) => {
     if (!q.trim() || busy) return;
     setBusy(true);
     try {
-      const r = await api.post<{ id: number }>("/api/blueprints", { question: q.trim() });
-      track("blueprint", "make");
+      const r = await api.post<{ id?: number; simple?: boolean }>("/api/blueprints", { question: q.trim(), force });
+      if (r.simple || !r.id) {
+        setSimple(true);
+        setBusy(false);
+        return;
+      }
+      track("blueprint", force ? "make-anyway" : "make");
       go(`#/page/${r.id}`);
     } catch (e) {
       toast((e as Error).message);
@@ -42,22 +52,38 @@ export function Ask() {
         <h1 class="h1">問いの設計図</h1>
         <div class="askf">
           <label for="ask-q" class="sh">
-            今の問い
+            じっくり取り組みたいこと
           </label>
+          <div class="exs" role="group" aria-label="例">
+            {EXAMPLES.map((x) => (
+              <button key={x} type="button" disabled={busy} onClick={() => (setQ(x), setSimple(false))}>
+                {x}
+              </button>
+            ))}
+          </div>
           <textarea
             id="ask-q"
             rows={3}
             maxLength={200}
-            placeholder="例：円高が進むと、日経平均はどのくらい下がる？"
+            placeholder="作りたいもの・決めたいこと・深く知りたいこと"
             value={q}
             disabled={busy}
-            onInput={(e) => setQ(e.currentTarget.value)}
+            onInput={(e) => (setQ(e.currentTarget.value), setSimple(false))}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void make();
             }}
           />
           {busy ? (
             <Busy text="これまで整理したことと照らし合わせています" />
+          ) : simple ? (
+            <div class="simple" role="status">
+              <span>これは、ふつうに AI に聞けば十分そうです</span>
+              <Tip text="要るものに分けて、設計図にする" down left>
+                <button class="btn" type="button" onClick={() => void make(true)}>
+                  それでも作る
+                </button>
+              </Tip>
+            </div>
           ) : (
             <button class="btn pri" type="button" disabled={!q.trim()} onClick={() => void make()} style="align-self:flex-start;min-height:42px;padding:0 20px">
               設計図を作る

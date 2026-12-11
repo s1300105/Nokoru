@@ -12,6 +12,7 @@ const str = (description?: string): Json => (description ? { type: "string", des
 const int = (): Json => ({ type: "integer" });
 const arr = (items: Json): Json => ({ type: "array", items });
 const oneOf = (values: readonly string[]): Json => ({ type: "string", enum: [...values] });
+const bool = (): Json => ({ type: "boolean" });
 
 export interface Task<I, O> {
   id: string;
@@ -231,63 +232,104 @@ export const judge: Task<JudgeIn, JudgeOut> = {
 export interface DecomposeIn {
   question: string;
 }
+/** 何をしたいか：知りたい（深く理解したい）・作りたい・決めたい */
+export const GOALS = ["know", "make", "decide"] as const;
+export type Goal = (typeof GOALS)[number];
+/** 分けたものの種類：知ること（理解すること）・決めること・材料（用意するもの） */
+export const NEED_KINDS = ["know", "decide", "material"] as const;
+export type NeedKind = (typeof NEED_KINDS)[number];
 export interface Need {
   id: number;
+  kind: NeedKind;
   text: string;
   why: string;
   /** つながる先。0 は問いそのもの、ほかは別の Need の id（その前提になる） */
   to: number;
   label: string;
 }
+const KIND_NAME: Record<NeedKind, string> = { know: "知ること", decide: "決めること", material: "材料" };
+const GOAL_NAME: Record<Goal, string> = { know: "深く理解したい", make: "作りたい", decide: "決めたい" };
+
+export interface DecomposeOut {
+  /** 1回 AI に聞けば済む、ふつうの疑問か */
+  simple: boolean;
+  goal: Goal;
+  needs: Need[];
+}
 /**
- * 問いを、答えを理解するのに要る知識に分ける。
- * 本人のノートはまだ見せない（すでに知っていることに引っぱられて、要る知識を見落とさないように）。
+ * 問い（深く知りたいこと・作りたいもの・決めたいこと）を、要るもの（知ること・決めること・材料）に分ける。
+ * 1回聞けば済む疑問かどうかも見る。本人のノートはまだ見せない（すでに知っていることに引っぱられて、見落とさないように）。
  */
-export const decompose: Task<DecomposeIn, { needs: Need[] }> = {
+export const decompose: Task<DecomposeIn, DecomposeOut> = {
   id: "decompose",
-  version: "decompose/1",
+  version: "decompose/2",
   heavy: true,
   effort: "medium",
   maxTokens: 3000,
   system: [
-    "ある人が新しい問いを持っています。その答えを本人が自分で理解できるようになるために、理解しておくべき知識を分けて並べます。答えそのものは書きません。",
+    "ある人が、じっくり取り組みたいことを書きました。深く理解したいこと、何かを作りたいこと、何かを決めたいことのどれかです。本人が自分で答えにたどりつけるように、要るものを分けて並べます。答えそのものは書きません。",
+    "- simple: AI に1回聞けば答えが分かる、ふつうの疑問（言葉の意味、一つの事実、手順が一つで済むもの など）なら true。いくつもの知識を組み合わせて考える必要がある、作る・決めるために考えることが多い、なら false。simple でも needs は作ります。",
+    "- goal: know＝深く理解したい／make＝何かを作りたい／decide＝何かを決めたい（選びたい）。",
     "- needs: 4〜7件。答えに直接要るものと、その前提になるものを含めます。",
     "- id: 1 から順の番号。",
-    "- text: 理解すべきことを、短い問いの形で（40字以内。例：1円の円高で、輸出企業の利益はどれくらい変わる？）。",
+    "- kind: know＝理解しておくこと／decide＝本人が決めておくこと（例：誰に使ってもらうか、いくらまで出せるか）／material＝用意するもの（データ・道具・お金・時間 など）。goal が know なら、ほとんど know にします。make と decide では、決めることと材料も入れます。",
+    "- text: 短い問いの形で（40字以内。例：1円の円高で、輸出企業の利益はどれくらい変わる？／誰に使ってもらう？／過去10年の為替のデータはどこで手に入る？）。",
     "- why: なぜそれが要るかを1文で（40字以内）。",
-    "- to: その知識がつながる先。問いに直接つながるなら 0、別の知識の前提なら、その知識の id。",
-    "- label: つながる先への線に書く言葉（12字以内。例：だから、どのくらい効く？、ただし）。",
-    "一般的な教科書の章立てではなく、この問いに答えるのに本当に要るものだけにします。やさしい日本語で。",
+    "- to: それがつながる先。問いに直接つながるなら 0、別のものの前提なら、その id。",
+    "- label: つながる先への線に書く言葉（12字以内。例：だから、どのくらい効く？、ただし、先に決める、使う）。",
+    "一般的な教科書の章立てではなく、この問いに本当に要るものだけにします。やさしい日本語で。",
   ].join("\n"),
-  user: (i) => `問い: ${i.question}`,
-  schema: obj({ needs: arr(obj({ id: int(), text: str(), why: str(), to: int(), label: str() })) }),
+  user: (i) => `取り組みたいこと: ${i.question}`,
+  schema: obj({
+    simple: bool(),
+    goal: oneOf(GOALS),
+    needs: arr(obj({ id: int(), kind: oneOf(NEED_KINDS), text: str(), why: str(), to: int(), label: str() })),
+  }),
   check(json) {
-    const j = json as { needs: Need[] };
+    const j = json as DecomposeOut;
     if (!j || !Array.isArray(j.needs) || !j.needs.length) throw new Error("bad");
     const ids = new Set(j.needs.map((n) => n.id));
     const needs = j.needs.slice(0, 7).map((n) => ({
       id: n.id,
+      kind: NEED_KINDS.includes(n.kind) ? n.kind : "know",
       text: short(String(n.text), 60),
       why: short(String(n.why ?? ""), 60),
       // ない先や自分自身を指していたら、問いにつなぐ
       to: n.to !== n.id && ids.has(n.to) ? n.to : 0,
       label: short(String(n.label ?? ""), 16),
     }));
-    return { needs };
+    return { simple: j.simple === true, goal: GOALS.includes(j.goal) ? j.goal : "know", needs };
   },
   mock(i) {
     const q = i.question.replace(/[？?。！!\s]+$/u, "");
+    // 言葉の意味だけを聞く短い疑問は、1回聞けば済むものとみなす
+    const simple = /とは$|って何$|の意味$/.test(q) || q.length <= 8;
+    const goal: Goal = /作りたい|作る|作れ/.test(q) ? "make" : /決めたい|選びたい|どれがいい|どっちがいい/.test(q) ? "decide" : "know";
     // 漢字・カタカナの続き（2字以上）を、問いの中の言葉として使う
     const words = [...new Set(q.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? [])].slice(0, 2);
     const a = words[0] ?? q;
     const b = words[1] ?? a;
+    if (goal !== "know")
+      return {
+        simple,
+        goal,
+        needs: [
+          { id: 1, kind: "decide", text: goal === "make" ? "誰に使ってもらう？" : "何をいちばん大事にする？", why: "ここが決まらないと先に進めないから", to: 0, label: "先に決める" },
+          { id: 2, kind: "know", text: `${a}の仕組み`, why: "どう動くかが分からないと作れないから", to: 0, label: "だから" },
+          { id: 3, kind: "material", text: `${b}に要るデータや道具は？`, why: "用意しないと始められないから", to: 2, label: "使う" },
+          { id: 4, kind: "decide", text: "どこまでを最初にやる？", why: "全部は一度にできないから", to: 1, label: "そのうえで" },
+          { id: 5, kind: "know", text: "うまくいかないのはどんなとき？", why: "つまずきを先に知っておくため", to: 0, label: "ただし" },
+        ],
+      };
     return {
+      simple,
+      goal,
       needs: [
-        { id: 1, text: `${a}とは何か`, why: "問いの出発点になる言葉だから", to: 0, label: "まず" },
-        { id: 2, text: `${a}が${b}に効く仕組み`, why: "どうつながるかが答えの中心だから", to: 0, label: "だから" },
-        { id: 3, text: `${b}はどう決まるのか`, why: "仕組みを考える前提になるから", to: 2, label: "前提" },
-        { id: 4, text: "どんなときに当てはまらないか", why: "いつも同じとは限らないから", to: 0, label: "ただし" },
-        { id: 5, text: "どのくらいの大きさで効くのか", why: "問いが「どのくらい」を聞いているから", to: 2, label: "どのくらい？" },
+        { id: 1, kind: "know", text: `${a}とは何か`, why: "問いの出発点になる言葉だから", to: 0, label: "まず" },
+        { id: 2, kind: "know", text: `${a}が${b}に効く仕組み`, why: "どうつながるかが答えの中心だから", to: 0, label: "だから" },
+        { id: 3, kind: "know", text: `${b}はどう決まるのか`, why: "仕組みを考える前提になるから", to: 2, label: "前提" },
+        { id: 4, kind: "know", text: "どんなときに当てはまらないか", why: "いつも同じとは限らないから", to: 0, label: "ただし" },
+        { id: 5, kind: "know", text: "どのくらいの大きさで効くのか", why: "問いが「どのくらい」を聞いているから", to: 2, label: "どのくらい？" },
       ],
     };
   },
@@ -295,7 +337,7 @@ export const decompose: Task<DecomposeIn, { needs: Need[] }> = {
 
 export interface MatchIn {
   question: string;
-  needs: { id: number; text: string; cands: { id: number; from: string; text: string; sim: number }[] }[];
+  needs: { id: number; kind: NeedKind; text: string; cands: { id: number; from: string; text: string; sim: number }[] }[];
   /** mock で使う目安（埋め込みの近さ） */
   th: { known: number; part: number };
 }
@@ -311,17 +353,17 @@ export interface MatchItem {
 /** 要る知識ごとに、本人のノートの部品で足りるかを判定し、足りないところは外の AI に聞く質問を作る */
 export const matchNeeds: Task<MatchIn, { items: MatchItem[] }> = {
   id: "match-needs",
-  version: "match-needs/1",
+  version: "match-needs/2",
   heavy: true,
   effort: "medium",
   maxTokens: 4000,
   system: [
-    "ある人が新しい問いを持っています。答えを理解するのに要る知識ごとに、本人が自分のノートに書いてきた部品（候補）が使えるかを判定します。",
-    "- state: known＝候補の中身だけで、その知識を理解していると言える／part＝関係はあるが、一部が足りない／gap＝使える候補がない。迷ったら厳しいほうにします。",
+    "ある人が、じっくり取り組みたいことを持っています。要るもの（知ること・決めること・材料）ごとに、本人が自分のノートに書いてきた部品（候補）が使えるかを判定します。",
+    "- state: known＝候補の中身だけで、知ることなら理解していると、決めることなら決めてあると、材料なら用意のしかたが分かっていると言える／part＝関係はあるが、一部が足りない／gap＝使える候補がない。迷ったら厳しいほうにします。",
     "- use: known と part のとき、使う候補の id。gap なら 0。",
     "- why: known と part のとき、その候補が使える理由を、候補の言葉を引いて1文で（40字以内）。gap なら空。",
     "- lack: part のとき、足りないことを1文で（40字以内）。それ以外は空。",
-    "- ask: part と gap のとき、本人が ChatGPT や Claude などに聞く質問（150字以内）。本人がすでに理解していること（known の候補）があれば「〜は分かっています。」と前置きし、そのうえで足りない点だけを具体的に聞きます。known なら空。",
+    "- ask: part と gap のとき、本人が ChatGPT や Claude などに聞く質問（150字以内）。本人がすでに理解していること（known の候補）があれば「〜は分かっています。」と前置きし、そのうえで足りない点だけを具体的に聞きます。決めることなら、選べる道と、選ぶときの目安を聞きます。材料なら、どこでどう用意するかを聞きます。known なら空。",
     "候補は本人が書いたものです。書いていないことを補って known にはしません。同じ候補を2つの知識に使いません。",
   ].join("\n"),
   user: (i) =>
@@ -329,7 +371,7 @@ export const matchNeeds: Task<MatchIn, { items: MatchItem[] }> = {
       `問い: ${i.question}`,
       "",
       ...i.needs.map((n) =>
-        [`[知識 ${n.id}] ${n.text}`, ...(n.cands.length ? n.cands.map((c) => `  - 候補 ${c.id}（${c.from}）：${short(c.text, 240)}`) : ["  - 候補なし"])].join("\n"),
+        [`[${KIND_NAME[n.kind]} ${n.id}] ${n.text}`, ...(n.cands.length ? n.cands.map((c) => `  - 候補 ${c.id}（${c.from}）：${short(c.text, 240)}`) : ["  - 候補なし"])].join("\n"),
       ),
     ].join("\n"),
   schema: obj({ items: arr(obj({ need: int(), state: oneOf(["known", "part", "gap"]), use: int(), why: str(), lack: str(), ask: str() })) }),
@@ -354,7 +396,14 @@ export const matchNeeds: Task<MatchIn, { items: MatchItem[] }> = {
           use: state === "gap" ? 0 : c!.id,
           why: state === "gap" ? "" : `「${short(c!.text, 24)}」と書いているから`,
           lack: state === "part" ? `${short(n.text, 30)}までは書いていない` : "",
-          ask: state === "known" ? "" : `${pre}「${i.question}」を理解したいです。${n.text}を、具体例を1つ使って説明してください。`,
+          ask:
+            state === "known"
+              ? ""
+              : n.kind === "decide"
+                ? `${pre}「${i.question}」のために、${n.text.replace(/[？?]$/, "")}を決めたいです。選べる道と、選ぶときの目安を教えてください。`
+                : n.kind === "material"
+                  ? `${pre}「${i.question}」のために、${n.text.replace(/[？?]$/, "")}を用意したいです。どこでどう用意すればいいか教えてください。`
+                  : `${pre}「${i.question}」を理解したいです。${n.text}を、具体例を1つ使って説明してください。`,
         };
       }),
     };
@@ -436,6 +485,7 @@ export const fillGaps: Task<FillIn, { items: FillItem[] }> = {
 
 export interface AnswerIn {
   question: string;
+  goal: Goal;
   /** 紙の上の部品。to はつながる先（0 は問い）、label は線の言葉 */
   parts: { id: number; kind: string; text: string; to: number; label: string }[];
   /** まだ分からないこと */
@@ -444,19 +494,19 @@ export interface AnswerIn {
 /** 本人が整理した部品だけを、線のつながりに沿って組み合わせ、問いへの答えにする */
 export const composeAnswer: Task<AnswerIn, { answer: string; missing: string }> = {
   id: "compose-answer",
-  version: "compose-answer/1",
+  version: "compose-answer/2",
   heavy: true,
   effort: "medium",
   maxTokens: 3000,
   system: [
     "ある人が、自分で整理した部品を紙の上で線でつなぎ、問いに答えようとしています。部品を組み合わせて、問いへの答えを組み立てます。",
-    "- answer: 問いへの答えを3〜6文で（400字以内。「〜する。」「〜だ。」の形）。部品の中身だけを使い、線の言葉（まず・だから・ただし など）が示すつながりに沿って並べます。部品に書いていないことは足しません。",
+    "- answer: 問いへの答えを3〜6文で（400字以内。「〜する。」「〜だ。」の形）。作りたいときは、何をどの順に作るかの筋道を、決めたいときは、どれを選ぶかとその理由を書きます。部品の中身だけを使い、線の言葉（まず・だから・ただし など）が示すつながりに沿って並べます。部品に書いていないことは足しません。",
     "- missing: まだ分からないことがあって言い切れない点があれば、何が分かれば言えるかを1文で（80字以内）。なければ空。",
     "部品がたりなくて答えにならないときは、言えるところまでを answer に書き、残りを missing に書きます。",
   ].join("\n"),
   user: (i) =>
     [
-      `問い: ${i.question}`,
+      `問い: ${i.question}（${GOAL_NAME[i.goal]}）`,
       "",
       "部品:",
       ...i.parts.map((p) => `- [${p.id}] ${p.kind}：${short(p.text, 300)}${p.to >= 0 ? `　→ ${p.to ? `[${p.to}]` : "問い"}${p.label ? `（${p.label}）` : ""}` : ""}`),
