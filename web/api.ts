@@ -1,10 +1,22 @@
+/** 開発用：今のメンバー（A・B・C さん）。ログインができたら置き換える */
+export const MEMBER = (() => {
+  try {
+    const m = localStorage.getItem("member");
+    return m === "b" || m === "c" ? m : "a";
+  } catch {
+    return "a";
+  }
+})();
+/** サーバーに送る見出し（どのメンバーの個人のデータを使うか） */
+export const headers = (json: boolean): Record<string, string> => ({ "x-member": MEMBER, ...(json ? { "Content-Type": "application/json" } : {}) });
+
 /** サーバーとのやりとり。失敗したら、画面に出せる日本語の理由つきで投げる */
 async function call<T>(method: string, url: string, body?: unknown, raw?: Blob | ArrayBuffer): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
-      headers: raw ? { "Content-Type": "application/octet-stream" } : body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: raw ? { ...headers(false), "Content-Type": "application/octet-stream" } : headers(body !== undefined),
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch {
@@ -129,5 +141,5 @@ export function md(day: string): string {
 
 /** 使われ方の記録（この PC の中だけ） */
 export function track(name: string, data = ""): void {
-  void fetch("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, data }) }).catch(() => {});
+  void fetch("/api/events", { method: "POST", headers: headers(true), body: JSON.stringify({ name, data }) }).catch(() => {});
 }

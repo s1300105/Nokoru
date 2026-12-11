@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
@@ -13,6 +14,7 @@ import { parseFile, parsePaste } from "./convs/parse.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
+import * as group from "./group.js";
 import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap, SimpleAsk } from "./blueprint.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
@@ -29,6 +31,17 @@ export interface AppDeps {
   llm: Llm;
   /** 今日の日付（試しのデータや試験で動かすため） */
   today?: () => string;
+  /** グループのデータ（なければ、個人のデータの横に作る） */
+  group?: group.GDB;
+  /** メンバーの個人のデータ（なければ、A さんは db、ほかの人は db の横に作る） */
+  personal?: (member: string) => DB;
+}
+
+/** 個人のデータのファイルの横に、ほかのメンバーとグループのファイルを置く（試験ではメモリに） */
+function besides(db: DB, suffix: string): string {
+  if (db.memory || db.name === ":memory:") return ":memory:";
+  const ext = path.extname(db.name);
+  return `${db.name.slice(0, db.name.length - ext.length)}-${suffix}${ext || ".sqlite"}`;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
@@ -51,13 +64,42 @@ async function bundle(): Promise<{ js: string; css: string }> {
 }
 
 export async function createApp(deps: AppDeps) {
-  const { db, llm } = deps;
+  const { llm } = deps;
   const day = deps.today ?? today;
-  const ctx = (): Ctx => ({ db, llm, today: day() });
+
+  // 開発用のメンバー切り替え：画面が送る x-member で、使う個人のデータを変える（ログインができたら置き換える）
+  const opened = new Map<string, DB>([["a", deps.db]]);
+  const personal =
+    deps.personal ??
+    ((m: string) => {
+      let d = opened.get(m);
+      if (!d) opened.set(m, (d = openDb(besides(deps.db, m))));
+      return d;
+    });
+  const gdb = deps.group ?? group.openGroupDb(besides(deps.db, "group"));
+  for (const m of group.MEMBERS) if (m.id !== "a") await syncEmbeddings(personal(m.id), () => {});
+  const als = new AsyncLocalStorage<{ member: string; db: DB }>();
+  const me = () => als.getStore()?.member ?? "a";
+  const cur = () => als.getStore()?.db ?? deps.db;
+  // ルートの中の db は、今のメンバーの個人のデータ
+  const db = new Proxy(deps.db, {
+    get(_t, k) {
+      const real = cur();
+      const v = Reflect.get(real, k, real);
+      return typeof v === "function" ? v.bind(real) : v;
+    },
+  });
+  const ctx = (): Ctx => ({ db: cur(), llm, today: day() });
+  const gctx = (): group.GCtx => ({ g: gdb, me: me(), llm, today: day(), personal });
   const assets = await bundle();
   const app = express();
   app.disable("x-powered-by");
   app.use("/api", express.json({ limit: "20mb" }));
+  app.use("/api", (req, _res, next) => {
+    const h = req.get("x-member") ?? req.query.member;
+    const member = group.isMember(h) ? h : "a";
+    als.run({ member, db: personal(member) }, next);
+  });
 
   app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
   app.get("/app.css", (_req, res) => void res.type("css").send(assets.css));
@@ -301,7 +343,8 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/notes/:id/save", async (req, res) => {
     const id = num(req.params.id);
     const r = await saveNote(ctx(), id);
-    res.json({ ...r, bp: backToBlueprint(ctx(), id) });
+    const bp = backToBlueprint(ctx(), id);
+    res.json({ ...r, bp, team: await group.shareTeamNote(gctx(), id) });
   });
   app.delete("/api/notes/:id", (req, res) => {
     deleteNote(db, num(req.params.id));
@@ -350,6 +393,28 @@ export async function createApp(deps: AppDeps) {
     res.json({ ok: true });
   });
 
+  /* ───────── グループ ───────── */
+  const kindOf = (v: unknown) => {
+    if (v !== "conv" && v !== "note") throw new UserError("出せるのは、聞いたこととノートです。");
+    return v;
+  };
+  app.get("/api/group/me", (_req, res) => void res.json(group.members(me())));
+  app.get("/api/group/preview", (req, res) => void res.json(group.previewShare(gctx(), kindOf(req.query.kind), num(req.query.id))));
+  app.post("/api/group/share", async (req, res) =>
+    void res.json(await group.share(gctx(), kindOf(req.body?.kind), num(req.body?.id), { memo: String(req.body?.memo ?? ""), unsure: req.body?.unsure === true })),
+  );
+  app.get("/api/group/shelf", (_req, res) => void res.json(group.shelf(gctx())));
+  app.get("/api/group/items/:id", (req, res) => void res.json(group.itemDetail(gctx(), num(req.params.id))));
+  app.post("/api/group/items/:id/take", (req, res) => void res.json(group.take(gctx(), num(req.params.id), req.body?.on !== false)));
+  app.post("/api/group/items/:id/write", (req, res) => void res.json(group.writeFor(gctx(), num(req.params.id))));
+  app.get("/api/group/gaps", async (_req, res) => void res.json(await group.teamGaps(gctx())));
+  app.post("/api/group/gaps/claim", async (req, res) => void res.json(await group.claimGap(gctx(), str(req.body?.ref, "？"), req.body?.on !== false)));
+  app.post("/api/group/gaps/write", async (req, res) => void res.json(await group.writeGap(gctx(), str(req.body?.ref, "？"))));
+  app.get("/api/group/conflicts", (_req, res) => void res.json(group.conflictList(gctx())));
+  app.post("/api/group/conflicts/:id", (req, res) =>
+    void res.json(group.judge(gctx(), num(req.params.id), String(req.body?.verdict ?? ""), String(req.body?.memo ?? ""))),
+  );
+
   app.use("/api", (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
   app.get("/{*rest}", (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
 
@@ -367,7 +432,7 @@ export async function createApp(deps: AppDeps) {
     res.status(500).json({ error: "うまくいきませんでした。もう一度お試しください。" });
   });
 
-  resumeJobs(ctx());
+  for (const m of group.MEMBERS) resumeJobs({ db: personal(m.id), llm, today: day() });
   return app;
 }
 

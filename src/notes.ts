@@ -67,6 +67,8 @@ export interface Bp {
   note?: number;
   /** 外の AI との会話の中で見つけた、この ？ の手がかりの文（ノートにするとき渡す） */
   fill?: { quote: string; conv: BpConv };
+  /** チームのメンバーのノートで埋まったとき：誰の、どの共有か */
+  team?: { by: string; item: number };
 }
 export interface BpConv {
   id: number;
@@ -104,6 +106,8 @@ export function cleanBp(v: unknown): Bp | undefined {
   const f = o.fill as Record<string, unknown> | undefined;
   const fc = f && typeof f === "object" ? cleanConv(f.conv) : undefined;
   if (fc && cut(f!.quote, 400)) bp.fill = { quote: cut(f!.quote, 400), conv: fc };
+  const tm = o.team as Record<string, unknown> | undefined;
+  if (tm && typeof tm === "object" && cut(tm.by, 40) && Number.isInteger(Number(tm.item)) && Number(tm.item) > 0) bp.team = { by: cut(tm.by, 40), item: Number(tm.item) };
   return bp;
 }
 
@@ -179,7 +183,7 @@ export function updateNote(db: DB, id: number, n: NoteIn): void {
 
 export function getNote(db: DB, id: number) {
   const n = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as
-    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; bp_from: string }
+    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; bp_from: string; team_for: string }
     | undefined;
   if (!n) return null;
   const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
@@ -212,6 +216,8 @@ export function getNote(db: DB, id: number) {
     links,
     sources: noteSources(db, id),
     ...(n.bp_from ? { from: fromOf(db, n.bp_from) } : {}),
+    // チームのために書いているノート（保存するとチームに出す）
+    ...(n.team_for ? { teamFor: n.team_for } : {}),
   };
 }
 

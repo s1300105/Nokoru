@@ -280,3 +280,53 @@ html,body{margin:0}
 .askf .exs button{min-height:32px;padding:0 12px;border:1px solid #DCD6C9;border-radius:999px;background:transparent;font:inherit;font-size:13px;color:#4A4539;cursor:pointer;max-width:100%;text-align:left}
 .askf .exs button:hover{background:rgba(38,35,30,.05)}
 .askf .simple{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 14px;border-radius:10px;background:#FBF0D3;color:#4A3A10;font-size:14px}
+
+/* ───── グループ（開発用の切り替え・出す窓・グループの画面） ───── */
+.dev{display:flex;flex-direction:column;gap:4px;margin:8px 0 14px;padding:6px;border:1px dashed #D6D0C2;border-radius:8px}
+.dev .sg{display:flex;gap:2px}
+.dev .tipw{flex:1;display:flex}
+.dev button{flex:1;min-height:28px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:transparent;font:inherit;font-size:12px;color:#5E594F;cursor:pointer;white-space:nowrap}
+.dev button:hover{background:rgba(38,35,30,.05)}
+.dev button[aria-pressed=true]{background:#26231E;color:#F6F3EC}
+@media(max-width:720px){.dev{flex-direction:row;flex:none;margin:0 6px;padding:3px}.dev .tipw{flex:none}}
+.shr .shr-t{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;color:#1E1B17;overflow-wrap:anywhere}
+.shr-k,.s-group .gk{flex:none;font-size:11px;font-weight:500;padding:1px 8px;border:1px solid #D6D0C2;border-radius:999px;color:#5E594F;white-space:nowrap}
+.shr .shr-p{margin:0;max-height:180px;overflow:auto;padding:10px 12px;border:1px solid #E4DFD3;border-radius:8px;background:#F6F3EC;font:inherit;font-size:13px;line-height:1.7;color:#4A4539;white-space:pre-wrap;overflow-wrap:anywhere}
+.shr-l{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#4A4539}
+.shr-l input{min-height:36px;font-size:14px}
+.shr .shr-c{display:flex;align-items:center;gap:8px;font-size:14px;color:#26231E}
+.shr .shr-r{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.shr .shr-n{margin:0;font-size:14px;font-weight:600;color:#1E1B17}
+.shr .shr-r ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.shr .shr-r li{display:flex;flex-direction:column}
+.s-group .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.s-group .gl{list-style:none;margin:0;padding:0;border-top:1px solid #E4DFD3}
+.s-group .gl>li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 6px;border-bottom:1px solid #E4DFD3}
+.s-group .gt{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.s-group .gt>a{font-size:15px;font-weight:500;color:#1E1B17;text-decoration:none}
+.s-group .gt>a:hover{text-decoration:underline}
+.s-group .gh{display:flex;flex-wrap:wrap;gap:4px}
+.s-group .gm{font-size:12px;color:#8E887C}
+.s-group .gm a{color:inherit}
+.s-group .gu{font-size:11px;padding:1px 8px;border-radius:999px;background:#EFEBE2;color:#5E594F;white-space:nowrap}
+.s-group .gx{font-size:11px;padding:1px 8px;border-radius:999px;background:#F3E3DC;color:#8A2B22;text-decoration:none;white-space:nowrap}
+.s-group .ga{display:inline-flex;gap:6px}
+.s-group .gl .btn,.s-group .gbar .btn{min-height:32px;padding:0 12px;font-size:13px}
+.s-group .gok{font-size:13px;color:#2B5A2E}
+.s-group .gbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.s-group .gmemo{margin:0;font-size:14px;color:#4A4539}
+.s-group .gbody{display:flex;flex-direction:column;gap:12px;max-width:760px}
+.s-group .gbody p{margin:2px 0 0;font-size:14px;line-height:1.8;color:#26231E;white-space:pre-wrap}
+.s-group .gq-u p{font-weight:600}
+.s-group .gsec{display:flex;flex-direction:column;gap:12px}
+.s-group .gtx{font-size:15px;color:#1E1B17}
+.s-group .gqm{font-style:normal;margin-right:6px;color:#A8432A;font-weight:700}
+.s-group .gcf{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid #E4DFD3}
+.s-group .gpt{margin:0;font-size:14px;font-weight:600;color:#1E1B17}
+.s-group .gvs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.s-group .gvs figure{margin:0;display:flex;flex-direction:column;gap:4px}
+.s-group .gvs blockquote{margin:0;padding:10px 12px;border-left:3px solid #D6D0C2;background:#FBF9F4;font-size:14px;line-height:1.7;color:#26231E}
+.s-group .gvs .win blockquote{border-left-color:#2B5A2E}
+.s-group .gvs figcaption{font-size:12px;color:#8E887C}
+@media(max-width:620px){.s-group .gvs{grid-template-columns:1fr}}
+.side .ws span{white-space:nowrap}

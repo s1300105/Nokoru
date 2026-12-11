@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { api, md, track } from "../api";
+import { api, md, MEMBER, track } from "../api";
 import { Importer } from "../Importer";
+import { ShareButton } from "../Share";
 import { go, type Route } from "../route";
 import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
 
@@ -218,6 +219,7 @@ export function Inbox({ route }: { route: Route }) {
                   </a>
                   {!r.open && <span class="nt">ノートあり</span>}
                   <span class="dy">{md(r.day)}</span>
+                  <ShareButton kind="conv" id={r.id} small />
                   <Tip text="削除" left>
                     <button class="btn q" type="button" aria-label={`「${r.title}」を削除`} style="min-height: 30px" onClick={() => delConv(r)}>
                       <IconBin />
@@ -236,7 +238,7 @@ export function Inbox({ route }: { route: Route }) {
         <div style="display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 10px 0 2px">
           <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
             <Tip text="聞いたこと・ノート・関係を1つの JSON に" left>
-              <a class="btn" href="/api/export" download aria-label="すべてのデータを書き出す（JSON）">
+              <a class="btn" href={`/api/export?member=${MEMBER}`} download aria-label="すべてのデータを書き出す（JSON）">
                 すべて書き出す
               </a>
             </Tip>

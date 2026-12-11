@@ -279,6 +279,10 @@ export const MIGRATIONS: string[] = [
     note_id INTEGER                    -- 「ノートにする」で作ったノート
   );
   `,
+  `
+  -- グループ：チームのために書くノート（"item:共有の番号" か "gap:共有の番号:部品の key"）。保存するとチームに出す
+  ALTER TABLE notes ADD COLUMN team_for TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(file: string): DB {

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
+import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template, headers } from "../api";
 import { AskConv } from "../Importer";
+import { ShareButton } from "../Share";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
@@ -155,7 +156,12 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   const [startTpl, setStartTpl] = useState(false);
   const [linkFrom, setLinkFrom] = useState("");
   const [saving, setSaving] = useState<"" | "dirty" | "saving" | "saved">("");
-  const [savedInfo, setSavedInfo] = useState<{ withConv: boolean; warning: string; bp: { id: number; filled: boolean } | null } | null>(null);
+  const [savedInfo, setSavedInfo] = useState<{
+    withConv: boolean;
+    warning: string;
+    bp: { id: number; filled: boolean } | null;
+    team: { shared: boolean; item?: number } | null;
+  } | null>(null);
   const [from, setFrom] = useState<Note["from"] | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -391,7 +397,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         const l = latest.current;
         void fetch(`/api/notes/${idRef.current}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: headers(true),
           body: JSON.stringify({ title: l.title, template: l.tpl, sideConv: l.sideConv, parts: l.parts, links: l.links }),
           keepalive: true,
         });
@@ -494,9 +500,16 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
     setErr("");
     try {
       const id = await flush();
-      const r = await api.post<{ ref: string; first: boolean; sources: number; warning: string; bp: { id: number; filled: boolean } | null }>(`/api/notes/${id}/save`);
+      const r = await api.post<{
+        ref: string;
+        first: boolean;
+        sources: number;
+        warning: string;
+        bp: { id: number; filled: boolean } | null;
+        team: { shared: boolean; item?: number } | null;
+      }>(`/api/notes/${id}/save`);
       setStatus("saved");
-      setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp });
+      setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp, team: r.team });
       setPop("");
       track("note-save", r.first ? "first" : "again");
     } catch (e) {
@@ -945,6 +958,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
             <span style="font-size:12px;color:#8E887C" aria-live="polite">
               {saving === "saving" ? "保存中…" : ""}
             </span>
+            {status === "saved" && noteId !== null && <ShareButton kind="note" id={noteId} />}
             <Tip text={status === "saved" ? "変更を保存（下書きは自動で保存）" : "ノートとして保存（下書きは自動で保存）"} down>
               <button class="btn pri" type="button" aria-label={status === "saved" ? "保存" : "ノートとして保存"} disabled={busy || !loaded} onClick={save}>
                 保存
@@ -972,6 +986,11 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
             {savedInfo.withConv ? "ノートになり、聞いたこととつながりました" : "ノートになりました"}
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
+            {savedInfo.team?.shared && (
+              <a class="btn pri" href={`#/g/item/${savedInfo.team.item}`}>
+                棚で見る
+              </a>
+            )}
             {savedInfo.bp && (
               <a class="btn pri" href={`#/page/${savedInfo.bp.id}`}>
                 設計図に戻る
@@ -987,6 +1006,11 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
           {savedInfo.bp && (
             <span class="sub" style="flex-basis:100%">
               {savedInfo.bp.filled ? "設計図の ？ が「使える」になりました" : "まとめを書くと、設計図の ？ が埋まります"}
+            </span>
+          )}
+          {savedInfo.team && (
+            <span class="sub" style="flex-basis:100%">
+              {savedInfo.team.shared ? "チームに出しました" : "まとめを書くと、チームに出ます"}
             </span>
           )}
           {savedInfo.warning && (

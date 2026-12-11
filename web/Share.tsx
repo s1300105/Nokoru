@@ -1,0 +1,148 @@
+import { useEffect, useState } from "preact/hooks";
+import { api } from "./api";
+import { Busy, Tip } from "./ui";
+
+/** チームに出す窓：個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いもの・食い違いを知らせる */
+
+interface Preview {
+  kind: "conv" | "note" | "bp";
+  title: string;
+  text: string;
+  masked: number;
+  shared: number | null;
+}
+interface Near {
+  id: number;
+  kind: "conv" | "note" | "bp";
+  by: string;
+  title: string;
+  noted: boolean;
+}
+interface Result {
+  id: number;
+  near: Near[];
+  conflicts: number[];
+}
+
+export const KIND_LABEL = { conv: "聞いたこと", note: "ノート", bp: "設計図" } as const;
+
+export function ShareButton({ kind, id, small }: { kind: "conv" | "note"; id: number; small?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Tip text="チームに出す" left down>
+        <button class={small ? "btn q" : "tb"} type="button" aria-label="チームに出す" style={small ? "min-height:30px" : undefined} onClick={() => setOpen(true)}>
+          <span>出す</span>
+        </button>
+      </Tip>
+      {open && <ShareDialog kind={kind} id={id} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number; onClose: () => void }) {
+  const [pv, setPv] = useState<Preview | null>(null);
+  const [err, setErr] = useState("");
+  const [memo, setMemo] = useState("");
+  const [unsure, setUnsure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<Result | null>(null);
+  useEffect(() => {
+    api
+      .get<Preview>(`/api/group/preview?kind=${kind}&id=${id}`)
+      .then(setPv)
+      .catch((e: Error) => setErr(e.message));
+  }, [kind, id]);
+  const send = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      setDone(await api.post<Result>("/api/group/share", { kind, id, memo, unsure }));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="dlg shr" role="dialog" aria-labelledby="shr-h">
+        <h2 id="shr-h" class="h2">
+          {done ? "チームに出しました" : "チームに出す"}
+        </h2>
+        {!pv && !err && <Busy text="読み込んでいます" />}
+        {pv && !done && (
+          <>
+            <div class="shr-t">
+              <span class="shr-k">{KIND_LABEL[pv.kind]}</span>
+              <span>{pv.title}</span>
+            </div>
+            <pre class="shr-p" aria-label="チームに見える中身">
+              {pv.text}
+            </pre>
+            {pv.masked > 0 && <p class="sub">個人情報を {pv.masked} か所伏せました</p>}
+            <label class="shr-l">
+              <span>一言</span>
+              <input type="text" value={memo} maxLength={120} placeholder="例：合っているか自信がない" onInput={(e) => setMemo(e.currentTarget.value)} />
+            </label>
+            <label class="shr-c">
+              <input type="checkbox" checked={unsure} onChange={(e) => setUnsure(e.currentTarget.checked)} />
+              <span>まだよく分かっていない</span>
+            </label>
+          </>
+        )}
+        {done && (
+          <div class="shr-r">
+            {done.near.length > 0 ? (
+              <>
+                <p class="shr-n">もう誰かが聞いています</p>
+                <ul>
+                  {done.near.map((n) => (
+                    <li key={n.id}>
+                      <a href={`#/g/item/${n.id}`} onClick={onClose}>
+                        {n.title}
+                      </a>
+                      <span class="sub">
+                        {n.by}・{KIND_LABEL[n.kind]}
+                        {n.kind === "conv" && n.noted ? "・ノートあり" : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p class="sub">近いものは、まだありません</p>
+            )}
+            {done.conflicts.length > 0 && (
+              <a class="btn" href="#/g/conflicts" onClick={onClose}>
+                食い違いが {done.conflicts.length} 件
+              </a>
+            )}
+          </div>
+        )}
+        {err && <p class="err">{err}</p>}
+        <div class="dlg-acts">
+          {done ? (
+            <>
+              <a class="btn q" href={`#/g/item/${done.id}`} onClick={onClose}>
+                棚で見る
+              </a>
+              <button class="btn pri" type="button" onClick={onClose}>
+                閉じる
+              </button>
+            </>
+          ) : (
+            <>
+              <button class="btn q" type="button" onClick={onClose}>
+                やめる
+              </button>
+              <button class="btn pri" type="button" disabled={!pv || busy} onClick={send}>
+                {pv?.shared ? "出し直す" : "出す"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

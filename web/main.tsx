@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
-import { api, track } from "./api";
+import { api, MEMBER, track } from "./api";
 import { Brief } from "./screens/Brief";
 import { Compare } from "./screens/Compare";
 import { Home } from "./screens/Home";
@@ -14,8 +14,9 @@ import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
+import { Conflicts, Gaps, Item, Shelf } from "./screens/Group";
 import { useRoute } from "./route";
-import { Asker, Toaster } from "./ui";
+import { Asker, Tip, Toaster } from "./ui";
 
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
@@ -26,6 +27,52 @@ const NAV: [string, string, string][] = [
   ["ask", "問いの設計図", "#/ask"],
   ["parts", "部品と雛形", "#/parts"],
 ];
+
+/** グループ（プロジェクト）のメニュー */
+const NAV_G: [string, string, string][] = [
+  ["g", "共有の棚", "#/g"],
+  ["g/gaps", "チームの？", "#/g/gaps"],
+  ["g/conflicts", "食い違い", "#/g/conflicts"],
+];
+const MEMBERS = ["a", "b", "c"] as const;
+
+/** 開発用：個人とグループ、メンバー（A・B・C さん）をすぐ切り替える。ログインができたら外す */
+function Dev({ group }: { group: boolean }) {
+  return (
+    <div class="dev" aria-label="切り替え（開発用）" role="group">
+      <div class="sg">
+        <Tip text="自分だけのノート" down>
+          <button type="button" aria-pressed={!group} onClick={() => (location.hash = "/")}>
+            個人
+          </button>
+        </Tip>
+        <Tip text="プロジェクトのみんなと共有" down>
+          <button type="button" aria-pressed={group} onClick={() => (location.hash = "/g")}>
+            グループ
+          </button>
+        </Tip>
+      </div>
+      <div class="sg">
+        {MEMBERS.map((m) => (
+          <Tip key={m} text={`${m.toUpperCase()}さんとして使う（開発用）`} down>
+            <button
+              type="button"
+              aria-pressed={MEMBER === m}
+              aria-label={`${m.toUpperCase()}さんとして使う`}
+              onClick={() => {
+                if (MEMBER === m) return;
+                localStorage.setItem("member", m);
+                location.reload();
+              }}
+            >
+              {m.toUpperCase()}
+            </button>
+          </Tip>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** 画面ごとの UI案の見た目（design.css の .s-xxx） */
 const SKIN: Record<string, string> = {
@@ -41,30 +88,35 @@ const SKIN: Record<string, string> = {
   themes: "brief",
   ask: "analysis",
   quiz: "analysis",
+  g: "group",
 };
 
 
-function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const on = (k: string) => k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
+function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: () => void }) {
+  const group = at === "g";
+  const gAt = sub === "gaps" || sub === "conflicts" ? `g/${sub}` : "g";
+  const on = (k: string) =>
+    group ? k === gAt : k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
   return (
     <aside class="side" aria-label="サイドバー">
       <div class="ws">
         <span class="logo" aria-hidden="true">
           W
         </span>
-        <span>Wakeline</span>
+        <span>{group ? "プロジェクト" : "Wakeline"}</span>
       </div>
+      <Dev group={group} />
       <nav class="nav" aria-label="メインメニュー">
-        {NAV.map(([k, label, href]) => (
+        {(group ? NAV_G : NAV).map(([k, label, href]) => (
           <a key={k} class={on(k) ? "si on" : "si"} href={href} aria-current={on(k) ? "page" : undefined}>
             <span>{label}</span>
           </a>
         ))}
       </nav>
       <div class="grow" />
-      <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
+      {!group && <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
         <span>テーマ別の要点</span>
-      </a>
+      </a>}
       <button class="si fb" type="button" onClick={onFeedback}>
         <span>ご意見を送る</span>
       </button>
@@ -156,12 +208,16 @@ function App() {
     case "ask":
       screen = <Ask />;
       break;
+    case "g":
+      screen =
+        route.path[1] === "item" ? <Item route={route} /> : route.path[1] === "gaps" ? <Gaps /> : route.path[1] === "conflicts" ? <Conflicts /> : <Shelf />;
+      break;
     default:
       screen = <Home route={route} />;
   }
   return (
     <div class={`app s-${SKIN[at] ?? "home"}`}>
-      <Side at={navAt} onFeedback={() => setFb(true)} />
+      <Side at={navAt} sub={route.path[1] ?? ""} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}
       </main>
