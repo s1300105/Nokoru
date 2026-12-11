@@ -101,6 +101,24 @@ export function Asker() {
 }
 
 /** 待っているあいだ：○ が順に塗られる（分析の UI案） */
+/**
+ * ボタンにカーソルを合わせたときに出す言葉。ボタンには短い言葉だけを書き、長い言い方はここに出す。
+ * 触る画面（カーソルがない）では出ないので、ボタンには aria-label で長い言い方も付けておく。
+ * down：ボタンの下に出す。left：ボタンの左端にそろえる（既定は右端）。off：出さない（小窓を開いているときなど）
+ */
+export function Tip(props: { text: string; down?: boolean; left?: boolean; off?: boolean; children: ComponentChildren }) {
+  return (
+    <span class="tipw">
+      {props.children}
+      {!props.off && (
+        <span class={`tip${props.down ? " dn" : ""}${props.left ? " l" : ""}`} aria-hidden="true">
+          {props.text}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function Busy({ text, n = 3 }: { text: string; n?: number }) {
   return (
     <div class="rd" role="status">

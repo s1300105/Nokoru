@@ -18,8 +18,8 @@ export const KINDS: Record<string, KindStyle> = {
   none: { name: "会話から", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   frame: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   oval: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
-  // 問いの設計図の「？」（まだ分からないこと）
-  gap: { name: "？ まだ分からない", ink: "#6B4E0F", bg: "#FBF0D3", dot: "#D6A93A" },
+  // 問いの設計図の「？」（まだ分からないこと。札は「？」だけで、カーソルを合わせると「まだ分からない」）
+  gap: { name: "？", ink: "#6B4E0F", bg: "#FBF0D3", dot: "#D6A93A" },
   ans: { name: "答え", ink: "#7A2E14", bg: "#F7E3D8", dot: "#D6683D" },
 };
 

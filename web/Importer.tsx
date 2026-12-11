@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Busy } from "./ui";
+import { Busy, Tip } from "./ui";
 
 /**
  * 「＋ 会話」（カーソルを合わせると「AIとの会話を追加」）と、その小窓。地図と「AIとの会話」で同じものを使う。
@@ -47,17 +47,14 @@ export function Importer(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <button class={props.btn ?? "btn"} type="button" aria-label={TIP} aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
-        <span>会話</span>
-      </button>
-      {!props.open && (
-        <span class={props.down ? "tip dn" : "tip"} aria-hidden="true">
-          {TIP}
-        </span>
-      )}
+      <Tip text={TIP} down={props.down} off={props.open}>
+        <button class={props.btn ?? "btn"} type="button" aria-label={TIP} aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+          <span>会話</span>
+        </button>
+      </Tip>
       {props.open && (
         <div class={props.down ? "impp dn" : "impp"} role="dialog" aria-label={TIP}>
           <label for="imp-t" style={SR}>
@@ -118,9 +115,11 @@ export function AskConv(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <button class="btn" type="button" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
-        ？ をAIとの会話で調べる
-      </button>
+      <Tip text="？ をAIとの会話で調べる" down left off={props.open}>
+        <button class="btn" type="button" aria-label="？ をAIとの会話で調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+          ？ 調べる
+        </button>
+      </Tip>
       {props.open && (
         <div class="impp dn" role="dialog" aria-label="？ をAIとの会話で調べる">
           <label for="ask-t" style={SR}>

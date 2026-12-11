@@ -209,12 +209,15 @@ html,body{margin:0}
 .s-page .bpf .tonote{align-self:flex-start;min-height:30px;padding:0 12px;font-size:13px}
 .s-page .bpfrom{position:absolute;left:42px;top:84px;z-index:8;font-size:13px;color:#4A4539;text-decoration:none}
 .s-page .bpfrom:hover{text-decoration:underline}
+@media (hover:hover){.s-page .bpfrom:hover>.tip{display:block}}
 
-/* 「＋ 会話」にカーソルを合わせたときに出す言葉（触る画面ではボタンの文字だけ） */
-.imp .tip{display:none;position:absolute;right:0;bottom:calc(100% + 6px);z-index:21;padding:4px 10px;border-radius:6px;background:#26231E;color:#F6F3EC;font-size:12px;font-weight:500;line-height:1.5;white-space:nowrap;pointer-events:none}
-.imp .tip.dn{top:calc(100% + 6px);bottom:auto}
-@media (hover:hover){.imp:hover>.tip{display:block}}
-.imp:has(>button:focus-visible)>.tip{display:block}
+/* ボタンにカーソルを合わせたときに出す言葉（ui.tsx の Tip。触る画面ではボタンの短い文字だけ） */
+.tipw{position:relative;display:inline-flex}
+.tip{display:none;position:absolute;right:0;bottom:calc(100% + 6px);z-index:21;padding:4px 10px;border-radius:6px;background:#26231E;color:#F6F3EC;font-size:12px;font-weight:500;line-height:1.5;white-space:nowrap;pointer-events:none}
+.tip.dn{top:calc(100% + 6px);bottom:auto}
+.tip.l{left:0;right:auto}
+@media (hover:hover){.tipw:hover>.tip{display:block}}
+.tipw:has(>button:focus-visible)>.tip{display:block}
 /* 問いの設計図：「？ をAIとの会話で調べる」の小窓の、追加した会話の一覧 */
 .askl{display:flex;flex-direction:column;gap:6px;border-top:1px solid #E4DFD3;padding-top:10px}
 .askh{font-size:13px;font-weight:500;color:#4A4539}

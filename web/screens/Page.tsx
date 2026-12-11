@@ -3,7 +3,7 @@ import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type No
 import { AskConv } from "../Importer";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
-import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
+import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
 import { ArrowDefs, LinkPop, segment, styleOfLink, withStyle, type Box } from "./Board";
 import { BpCount, BpFoot, countOf } from "./Blueprint";
 
@@ -602,13 +602,13 @@ export function Page({ route }: { route: Route }) {
       const r = await api.post<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }>(`/api/blueprints/${id}/fill`, { conv });
       track("blueprint", "fill");
       if (!r.items.length) {
-        toast("この会話には、？ の手がかりが見つかりませんでした");
+        toast("手がかりは見つかりませんでした");
         return;
       }
       edit();
       const got = new Map(r.items.map((i) => [i.key, i.fill]));
       setParts((ps) => ps.map((p) => (got.has(p.key) && p.bp ? { ...p, bp: { ...p.bp, fill: got.get(p.key) } } : p)));
-      toast(`${r.items.length} つの ？ に、会話から手がかりが見つかりました`);
+      toast(`${r.items.length} つの ？ に手がかりがありました`);
       showPart(r.items[0]!.key);
     } catch (e) {
       toast((e as Error).message);
@@ -839,10 +839,12 @@ export function Page({ route }: { route: Route }) {
         </div>
         {!tplMode && (
           <div style={anchor}>
-            <button class="tb" type="button" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
-              <i class="hol" aria-hidden="true" />
-              <span>会話を横に開く</span>
-            </button>
+            <Tip text="AIとの会話を横に開く" down left off={pop === "pick"}>
+              <button class="tb" type="button" aria-label="AIとの会話を横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+                <i class="hol" aria-hidden="true" />
+                <span>会話</span>
+              </button>
+            </Tip>
             {pop === "pick" && (
               <div role="dialog" aria-label="会話を選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
                 <label for="cv-q" style={SR}>
@@ -904,11 +906,13 @@ export function Page({ route }: { route: Route }) {
         ) : (
           <>
             <span style="font-size:12px;color:#8E887C" aria-live="polite">
-              {saving === "saving" ? "保存しています…" : saving === "dirty" ? "" : started || convOn ? "下書きは自動で保存" : ""}
+              {saving === "saving" ? "保存中…" : ""}
             </span>
-            <button class="btn pri" type="button" disabled={busy || !loaded} onClick={save}>
-              {status === "saved" ? "保存" : "ノートとして保存"}
-            </button>
+            <Tip text={status === "saved" ? "変更を保存（下書きは自動で保存）" : "ノートとして保存（下書きは自動で保存）"} down>
+              <button class="btn pri" type="button" aria-label={status === "saved" ? "保存" : "ノートとして保存"} disabled={busy || !loaded} onClick={save}>
+                保存
+              </button>
+            </Tip>
           </>
         )}
       </div>
@@ -928,7 +932,7 @@ export function Page({ route }: { route: Route }) {
               )}
               <circle cx="48" cy="10" r="7" fill="#26231E" />
             </svg>
-            {savedInfo.withConv ? "ノートになり、横に開いていた会話とつながりました" : "ノートになりました"}
+            {savedInfo.withConv ? "ノートになり、会話とつながりました" : "ノートになりました"}
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             {savedInfo.bp && (
@@ -945,7 +949,7 @@ export function Page({ route }: { route: Route }) {
           </div>
           {savedInfo.bp && (
             <span class="sub" style="flex-basis:100%">
-              {savedInfo.bp.filled ? "設計図の ？ が、このノートのまとめで「使える」になりました" : "「まとめ」の部品を書いて保存すると、設計図の ？ が「使える」になります"}
+              {savedInfo.bp.filled ? "設計図の ？ が「使える」になりました" : "まとめを書くと、設計図の ？ が埋まります"}
             </span>
           )}
           {savedInfo.warning && (
@@ -987,9 +991,11 @@ export function Page({ route }: { route: Route }) {
             </div>
             {pasts.length > 0 && (
               <div style="padding:0 20px 10px">
-                <button class="mini" type="button" aria-pressed={look} onClick={() => setLook(!look)}>
-                  前に自分で書いたことを探す
-                </button>
+                <Tip text="前に自分で書いたことを探す" down left>
+                  <button class="mini" type="button" aria-label="前に自分で書いたことを探す" aria-pressed={look} onClick={() => setLook(!look)}>
+                    前に書いたこと
+                  </button>
+                </Tip>
               </div>
             )}
             <div class="log" role="log" aria-label="会話（そのまま）" onMouseUp={grabSel} onKeyUp={grabSel} onTouchEnd={() => setTimeout(grabSel, 50)}>
@@ -1095,23 +1101,28 @@ export function Page({ route }: { route: Route }) {
                 }}
               />
               {from && (
-                <a class="bpfrom" href={`#/page/${from.bp}`} title={from.title} style={narrow ? "position:static" : ""}>
-                  ← 問いの設計図に戻る
+                <a class="bpfrom" href={`#/page/${from.bp}`} aria-label="問いの設計図に戻る" style={narrow ? "position:relative;align-self:flex-start" : ""}>
+                  ← 設計図
+                  <span class="tip dn l" aria-hidden="true">
+                    「{from.title}」に戻る
+                  </span>
                 </a>
               )}
               {isBp && (
                 <div class="bpbar" style={narrow ? "position:static" : ""}>
                   <BpCount count={countOf(parts)} />
                   {bpBusy ? (
-                    <Busy text={bpBusy === "fill" ? "会話から ？ の手がかりを探しています" : "部品を組み合わせて、答えを組み立てています"} />
+                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "答えを組み立てています"} />
                   ) : (
                     <span class="bpact">
                       {parts.some((p) => p.bp && p.bp.state !== "known") && (
                         <AskConv open={pasteOpen} setOpen={setPasteOpen} convs={convList} current={sideConv} onPaste={pasteAndFill} onPick={pickAndFill} day={md} />
                       )}
-                      <button class="btn" type="button" onClick={() => void answer()}>
-                        {parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"}
-                      </button>
+                      <Tip text={parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"} down left>
+                        <button class="btn" type="button" aria-label={parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"} onClick={() => void answer()}>
+                          答え
+                        </button>
+                      </Tip>
                     </span>
                   )}
                 </div>
@@ -1229,15 +1240,26 @@ export function Page({ route }: { route: Route }) {
                           {p.bp.no}
                         </span>
                       )}
-                      <input
-                        class="lab"
-                        type="text"
-                        aria-label="部品の名前"
-                        placeholder={st.name}
-                        value={p.label}
-                        style={`background:${st.bg};color:${st.ink}`}
-                        onInput={(e) => upd(p.key, { label: e.currentTarget.value })}
-                      />
+                      {(() => {
+                        const lab = (
+                          <input
+                            class="lab"
+                            type="text"
+                            aria-label={gap ? "部品の名前（まだ分からない）" : "部品の名前"}
+                            placeholder={st.name}
+                            value={p.label}
+                            style={`background:${st.bg};color:${st.ink}`}
+                            onInput={(e) => upd(p.key, { label: e.currentTarget.value })}
+                          />
+                        );
+                        return gap && !p.label ? (
+                          <Tip text="まだ分からない" down left>
+                            {lab}
+                          </Tip>
+                        ) : (
+                          lab
+                        );
+                      })()}
                       {p.kind === "none" && (
                         <select
                           aria-label="部品の種類"

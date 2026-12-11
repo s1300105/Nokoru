@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track, type Bp, type Part } from "../api";
 import { go } from "../route";
-import { Busy, Crumb, toast } from "../ui";
+import { Busy, Crumb, Tip, toast } from "../ui";
 
 /**
  * 問いの設計図：問いを入れると、答えを理解するのに要る知識に分け、
@@ -156,10 +156,12 @@ export function BpFoot({ bp, onNote, onDrop }: { bp: Bp; onNote: () => void; onD
       )}
       {bp.state !== "known" && bp.ask && !fill && (
         <>
-          <button class="askb" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-            外の AI に聞く質問
-            <i class="cv" aria-hidden="true" />
-          </button>
+          <Tip text="外の AI に聞く質問" down left off={open}>
+            <button class="askb" type="button" aria-label="外の AI に聞く質問" aria-expanded={open} onClick={() => setOpen(!open)}>
+              質問
+              <i class="cv" aria-hidden="true" />
+            </button>
+          </Tip>
           {open && (
             <div class="askq">
               <p>{bp.ask}</p>
