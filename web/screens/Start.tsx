@@ -43,7 +43,7 @@ const SRC = [
     title: "Claude のエクスポートファイル",
     how: "設定 → プライバシー → データをエクスポート。届いたメールからダウンロードした ZIP（または中の conversations.json）をここに入れてください。形式は公開された仕様がないため、読めない場合はお知らせください。",
   },
-  { k: "paste", name: "貼り付け", title: "会話を貼り付ける", how: "会話の画面で全文をコピーして、「取り込んだ会話」の貼り付け欄に入れてください。" },
+  { k: "paste", name: "貼り付け", title: "会話を貼り付ける", how: "会話の画面で全文をコピーして、「AIとの会話」の貼り付け欄に入れてください。" },
 ];
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
@@ -155,10 +155,10 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 24px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                まず、AIとの会話を取り込みましょう
+                まず、AIとの会話を追加しましょう
               </h1>
             </div>
-            <div role="radiogroup" aria-label="取り込み元" style="display: flex; flex-wrap: wrap; gap: 6px">
+            <div role="radiogroup" aria-label="どこから" style="display: flex; flex-wrap: wrap; gap: 6px">
               {SRC.map((o) => {
                 const on = o.k === src;
                 return (
@@ -239,7 +239,7 @@ export function Start({ route }: { route: Route }) {
             {err && <p class="err">{err}</p>}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <a class="btn q" href="#/">
-                あとで取り込む
+                あとで追加する
               </a>
               <button class="btn pri" type="button" onClick={sample} disabled={!!busy}>
                 サンプルで試す
@@ -252,12 +252,12 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                取り込む範囲を選ぶ
+                追加する範囲を選ぶ
               </h1>
               <p class="sub" style="font-size: 14px">
                 {job.count} 件の会話
                 {job.firstDay && job.lastDay ? `（${md(job.firstDay)} 〜 ${md(job.lastDay)}）` : ""}
-                {job.duplicates > 0 ? ` ・ 取り込み済みの ${job.duplicates} 件は除きました` : ""}
+                {job.duplicates > 0 ? ` ・ 追加済みの ${job.duplicates} 件は除きました` : ""}
               </p>
             </div>
             <div style="display: flex; flex-direction: column; gap: 6px">
@@ -290,7 +290,7 @@ export function Start({ route }: { route: Route }) {
                 戻る
               </button>
               <button class="btn pri" type="button" disabled={count === 0} onClick={begin}>
-                {count} 件を取り込む
+                {count} 件を追加する
               </button>
             </div>
           </div>
@@ -300,7 +300,7 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                {job.status === "done" ? "処理が終わりました" : job.status === "failed" ? "途中で止まりました" : "取り込んでいます"}
+                {job.status === "done" ? "処理が終わりました" : job.status === "failed" ? "途中で止まりました" : "追加しています"}
               </h1>
               {job.status === "running" && (
                 <p class="sub" style="font-size: 14px">
@@ -364,7 +364,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
     <div style="display: flex; flex-direction: column; gap: 20px">
       <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-          取り込みが終わりました
+          追加が終わりました
         </h1>
         <p class="sub" style="font-size: 14px">
           {r.placed} 件の会話を地図に置きました
@@ -399,7 +399,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
       </details>
       {r.insights.length > 0 && (
         <details class="fold">
-          <summary>取り込んで見えたこと（{r.insights.length}）</summary>
+          <summary>追加して見えたこと（{r.insights.length}）</summary>
           <div style="display: flex; flex-direction: column; border-bottom: 1px solid #E4DFD3; margin-top: 6px">
             {r.insights.map((x, i) => (
               <a key={i} class="find" href={x.to}>

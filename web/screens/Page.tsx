@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template } from "../api";
-import { Importer } from "../Importer";
+import { AskConv } from "../Importer";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, toast } from "../ui";
@@ -140,7 +140,6 @@ export function Page({ route }: { route: Route }) {
   const [links, setLinks] = useState<Link[]>([]);
   const [bpBusy, setBpBusy] = useState<"" | "fill" | "ans">("");
   const [pasteOpen, setPasteOpen] = useState(false);
-  const fillNext = useRef(false);
   // 線の種類を選んでいる線（links の何番目か）
   const [linkSel, setLinkSel] = useState<number | null>(null);
   // 部品の見えている高さ（線を縁から縁へ引くため）
@@ -299,12 +298,12 @@ export function Page({ route }: { route: Route }) {
   }, [sideConv]);
 
   useEffect(() => {
-    if (pop === "pick" && !convList)
+    if ((pop === "pick" || pasteOpen) && !convList)
       api
         .get<{ convs: ConvItem[] }>("/api/convs")
         .then((r) => setConvList(r.convs))
         .catch(() => setConvList([]));
-  }, [pop]);
+  }, [pop, pasteOpen]);
 
   // 小窓は外を押すと閉じる（小窓を開くボタンは、そのボタンで開け閉めする）
   useEffect(() => {
@@ -617,17 +616,20 @@ export function Page({ route }: { route: Route }) {
       setBpBusy("");
     }
   };
-  const startFill = () => {
-    if (sideConv) return void fillFrom(sideConv);
-    fillNext.current = true;
-    setPop("pick");
-    toast("手がかりを探す会話を選んでください");
+  const pickAndFill = (id: number) => {
+    setPasteOpen(false);
+    if (id !== sideConv) {
+      edit();
+      setSideConv(id);
+    }
+    void fillFrom(id);
   };
   const pasteAndFill = async (text: string) => {
     try {
       const r = await api.post<{ status: string; id: number; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-blueprint");
-      if (r.status === "duplicate") toast("この会話はもう取り込んであります");
+      if (r.status === "duplicate") toast("この会話はもう追加してあります");
+      else setConvList(null);
       setPasteOpen(false);
       edit();
       setSideConv(r.id);
@@ -875,10 +877,6 @@ export function Page({ route }: { route: Route }) {
                         edit();
                         setSideConv(c.id);
                         setPop("");
-                        if (fillNext.current) {
-                          fillNext.current = false;
-                          void fillFrom(c.id);
-                        }
                       }}
                     >
                       <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
@@ -1109,12 +1107,7 @@ export function Page({ route }: { route: Route }) {
                   ) : (
                     <span class="bpact">
                       {parts.some((p) => p.bp && p.bp.state !== "known") && (
-                        <>
-                          <Importer open={pasteOpen} setOpen={setPasteOpen} busy={false} onPaste={pasteAndFill} down />
-                          <button class="btn" type="button" onClick={startFill}>
-                            会話から手がかりを探す
-                          </button>
-                        </>
+                        <AskConv open={pasteOpen} setOpen={setPasteOpen} convs={convList} current={sideConv} onPaste={pasteAndFill} onPick={pickAndFill} day={md} />
                       )}
                       <button class="btn" type="button" onClick={() => void answer()}>
                         {parts.some((p) => p.key === "ans") ? "答えを組み立て直す" : "答えを組み立てる"}

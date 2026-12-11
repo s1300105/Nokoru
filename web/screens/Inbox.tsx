@@ -66,7 +66,7 @@ export function Inbox() {
     try {
       const r = await api.post<{ status: string; ref: string; id: number; op: number | null; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-inbox");
-      if (r.status === "duplicate") toast("この会話はもう取り込んであります");
+      if (r.status === "duplicate") toast("この会話はもう追加してあります");
       else if (r.warning) toast(r.warning);
       const d = await api.get<Data>("/api/convs");
       setData(d);
@@ -99,7 +99,7 @@ export function Inbox() {
 
   const frame = (body: ComponentChildren) => (
     <>
-      <Crumb up={["#/", "ホーム"]} here="取り込んだ会話" />
+      <Crumb up={["#/", "ホーム"]} here="AIとの会話" />
       <div class="wpage">{body}</div>
     </>
   );
@@ -117,7 +117,7 @@ export function Inbox() {
     <>
       <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
         <div style="display: flex; flex-direction: column; gap: 6px">
-          <h1 class="h1">取り込んだ会話</h1>
+          <h1 class="h1">AIとの会話</h1>
         </div>
         <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
       </div>
@@ -207,7 +207,7 @@ export function Inbox() {
 
       {data.themes.length === 0 ? (
         <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
-          まだ会話がありません。<a href="#/start">ファイルから取り込む</a>か、「貼り付け」から入れてください。
+          まだ会話がありません。<a href="#/start">ファイルから追加する</a>か、「貼り付け」から入れてください。
         </p>
       ) : (
         <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
@@ -259,7 +259,7 @@ export function Inbox() {
                 <thead>
                   <tr>
                     <th>会話</th>
-                    <th>取り込み元</th>
+                    <th>どこから</th>
                     <th style="text-align: right">つまずき</th>
                     <th>状態</th>
                     <th>日付</th>

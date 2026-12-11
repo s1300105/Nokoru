@@ -37,7 +37,7 @@ function save(db: DB, jobId: number, staged: Staged): void {
 
 function load(db: DB, jobId: number): Staged {
   const r = db.prepare("SELECT staged FROM jobs WHERE id = ?").get(jobId) as { staged: string } | undefined;
-  if (!r) throw new Error("取り込みが見つかりません。");
+  if (!r) throw new Error("追加の処理が見つかりません。");
   return JSON.parse(unseal(Buffer.from(r.staged, "base64")));
 }
 

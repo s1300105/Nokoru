@@ -142,7 +142,7 @@ export async function createApp(deps: AppDeps) {
   });
   app.post("/api/import/:id/start", (req, res) => {
     const keys = Array.isArray(req.body?.keys) ? (req.body.keys as unknown[]).map(String) : [];
-    if (!keys.length) throw new UserError("取り込むテーマを1つ以上選んでください。");
+    if (!keys.length) throw new UserError("追加するテーマを1つ以上選んでください。");
     res.json(start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
   });
   app.get("/api/import/latest", (_req, res) => {
@@ -151,7 +151,7 @@ export async function createApp(deps: AppDeps) {
   });
   app.get("/api/import/:id", (req, res) => {
     const v = jobView(db, num(req.params.id));
-    if (!v) throw new UserError("取り込みが見つかりません。");
+    if (!v) throw new UserError("追加の処理が見つかりません。");
     res.json(v);
   });
 

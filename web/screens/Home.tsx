@@ -607,7 +607,7 @@ export function Home({ route }: { route: Route }) {
     setMenu(true);
     setMode("");
     ring(r.ref);
-    if (r.status === "duplicate") toast("この会話はもう取り込んであります");
+    if (r.status === "duplicate") toast("この会話はもう追加してあります");
     else toast(r.warning ? `会話を地図に置きました（${r.warning}）` : "会話を地図に置きました", undoOp(r.op));
   };
 
@@ -1004,10 +1004,10 @@ export function Home({ route }: { route: Route }) {
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
             <h1 class="pt">まだ地図に何もありません</h1>
-            <p class="sub">ChatGPT や Claude との会話を取り込むと、テーマごとに地図に並びます。</p>
+            <p class="sub">ChatGPT や Claude との会話を追加すると、テーマごとに地図に並びます。</p>
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
               <a class="btn pri" href="#/start">
-                会話を取り込む
+                会話を追加
               </a>
               <button
                 type="button"
@@ -1220,7 +1220,7 @@ export function Home({ route }: { route: Route }) {
       )}
       {!mergeFrom && !parFrom && running && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>会話を取り込んでいます</span>
+          <span>会話を追加しています</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
             進み具合を見る
           </a>
@@ -1278,7 +1278,7 @@ export function Home({ route }: { route: Route }) {
         </div>
       )}
 
-      {/* 取り込み */}
+      {/* 会話の追加 */}
       <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />
 
       {dragging && (

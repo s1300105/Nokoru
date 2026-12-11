@@ -2,36 +2,43 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Busy } from "./ui";
 
 /**
- * 「＋ 会話を取り込む」と、その小窓。地図と「取り込んだ会話」で同じものを使う。
- * 小窓は外を押すと閉じる。貼り付けて「取り込む」、ファイルは「ファイルから」（#/start）へ。
+ * 「＋ 会話」（カーソルを合わせると「AIとの会話を追加」）と、その小窓。地図と「AIとの会話」で同じものを使う。
+ * 小窓は外を押すと閉じる。貼り付けて「追加する」、ファイルは「ファイルから」（#/start）へ。
+ * AskConv は問いの設計図で使う「？ をAIとの会話で調べる」の小窓（貼り付けるか、追加した会話から選ぶ）。
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
+const TIP = "AIとの会話を追加";
+
+/** 小窓の外を押したら閉じる */
+function useOutside(open: boolean, setOpen: (v: boolean) => void) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", out);
+    return () => document.removeEventListener("pointerdown", out);
+  }, [open]);
+  return root;
+}
 
 export function Importer(props: {
   open: boolean;
   setOpen: (v: boolean) => void;
   busy: boolean;
-  /** 取り込めたら true。そのとき欄を空にする */
+  /** 追加できたら true。そのとき欄を空にする */
   onPaste: (text: string) => Promise<boolean>;
   /** ボタンの見た目（地図では浮かぶ丸いボタン、ほかでは .btn） */
   btn?: string;
   /** 小窓をボタンの上に出すか下に出すか */
   down?: boolean;
-  /** 「取り込んだ会話」へのリンクを出す（その画面の中では出さない） */
+  /** 「AIとの会話」へのリンクを出す（その画面の中では出さない） */
   toList?: boolean;
 }) {
   const [text, setText] = useState("");
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!props.open) return;
-    const out = (e: PointerEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) props.setOpen(false);
-    };
-    document.addEventListener("pointerdown", out);
-    return () => document.removeEventListener("pointerdown", out);
-  }, [props.open]);
+  const root = useOutside(props.open, props.setOpen);
 
   const send = async () => {
     if (!text.trim() || props.busy) return;
@@ -40,14 +47,19 @@ export function Importer(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <button class={props.btn ?? "btn"} type="button" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+      <button class={props.btn ?? "btn"} type="button" aria-label={TIP} aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M8 3v10M3 8h10" />
         </svg>
-        <span>会話を取り込む</span>
+        <span>会話</span>
       </button>
+      {!props.open && (
+        <span class={props.down ? "tip dn" : "tip"} aria-hidden="true">
+          {TIP}
+        </span>
+      )}
       {props.open && (
-        <div class={props.down ? "impp dn" : "impp"} role="dialog" aria-label="会話を取り込む">
+        <div class={props.down ? "impp dn" : "impp"} role="dialog" aria-label={TIP}>
           <label for="imp-t" style={SR}>
             会話を貼り付け
           </label>
@@ -66,13 +78,82 @@ export function Importer(props: {
               </a>
               {props.toList && (
                 <a href="#/convs" style="font-size:13px;color:#4A4539">
-                  取り込んだ会話
+                  AIとの会話
                 </a>
               )}
             </span>
             <button class="btn pri" type="button" disabled={!text.trim() || props.busy} onClick={send}>
-              取り込む
+              追加する
             </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export type AskItem = { id: number; title: string; ai: string; day: string };
+
+/** 問いの設計図：「？ をAIとの会話で調べる」。貼り付けた会話か、追加した会話から選んだ会話で、？ の手がかりを探す */
+export function AskConv(props: {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  /** 追加した会話（読み込み中は null） */
+  convs: AskItem[] | null;
+  /** いま横に開いている会話（一覧の先頭に太字で出す） */
+  current: number | null;
+  onPaste: (text: string) => Promise<boolean>;
+  onPick: (id: number) => void;
+  /** 日付の書き方 */
+  day: (d: string) => string;
+}) {
+  const [text, setText] = useState("");
+  const root = useOutside(props.open, props.setOpen);
+  const list = props.convs ? [...props.convs].sort((a, b) => Number(b.id === props.current) - Number(a.id === props.current)) : null;
+
+  const send = async () => {
+    if (!text.trim()) return;
+    if (await props.onPaste(text)) setText("");
+  };
+
+  return (
+    <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
+      <button class="btn" type="button" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+        ？ をAIとの会話で調べる
+      </button>
+      {props.open && (
+        <div class="impp dn" role="dialog" aria-label="？ をAIとの会話で調べる">
+          <label for="ask-t" style={SR}>
+            会話を貼り付け
+          </label>
+          <textarea
+            id="ask-t"
+            value={text}
+            onInput={(e) => setText(e.currentTarget.value)}
+            placeholder="ChatGPT や Claude の会話を貼り付け"
+            style="min-height:96px;font-size:14px"
+          />
+          <div style="display:flex;justify-content:flex-end">
+            <button class="btn pri" type="button" disabled={!text.trim()} onClick={send}>
+              調べる
+            </button>
+          </div>
+          <div class="askl">
+            <span class="askh">追加した会話から選ぶ</span>
+            {!list && <Busy text="読み込んでいます" />}
+            {list && !list.length && <p class="sub">まだ会話がありません</p>}
+            {list && list.length > 0 && (
+              <div class="popl">
+                {list.slice(0, 60).map((c) => (
+                  <button key={c.id} class="pi" type="button" style={`font-weight:${c.id === props.current ? 700 : 400}`} onClick={() => props.onPick(c.id)}>
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
+                    <span class="m">
+                      {c.ai} ・ {props.day(c.day)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
