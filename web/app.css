@@ -43,7 +43,7 @@ html,body{margin:0}
 /* 凡例：点の行と線の行。線の行は狭い画面では「線の見方」で開く */
 .s-home .lg{flex-direction:column;align-items:flex-start;gap:6px;pointer-events:auto}
 .s-home .lg .lr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
-.s-home .lg{max-width:calc(100% - 290px)} /* 右下の「会話を取り込む」にかからない */
+.s-home .lg{max-width:calc(100% - 290px)} /* 右下の「＋ 会話」にかからない */
 .s-home .lg .l2{font-size:12px;color:#4A4539;gap:12px}
 .s-home .lg .lgt{display:none;border:0;background:transparent;padding:2px 0;font:inherit;font-size:12px;color:#4A4539;text-decoration:underline;cursor:pointer}
 /* テーマの名前は、円ごと動かすときのつまみ */
@@ -106,7 +106,7 @@ html,body{margin:0}
   .impp{width:min(340px,calc(100vw - 24px))}
   .s-home .panel{left:10px;right:10px;width:auto;top:auto;bottom:66px;max-height:45vh}
   .s-home .menu .hd{max-width:calc(100vw - 60px)}
-  .s-home .menu{z-index:7} /* 下に出すメニューを「会話を取り込む」より上に */
+  .s-home .menu{z-index:7} /* 下に出すメニューを「＋ 会話」より上に */
 }
 @media (prefers-reduced-motion: reduce){.rd .cs i{animation:none}}
 
@@ -217,7 +217,9 @@ html,body{margin:0}
 .tip.dn{top:calc(100% + 6px);bottom:auto}
 .tip.l{left:0;right:auto}
 @media (hover:hover){.tipw:hover>.tip{display:block}}
-.tipw:has(>button:focus-visible)>.tip{display:block}
+.tipw:has(>button:focus-visible)>.tip,.tipw:has(>a:focus-visible)>.tip{display:block}
+.s-home .lg .tip{display:none}
+@media (hover:hover){.s-home .lg .tipw:hover>.tip{display:block}}
 /* 問いの設計図：「？ をAIとの会話で調べる」の小窓の、追加した会話の一覧 */
 .askl{display:flex;flex-direction:column;gap:6px;border-top:1px solid #E4DFD3;padding-top:10px}
 .askh{font-size:13px;font-weight:500;color:#4A4539}

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { Importer } from "../Importer";
-import { ask, Busy, Crumb, IconBin, toast } from "../ui";
+import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
 
 /** 取り込んだ会話：テーマの束ごとの一覧。貼り付け・ファイルからの取り込み、削除と書き出しもここ（UI案「取り込んだ会話」） */
 
@@ -128,12 +128,12 @@ export function Inbox() {
           style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 18px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
         >
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0">
-            <span style="font-size: 12px; color: #6B665C">次にまとめ直す会話</span>
+            <span style="font-size: 12px; color: #6B665C">次はこれ</span>
             <span class="serif" style="font-size: 19px; font-weight: 600; color: #1E1B17">
               {data.next.title}
             </span>
             <span style="font-size: 13px; color: #6B665C">
-              {data.next.themeName} ・ {md(data.next.day)} ・ 同じことを {data.next.times} 回聞いています
+              {data.next.themeName} ・ {md(data.next.day)} ・ {data.next.times} 回聞いた
             </span>
           </div>
           <a class="btn" href={`#/page/new?conv=${data.next.id}`}>
@@ -146,7 +146,7 @@ export function Inbox() {
         <section aria-label="地図に置いた会話" style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 14px 0">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px">
             <span class="serif" style="font-size: 17px; font-weight: 600; color: #1E1B17">
-              会話を ○ として地図に置きました
+              地図に置きました
             </span>
             <span style="display: flex; gap: 4px">
               <a class="btn" href={`#/?focus=${placed[0]!.ref}`}>
@@ -165,9 +165,11 @@ export function Inbox() {
               <a class="btn q" href={`#/page/new?conv=${p.id}`} style="min-height: 30px">
                 ノートにする
               </a>
+              <Tip text="地図から外す">
               <button
                 class="btn q"
                 type="button"
+                aria-label="地図から外す"
                 style="min-height: 30px"
                 onClick={async () => {
                   try {
@@ -183,8 +185,9 @@ export function Inbox() {
                   }
                 }}
               >
-                地図から外す
+                外す
               </button>
+              </Tip>
             </div>
           ))}
         </section>
@@ -201,13 +204,13 @@ export function Inbox() {
           <span style={`${num}; color: #8A2B22`}>{total("stuck")}</span>つまずき
         </span>
         <span role="status" style="flex: 1 1 280px; text-align: right; font-size: 12px">
-          {top ? `${top.name}：${top.conv} 回話して、ノートは ${top.notes} つ` : ""}
+          {top ? `${top.name}：会話 ${top.conv} ・ ノート ${top.notes}` : ""}
         </span>
       </div>
 
       {data.themes.length === 0 ? (
         <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
-          まだ会話がありません。<a href="#/start">ファイルから追加する</a>か、「貼り付け」から入れてください。
+          まだ会話がありません。<a href="#/start">ファイルから追加</a>
         </p>
       ) : (
         <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
@@ -301,7 +304,7 @@ export function Inbox() {
                 </tbody>
               </table>
             </div>
-            {rows.length === 0 && <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">このテーマに未整理の会話はありません。</p>}
+            {rows.length === 0 && <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">未整理の会話はありません</p>}
           </section>
         </div>
       )}
@@ -310,10 +313,11 @@ export function Inbox() {
         <summary>データの書き出しと削除</summary>
         <div style="display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 10px 0 2px">
           <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
-            <a class="btn" href="/api/export" download>
-              すべてのデータを書き出す（JSON）
-            </a>
-            <p class="sub">会話・ノート・関係・反応の記録を1つのファイルにします。</p>
+            <Tip text="会話・ノート・関係を1つの JSON に" left>
+              <a class="btn" href="/api/export" download aria-label="すべてのデータを書き出す（JSON）">
+                すべて書き出す
+              </a>
+            </Tip>
           </div>
           {cur && (
             <div>
@@ -338,7 +342,7 @@ export function Inbox() {
           )}
           <div style="display: flex; flex-direction: column; gap: 6px">
             <label for="del-all" style="font-size: 13px; color: #4A4539; line-height: 1.6">
-              すべての会話を削除するときは「すべて」と入れてください（ノートは残ります）
+              「すべて」と入れて全部削除（ノートは残る）
             </label>
             <div style="display: flex; flex-wrap: wrap; gap: 8px">
               <input id="del-all" type="text" value={confirmAll} onInput={(e) => setConfirmAll(e.currentTarget.value)} style="width: 120px" />

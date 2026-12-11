@@ -34,16 +34,16 @@ const SRC = [
   {
     k: "chatgpt",
     name: "ChatGPT",
-    title: "ChatGPT のエクスポートファイル（.zip）",
-    how: "設定 → データコントロール → データをエクスポート。届いたメールから ZIP をダウンロードして、そのままここに入れてください。",
+    title: "エクスポートした ZIP",
+    how: "設定 → データコントロール → データをエクスポート。メールで届く ZIP をそのまま入れます。",
   },
   {
     k: "claude",
     name: "Claude",
-    title: "Claude のエクスポートファイル",
-    how: "設定 → プライバシー → データをエクスポート。届いたメールからダウンロードした ZIP（または中の conversations.json）をここに入れてください。形式は公開された仕様がないため、読めない場合はお知らせください。",
+    title: "エクスポートした ZIP",
+    how: "設定 → プライバシー → データをエクスポート。メールで届く ZIP（または中の conversations.json）を入れます。読めないときはお知らせください。",
   },
-  { k: "paste", name: "貼り付け", title: "会話を貼り付ける", how: "会話の画面で全文をコピーして、「AIとの会話」の貼り付け欄に入れてください。" },
+  { k: "paste", name: "貼り付け", title: "会話を貼り付ける", how: "会話の全文をコピーして、「AIとの会話」で貼り付けます。" },
 ];
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
@@ -231,7 +231,7 @@ export function Start({ route }: { route: Route }) {
             )}
             {src !== "paste" && (
               <details class="fold">
-                <summary>エクスポートファイルの出し方</summary>
+                <summary>ZIP の出し方</summary>
                 <p style="margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: #4A4539">{s.how}</p>
               </details>
             )}
@@ -282,7 +282,7 @@ export function Start({ route }: { route: Route }) {
             </fieldset>
             <label class="ck" style="border-bottom: 0">
               <input type="checkbox" checked={mask} onChange={() => setMask(!mask)} />
-              <span>個人情報をAIに送る前に自動で伏せる（おすすめ）</span>
+              <span>AIに送る前に個人情報を伏せる</span>
             </label>
             {err && <p class="err">{err}</p>}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
@@ -378,7 +378,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0">
             <span style="font-size: 16px; font-weight: 600; color: #1E1B17; overflow-wrap: anywhere">{r.first.title}</span>
             <span style="font-size: 13px; color: #6B665C">
-              {r.first.theme} ・ {md(r.first.day)} ・ 同じことを {r.first.times} 回聞いています
+              {r.first.theme} ・ {md(r.first.day)} ・ {r.first.times} 回聞いた
             </span>
           </div>
           <a class="btn pri" href={`#/page/new?conv=${r.first.id}`}>
@@ -389,17 +389,17 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
       <details class="fold">
         <summary>自動で整えたこと</summary>
         <div style="display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; font-size: 13px; line-height: 1.6; color: #4A4539">
-          <span>相づち・AIへの指示・作り直した返答など {r.hiddenTotal} 件を隠しました（消してはいません）</span>
+          <span>相づちなど {r.hiddenTotal} 件を隠しました（消していません）</span>
           {r.hidden.length > 0 && <span style="color: #6B665C">{r.hidden.map((h) => `${h.name} ${h.n}`).join(" ・ ")}</span>}
           <span>
-            {r.mask ? `AIに送るときだけ、連絡先・APIキーなど ${r.masked} 件を伏せています（画面では元のまま見えます）` : "個人情報の自動で伏せる設定はオフです"}
+            {r.mask ? `AIに送るときだけ ${r.masked} 件を伏せます` : "個人情報を伏せる設定はオフ"}
           </span>
           {r.warning && <span class="err">{r.warning}</span>}
         </div>
       </details>
       {r.insights.length > 0 && (
         <details class="fold">
-          <summary>追加して見えたこと（{r.insights.length}）</summary>
+          <summary>見えたこと（{r.insights.length}）</summary>
           <div style="display: flex; flex-direction: column; border-bottom: 1px solid #E4DFD3; margin-top: 6px">
             {r.insights.map((x, i) => (
               <a key={i} class="find" href={x.to}>
@@ -415,7 +415,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
           ホームへ
         </a>
         <a class="btn q" href="#/convs">
-          すべての会話を見る
+          会話一覧
         </a>
       </div>
     </div>

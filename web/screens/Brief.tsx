@@ -105,7 +105,7 @@ export function Brief({ route }: { route: Route }) {
         <div class="wpage">
           <div style="display:flex;flex-direction:column;gap:6px">
             <h1 class="h1">テーマ別の要点</h1>
-            <p class="sub">保存したノートがまだありません。ノートを保存すると、テーマごとの要点がここにまとまります。</p>
+            <p class="sub">まだノートがありません</p>
           </div>
         </div>
       </>
@@ -165,17 +165,17 @@ export function Brief({ route }: { route: Route }) {
               ))}
               {ORDER.every((k) => !b.secs[k].length) && (
                 <p class="sub" style="padding-top:14px">
-                  このテーマのノートには、まとめ・根拠・問いがまだありません。
+                  まとめ・根拠・問いがまだありません
                 </p>
               )}
             </article>
             <aside class="give" aria-labelledby="cx-give" style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px">
               <h2 id="cx-give" class="h2">
-                次の会話に持っていく
+                次の会話へ
               </h2>
               <div style="display:flex;flex-direction:column;gap:6px">
                 <label for="cx-fmt" style="font-size:13px;color:#6B665C">
-                  渡し方
+                  入れる場所
                 </label>
                 <select
                   id="cx-fmt"
@@ -186,14 +186,14 @@ export function Brief({ route }: { route: Route }) {
                   }}
                   style="width:100%"
                 >
-                  <option value="paste">会話の最初に貼る</option>
-                  <option value="project">Claude のプロジェクトの指示に入れる</option>
-                  <option value="custom">ChatGPT のカスタム指示に入れる（短め）</option>
+                  <option value="paste">会話の最初</option>
+                  <option value="project">Claude のプロジェクト指示</option>
+                  <option value="custom">ChatGPT のカスタム指示</option>
                 </select>
               </div>
               <div style="display:flex;flex-direction:column;gap:6px">
                 <label for="cx-q" style="font-size:13px;color:#6B665C">
-                  相談したいこと（任意）
+                  相談したいこと
                 </label>
                 <textarea
                   id="cx-q"
@@ -202,12 +202,12 @@ export function Brief({ route }: { route: Route }) {
                     setQ(e.currentTarget.value);
                     setCopied(false);
                   }}
-                  placeholder="書くと、最後に「相談したいこと」として入ります"
+                  placeholder="任意"
                   style="min-height:64px;font-size:14px"
                 />
               </div>
               <details class="fold">
-                <summary>オプション</summary>
+                <summary>ほかに入れる</summary>
                 <div style="display:flex;flex-direction:column;padding-top:4px">
                   <label class="ck">
                     <input
@@ -218,7 +218,7 @@ export function Brief({ route }: { route: Route }) {
                         setCopied(false);
                       }}
                     />
-                    残っている問いも入れる
+                    残っている問い
                   </label>
                   <label class="ck">
                     <input
@@ -229,7 +229,7 @@ export function Brief({ route }: { route: Route }) {
                         setCopied(false);
                       }}
                     />
-                    前と変わったことも入れる
+                    前と変わったこと
                   </label>
                 </div>
               </details>

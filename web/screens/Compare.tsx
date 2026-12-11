@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
-import { Busy, Crumb, toast } from "../ui";
+import { Busy, Crumb, Tip, toast } from "../ui";
 
 /** 分析：過去と比べる。過去／今 × 問い／ノート の 4 マス */
 
@@ -19,7 +19,7 @@ interface Item {
   state: string | null;
 }
 
-const META: Record<Cell, string> = { A: "問いの変化", B: "解けそうな疑問", C: "前に自分で書いていたこと", D: "考えが変わったところ" };
+const META: Record<Cell, string> = { A: "問いの変化", B: "解けそうな疑問", C: "前に書いたこと", D: "考えの変化" };
 const COLOR: Record<string, [string, string]> = {
   繰り返し: ["#FBE9DA", "#7A3E12"],
   向きが変わった: ["#E3EEF8", "#1D4F7A"],
@@ -138,7 +138,7 @@ export function Compare({ route }: { route: Route }) {
           )}
         </div>
         {err && <p class="err">{err}</p>}
-        {notes && notes.length === 0 && <p class="sub">保存したノートがまだありません。ノートを保存すると、過去の自分と比べられます。</p>}
+        {notes && notes.length === 0 && <p class="sub">まだノートがありません</p>}
 
         {note && (
           <>
@@ -154,7 +154,7 @@ export function Compare({ route }: { route: Route }) {
               {cell("D")}
             </div>
 
-            {busy && <Busy text="過去の問いとノートを読み比べています" />}
+            {busy && <Busy text="読み比べています" />}
             {cur && items && (
               <section aria-labelledby="cmp-h" style="display:flex;flex-direction:column;border-bottom:1px solid #E4DFD3">
                 <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:10px">
@@ -194,9 +194,11 @@ export function Compare({ route }: { route: Route }) {
                         {veiled ? (
                           <div class="veil">
                             <span style="flex:1 1 160px">{it.pastFrom}</span>
-                            <button class="btn q" type="button" onClick={() => react(it, "reveal")} style="min-height:30px">
-                              思い出してから開く
-                            </button>
+                            <Tip text="思い出してから開く">
+                              <button class="btn q" type="button" aria-label="思い出してから開く" onClick={() => react(it, "reveal")} style="min-height:30px">
+                                開く
+                              </button>
+                            </Tip>
                           </div>
                         ) : (
                           <span style="color:#4A4539">
@@ -236,7 +238,7 @@ export function Compare({ route }: { route: Route }) {
                             )}
                             {(cur === "A" || cur === "D") && open && (
                               <a class="btn q" href={open}>
-                                {it.pastOpen!.startsWith("n") ? "前のノートを開く" : "前の会話を見る"}
+                                {it.pastOpen!.startsWith("n") ? "前のノート" : "前の会話"}
                               </a>
                             )}
                           </div>

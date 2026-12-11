@@ -2,7 +2,7 @@ import { Fragment, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
-import { Busy, Crumb, Marks, toast } from "../ui";
+import { Busy, Crumb, Marks, Tip, toast } from "../ui";
 
 /** 分析：効く説明 ／ 会話だけのところ ／ 考えが変わったところ（UI案「分析」の見た目） */
 
@@ -47,9 +47,9 @@ interface Change {
 }
 
 const TABS = [
-  ["fit", "効く説明"],
-  ["gap", "会話だけのところ"],
-  ["chg", "考えが変わったところ"],
+  ["fit", "効く説明", "何度も聞いていることに効く説明"],
+  ["gap", "会話だけ", "会話だけで終わっているところ"],
+  ["chg", "考えの変化", "考えが変わったところ"],
 ] as const;
 const CHG_COLOR: Record<string, [string, string]> = {
   条件が付いた: ["#E3EEF8", "#1D4F7A"],
@@ -88,10 +88,12 @@ export function Analysis({ route }: { route: Route }) {
       <div style="display:flex;flex-direction:column;gap:18px">
         <h1 class="h1">分析</h1>
         <div class="seg" role="tablist" aria-label="分析の種類" style={narrow ? "border-radius:20px" : undefined}>
-          {TABS.map(([k, name]) => (
-            <button key={k} type="button" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
-              {name}
-            </button>
+          {TABS.map(([k, name, full]) => (
+            <Tip key={k} text={full} down left>
+              <button type="button" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
+                {name}
+              </button>
+            </Tip>
           ))}
         </div>
       </div>
@@ -162,7 +164,7 @@ function Fit({ narrow }: { narrow: boolean }) {
           <Busy text="読み込んでいます" />
         ) : (
           <p class="sub" style="font-size:14px">
-            ちがう会話で同じことを聞いているところは、まだ見つかっていません。会話を追加すると、ここに並びます。
+            まだ見つかっていません
           </p>
         )}
       </div>
@@ -225,10 +227,12 @@ function Fit({ narrow }: { narrow: boolean }) {
 
         {!ex && !it.wrong && !isBusy && (
           <div>
-            <button class="btn pri" type="button" onClick={() => make(it, false)} style="min-height:46px;padding:0 22px;font-size:15px;gap:10px">
-              <i class="k" aria-hidden="true" style="border-color:#F6F3EC" />
-              効く説明を作る
-            </button>
+            <Tip text="効く説明を作る" left>
+              <button class="btn pri" type="button" aria-label="効く説明を作る" onClick={() => make(it, false)} style="min-height:46px;padding:0 22px;font-size:15px;gap:10px">
+                <i class="k" aria-hidden="true" style="border-color:#F6F3EC" />
+                説明を作る
+              </button>
+            </Tip>
           </div>
         )}
 
@@ -260,7 +264,7 @@ function Fit({ narrow }: { narrow: boolean }) {
                 )}
               </div>
               <div class="blk">
-                <span class="lb">これまでの説明が効かなかった理由</span>
+                <span class="lb">効かなかった理由</span>
                 <p class="tx">{ex.why}</p>
               </div>
             </div>
@@ -289,9 +293,11 @@ function Fit({ narrow }: { narrow: boolean }) {
                   </button>
                 )}
                 {tone !== "ok" && (
-                  <button class="btn" type="button" onClick={() => make(it, true)}>
-                    別の形で作り直す
-                  </button>
+                  <Tip text="別の形で作り直す">
+                    <button class="btn" type="button" aria-label="別の形で作り直す" onClick={() => make(it, true)}>
+                      作り直す
+                    </button>
+                  </Tip>
                 )}
                 {tone !== "ok" ? (
                   <button class="btn pri" type="button" onClick={() => toNote(it)}>
@@ -349,7 +355,7 @@ function Gaps({ narrow }: { narrow: boolean }) {
           <Busy text="読み込んでいます" />
         ) : (
           <p class="sub" style="font-size:14px">
-            会話だけで終わっているところはありません。
+            ありません
           </p>
         )}
       </div>
@@ -363,7 +369,7 @@ function Gaps({ narrow }: { narrow: boolean }) {
         </span>
         <span style="display:inline-flex;align-items:center;gap:6px">
           <i class="o" aria-hidden="true" style="width:10px;height:10px" />
-          ノートにしていない会話
+          会話だけ
         </span>
       </div>
       {gaps.map((g) => (
@@ -423,19 +429,18 @@ function Changes() {
         ) : list === undefined ? (
           <Busy text="読み込んでいます" />
         ) : busy ? (
-          <Busy text="同じテーマのノートどうしを読み比べています" />
+          <Busy text="ノートを読み比べています" />
         ) : list === null ? (
           <div style="display:flex;flex-direction:column;align-items:flex-start;gap:12px">
-            <p class="sub" style="font-size:14px">
-              同じテーマのノートを古い順に読み比べて、考えが変わったところを探します。
-            </p>
-            <button class="btn pri" type="button" onClick={() => load(true)}>
-              考えの変化を調べる
-            </button>
+            <Tip text="同じテーマのノートを古い順に読み比べる" down left>
+              <button class="btn pri" type="button" aria-label="考えの変化を調べる" onClick={() => load(true)}>
+                調べる
+              </button>
+            </Tip>
           </div>
         ) : (
           <p class="sub" style="font-size:14px">
-            考えが変わったところは、まだ見つかっていません。
+            まだ見つかっていません
           </p>
         )}
       </div>

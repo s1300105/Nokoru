@@ -18,8 +18,8 @@ import { BpCount, BpFoot, countOf } from "./Blueprint";
 const PH: Record<string, string> = {
   goal: "このページのゴールは…",
   reason: "そう考えた理由は…",
-  basis: "根拠になる事実・データ・出典",
-  q: "まだわからないこと、次に確かめたいこと",
+  basis: "事実・データ・出典",
+  q: "次に確かめたいこと",
   sum: "ひとことでまとめると…",
   ng: "今回できなかったこと・残った課題",
   tl: "見出しを入力",

@@ -4,7 +4,7 @@ import { api, md, track, type MapData, type MapNode } from "../api";
 import { REL, REL_OF_KIND } from "../kinds";
 import { Importer } from "../Importer";
 import { go, type Route } from "../route";
-import { Busy, toast } from "../ui";
+import { Busy, Tip, toast } from "../ui";
 
 /**
  * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
@@ -46,6 +46,8 @@ const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.s
 type Mark = "check" | "eq" | "neq" | "q";
 const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq", 相反するまとめ: "neq", 関連する問い: "q" };
 const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
+/** 凡例では短く出す（カーソルで元の名前） */
+const LINE_SHORT: Record<string, string> = { 解決の手がかり: "手がかり", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元の会話: "元の会話" };
 
 /** 印の記号（10×10 の中に線で描く。文字は使わない） */
 function markPaths(m: Mark, c: string) {
@@ -1004,7 +1006,7 @@ export function Home({ route }: { route: Route }) {
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
             <h1 class="pt">まだ地図に何もありません</h1>
-            <p class="sub">ChatGPT や Claude との会話を追加すると、テーマごとに地図に並びます。</p>
+            <p class="sub">会話を追加すると、テーマごとに並びます</p>
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
               <a class="btn pri" href="#/start">
                 会話を追加
@@ -1017,7 +1019,7 @@ export function Home({ route }: { route: Route }) {
                   setImpOpen(true);
                 }}
               >
-                1つだけ貼り付ける
+                貼り付ける
               </button>
             </div>
           </div>
@@ -1188,7 +1190,7 @@ export function Home({ route }: { route: Route }) {
 
       {mergeFrom && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>まとめる相手の会話 ○ を押す</span>
+          <span>まとめる相手の ○ を押す</span>
           <button
             class="btn q"
             type="button"
@@ -1204,7 +1206,7 @@ export function Home({ route }: { route: Route }) {
       )}
       {parFrom && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>親にするノードを、地図か一覧から選ぶ</span>
+          <span>親を選ぶ</span>
           <button
             class="btn q"
             type="button"
@@ -1222,7 +1224,7 @@ export function Home({ route }: { route: Route }) {
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>会話を追加しています</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
-            進み具合を見る
+            進み具合
           </a>
         </div>
       )}
@@ -1237,7 +1239,7 @@ export function Home({ route }: { route: Route }) {
             </span>
             <span>
               <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-              AIとの会話 {c.convs}
+              会話 {c.convs}
             </span>
             {madeN > 0 && (
               <span>
@@ -1252,13 +1254,16 @@ export function Home({ route }: { route: Route }) {
               </svg>
               子
             </span>
-            <span style="color:#6B665C">ノートにした会話</span>
-            <span class="bar" aria-hidden="true">
-              <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
-            </span>
-            <span style="color:#6B665C">
-              {c.noted} / {c.convs}
-            </span>
+            <Tip text="ノートにした会話">
+              <span role="img" aria-label={`ノートにした会話 ${c.noted} / ${c.convs}`} style="display:inline-flex;align-items:center;gap:8px">
+                <span class="bar" aria-hidden="true">
+                  <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
+                </span>
+                <span style="color:#6B665C" aria-hidden="true">
+                  {c.noted} / {c.convs}
+                </span>
+              </span>
+            </Tip>
             {lineKeys.length > 0 && (
               <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>
                 線の見方
@@ -1268,10 +1273,12 @@ export function Home({ route }: { route: Route }) {
           {lineKeys.length > 0 && (
             <div class={`lr l2${lgOpen ? " open" : ""}`}>
               {lineKeys.map((k) => (
-                <span key={k.label}>
-                  <Swatch c={k.c} dash={k.dash} mark={k.mark} w={k.w} />
-                  {k.label}
-                </span>
+                <Tip key={k.label} text={k.label} left>
+                  <span aria-label={k.label}>
+                    <Swatch c={k.c} dash={k.dash} mark={k.mark} w={k.w} />
+                    {LINE_SHORT[k.label] ?? k.label}
+                  </span>
+                </Tip>
               ))}
             </div>
           )}
@@ -1345,7 +1352,7 @@ export function Home({ route }: { route: Route }) {
             </button>
           </div>
           {anErr && <p class="err">{anErr}</p>}
-          {!anMap && !anErr && <Busy text="ほかのノードとの関係を調べています" />}
+          {!anMap && !anErr && <Busy text="関係を調べています" />}
           {groups.map((gr) => (
             <div class="grp" key={gr.name}>
               <span class="gh">

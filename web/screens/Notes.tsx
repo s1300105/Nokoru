@@ -127,7 +127,7 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
             "見つかりません"
           ) : (
             <>
-              まだノートがありません。<a href="#/page/new">ノート作成</a>で書くか、地図の会話 ○ を「ノートにする」と、ここに並びます。
+              まだノートがありません。<a href="#/page/new">ノート作成</a>
             </>
           )}
         </span>
