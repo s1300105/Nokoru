@@ -105,7 +105,8 @@ export function Home({ route }: { route: Route }) {
   const [mode, setMode] = useState<Mode>("");
   const [an, setAn] = useState<{ ref: string; lines: AnLine[] } | null>(null);
   const [anErr, setAnErr] = useState("");
-  const [mergeFrom, setMergeFrom] = useState("");
+  /** ○ を別の ○ に落としたときの、まとめるかの確かめ */
+  const [mAsk, setMAsk] = useState<{ from: string; to: string } | null>(null);
   const [parFrom, setParFrom] = useState("");
   const [impOpen, setImpOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -253,14 +254,14 @@ export function Home({ route }: { route: Route }) {
     if (!vb || nodeDrag.current || themeDrag.current || (e.target as Element).closest?.(KEEP)) return;
     const th = (e.target as Element).closest?.(".th") as HTMLElement | null;
     const tc = th ? data?.themes.find((t) => t.id === Number(th.dataset.theme)) : undefined;
-    if (tc && !hold && !tHold && !parFrom && !mergeFrom && pointers.current.size === 0) {
+    if (tc && !hold && !tHold && !parFrom && pointers.current.size === 0) {
       themeDrag.current = { id: tc.id, pid: e.pointerId, sx: e.clientX, sy: e.clientY, cx: tc.cx, cy: tc.cy, on: false };
       moved.current = false;
       return;
     }
     const nd = (e.target as Element).closest?.(".nd") as HTMLElement | null;
     const n = nd ? g.byRef.get(nd.dataset.ref ?? "") : undefined;
-    if (n && !hold && !parFrom && !mergeFrom && pointers.current.size === 0) {
+    if (n && !hold && !parFrom && pointers.current.size === 0) {
       nodeDrag.current = { ref: n.ref, id: e.pointerId, sx: e.clientX, sy: e.clientY, x: n.x, y: n.y, on: false };
       moved.current = false;
       return;
@@ -414,11 +415,19 @@ export function Home({ route }: { route: Route }) {
   const hp = !!cur && isConv(cur) && !anOn;
   const helps = hp ? (data?.clues[sel] ?? []).filter((h) => g.shownSet.has(h.note)) : [];
   const isHelper = (r: string) => helps.some((h) => h.note === r);
+  /** まとめられる ○（Wakeline の説明ではない聞いたこと） */
+  const canMerge = (n: MapNode | undefined) => !!n && n.kind === "conv" && !n.made;
+  /** 運んでいる ○ の下にある、まとめる相手の ○ */
+  const mergeAt = (r: string, x: number, y: number) =>
+    canMerge(g.byRef.get(r)) ? g.shown.find((m) => m.ref !== r && canMerge(m) && Math.hypot(m.x - x, m.y - y) <= 14) : undefined;
+
   const relOf = (r: string): AnLine | undefined => anMap?.get(r);
+  // 運んでいる ○ の下の、まとめる相手（確かめている間はその相手）
+  const mHit = mAsk ? g.byRef.get(mAsk.to) : hold && !tHold ? mergeAt(hold.ref, hold.x, hold.y) : undefined;
+  const mFrom = mAsk ? g.byRef.get(mAsk.from) : undefined;
 
   const nodeOp = (n: MapNode) => {
     if (parFrom) return g.descOf(parFrom).includes(n.ref) ? 0.25 : 1;
-    if (mergeFrom) return isConv(n) && !n.made ? 1 : 0.25;
     if (hp) return n.ref === sel || isHelper(n.ref) || g.parOf(sel) === n.ref || g.parOf(n.ref) === sel ? 1 : 0.3;
     if (!cur || !anOn) return 1;
     if (n.ref === sel) return 1;
@@ -458,9 +467,15 @@ export function Home({ route }: { route: Route }) {
     }
   };
 
-  /** 運んだ点を落とした：同じテーマの円ならその位置に置く。ほかのテーマの円なら、移すか確かめる */
+  /** 運んだ点を落とした：○ の上ならまとめるか確かめる。同じテーマの円ならその位置に置く。ほかのテーマの円なら、移すか確かめる */
   const dropNode = async (r: string, x: number, y: number) => {
     const n = g.byRef.get(r);
+    const m = mergeAt(r, x, y);
+    if (m) {
+      setHold({ ref: r, x, y });
+      setMAsk({ from: r, to: m.ref });
+      return;
+    }
     const t = data?.themes.find((c) => Math.hypot(x - c.cx, y - c.cy) <= c.r);
     if (!n || !t) {
       setHold(null);
@@ -487,7 +502,22 @@ export function Home({ route }: { route: Route }) {
   };
   const cancelMove = () => {
     setAsk(null);
+    setMAsk(null);
     setHold(null);
+  };
+  const doMerge = async () => {
+    if (!mAsk) return cancelMove();
+    const { from, to } = mAsk;
+    setMAsk(null);
+    try {
+      const { op } = await api.post<{ op: number }>("/api/map/merge", { from, to });
+      await load();
+      toast("まとめました", undoOp(op));
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setHold(null);
+    }
   };
   const moveTheme = async () => {
     const to = ask && data?.themes.find((t) => t.id === ask.theme);
@@ -507,7 +537,7 @@ export function Home({ route }: { route: Route }) {
   const pick = async (n: MapNode) => {
     if (moved.current) return;
     setEdge(null);
-    if (ask) return cancelMove();
+    if (ask || mAsk) return cancelMove();
     if (parFrom) {
       if (n.ref === parFrom || g.descOf(parFrom).includes(n.ref)) return;
       const from = parFrom;
@@ -518,21 +548,6 @@ export function Home({ route }: { route: Route }) {
         // つないだら、ふつうの表示に戻す（選んだままだと、関係のない点が薄いまま残る）
         closeAll();
         toast(`「${short(n.label, 14)}」を親にしました`, undoOp(op));
-      } catch (e) {
-        toast((e as Error).message);
-      }
-      return;
-    }
-    if (mergeFrom) {
-      if (n.ref === mergeFrom || !isConv(n) || n.made) return;
-      const from = mergeFrom;
-      setMergeFrom("");
-      try {
-        const { op } = await api.post<{ op: number }>("/api/map/merge", { from, to: n.ref });
-        await load();
-        setSel(n.ref);
-        setMenu(true);
-        toast("まとめました", undoOp(op));
       } catch (e) {
         toast((e as Error).message);
       }
@@ -552,12 +567,11 @@ export function Home({ route }: { route: Route }) {
   const bg = () => {
     if (moved.current) return;
     if (edge) return setEdge(null);
-    if (ask) return cancelMove();
+    if (ask || mAsk) return cancelMove();
     if (impOpen) return setImpOpen(false);
-    // 親・まとめる相手を選ぶのをやめたら、ふつうの表示に戻す
-    if (parFrom || mergeFrom) {
+    // 親を選ぶのをやめたら、ふつうの表示に戻す
+    if (parFrom) {
       setParFrom("");
-      setMergeFrom("");
       return closeAll();
     }
     if (menu || mode) {
@@ -574,9 +588,9 @@ export function Home({ route }: { route: Route }) {
       if (e.key !== "Escape") return;
       setEdge(null);
       setAsk(null);
+      setMAsk(null);
       setHold(null);
       setParFrom("");
-      setMergeFrom("");
       setImpOpen(false);
       closeAll();
     };
@@ -736,7 +750,7 @@ export function Home({ route }: { route: Route }) {
     n.ref === hover ||
     anTop.has(n.ref) ||
     (n.ref === sel && !menu) ||
-    !!mergeFrom ||
+    n.ref === mHit?.ref ||
     isHelper(n.ref) ||
     n.ref === fresh ||
     n.ref === hold?.ref;
@@ -863,6 +877,7 @@ export function Home({ route }: { route: Route }) {
                 </svg>
               </g>
             ))}
+          {mHit && <circle cx={mHit.x} cy={mHit.y} r={dotR(mHit) + 5} fill="none" stroke={ACCENT} stroke-width={1.5} />}
           {freshNode && <circle class="ring" cx={freshNode.x} cy={freshNode.y} r={dotR(freshNode)} fill="none" stroke={INK} stroke-width={1.5} />}
           {N.filter((n) => n.folded && big(n.ref)).map((n) => (
             <circle key={`f${n.ref}`} cx={n.x} cy={n.y} r={dotR(n) + 4.5} fill="none" stroke={INK} stroke-width={1.2} opacity={nodeOp(n)} />
@@ -1051,18 +1066,6 @@ export function Home({ route }: { route: Route }) {
                 分析
               </button>
               <div class="sub3">
-                {!cur.made && (
-                  <button
-                    role="menuitem"
-                    type="button"
-                    onClick={() => {
-                      setMergeFrom(cur.ref);
-                      setMenu(false);
-                    }}
-                  >
-                    まとめる
-                  </button>
-                )}
                 <button
                   role="menuitem"
                   type="button"
@@ -1156,18 +1159,16 @@ export function Home({ route }: { route: Route }) {
         </div>
       )}
 
-      {mergeFrom && (
-        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>まとめる相手の ○ を押す</span>
-          <button
-            class="btn q"
-            type="button"
-            onClick={() => {
-              setMergeFrom("");
-              closeAll();
-            }}
-            style="min-height:30px;color:#F6F3EC"
-          >
+      {/* ○ を別の ○ に落としたときの確かめ */}
+      {mAsk && mFrom && mHit && vb && (
+        <div class="menu" role="dialog" aria-label="まとめる" style={popAt(mHit.x, mHit.y)} onClick={(e) => e.stopPropagation()}>
+          <span class="hd" style="white-space:normal;max-width:300px">
+            「{short(mFrom.label, 16)}」を「{short(mHit.label, 16)}」にまとめますか？
+          </span>
+          <button type="button" class="an" onClick={doMerge}>
+            まとめる
+          </button>
+          <button type="button" onClick={cancelMove}>
             やめる
           </button>
         </div>
@@ -1188,7 +1189,7 @@ export function Home({ route }: { route: Route }) {
           </button>
         </div>
       )}
-      {!mergeFrom && !parFrom && running && (
+      {!parFrom && running && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
           <span>聞いたことを追加しています</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
