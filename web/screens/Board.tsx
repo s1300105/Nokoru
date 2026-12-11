@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Link, LinkStyle } from "../api";
 
 /**
@@ -8,6 +9,77 @@ import type { Link, LinkStyle } from "../api";
 
 /** 押しても紙を動かさないところ（部品・ボタン・入力など） */
 const NOPAN = "button,a,input,textarea,select,label,[contenteditable],.blk,.fh,.pop,.bpbar,.ghost,.start";
+
+const ZMIN = 0.3;
+const ZMAX = 2.5;
+
+/**
+ * 紙の拡大・縮小：マウスのホイール（トラックパッドのピンチも）と、2本指で広げる・つまむ。
+ * カーソル（2本指の真ん中）の下にあるところは動かさない。紙には CSS の zoom で掛ける。
+ */
+export function useZoom(sc: RefObject<HTMLElement | null>, zoom: number, setZoom: (z: number) => void, off: boolean) {
+  const anchor = useRef<{ cx: number; cy: number; px: number; py: number } | null>(null);
+  const zr = useRef(zoom);
+  zr.current = zoom;
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    const el = sc.current;
+    anchor.current = null;
+    if (!a || !el) return;
+    el.scrollLeft = a.px * zoom - a.cx;
+    el.scrollTop = a.py * zoom - a.cy;
+  }, [zoom]);
+  useEffect(() => {
+    const el = sc.current;
+    if (!el || off) return;
+    const to = (z: number, x: number, y: number) => {
+      const r = el.getBoundingClientRect();
+      const cx = x - r.left;
+      const cy = y - r.top;
+      const z0 = zr.current;
+      const z1 = Math.min(ZMAX, Math.max(ZMIN, z));
+      if (Math.abs(z1 - z0) < 0.001) return;
+      // まだ画面に出ていない拡大があれば、その目当ての場所を使う（続けて回したときにずれない）
+      const a = anchor.current;
+      anchor.current = { cx, cy, px: a ? a.px : (el.scrollLeft + cx) / z0, py: a ? a.py : (el.scrollTop + cy) / z0 };
+      zr.current = z1;
+      setZoom(z1);
+    };
+    const wheel = (e: WheelEvent) => {
+      if ((e.target as Element).closest?.(".pop")) return;
+      e.preventDefault();
+      const d = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      to(zr.current * Math.exp(-d * 0.0015), e.clientX, e.clientY);
+    };
+    let pinch: { d: number; z: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+    const tStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) pinch = { d: Math.max(1, dist(e.touches)), z: zr.current };
+    };
+    const tMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const t = e.touches;
+      to((pinch.z * dist(t)) / pinch.d, (t[0]!.clientX + t[1]!.clientX) / 2, (t[0]!.clientY + t[1]!.clientY) / 2);
+    };
+    const tEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinch = null;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("touchstart", tStart, { passive: true });
+    el.addEventListener("touchmove", tMove, { passive: false });
+    el.addEventListener("touchend", tEnd);
+    el.addEventListener("touchcancel", tEnd);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("touchstart", tStart);
+      el.removeEventListener("touchmove", tMove);
+      el.removeEventListener("touchend", tEnd);
+      el.removeEventListener("touchcancel", tEnd);
+    };
+    // 紙が後から出る画面（読み込み中・雛形を選ぶ前）でも付け直す
+  }, [off, sc.current]);
+}
 
 /**
  * 紙の何もないところを押したまま動かすと、見えている場所が動く（紙を包む .cvs をスクロールする）。

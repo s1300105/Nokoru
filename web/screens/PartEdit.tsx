@@ -1,9 +1,9 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { SHAPES, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Crumb, ShapeBg, shapeClass, ShapeIcon, toast } from "../ui";
-import { usePan } from "./Board";
+import { usePan, useZoom } from "./Board";
 import { useNarrow } from "./Page";
 
 /**
@@ -17,6 +17,9 @@ export function PartEdit({ route }: { route: Route }) {
   const id = Number(route.path[1]) || null;
   const narrow = useNarrow();
   const pan = usePan(narrow);
+  const [zoom, setZoom] = useState(1);
+  const scroller = useRef<HTMLDivElement>(null);
+  useZoom(scroller, narrow ? 1 : zoom, setZoom, narrow);
   const [name, setName] = useState("");
   const [sw, setSw] = useState("pink");
   const [shape, setShape] = useState("rect");
@@ -90,10 +93,10 @@ export function PartEdit({ route }: { route: Route }) {
       </div>
       <div class="work">
         <div class="stagew">
-          <div class="cvs">
+          <div class="cvs" ref={scroller}>
             <div
               class="board"
-              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : ""}
+              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : zoom !== 1 ? `zoom:${zoom}` : ""}
               onPointerDown={pan.down}
               onPointerMove={pan.move}
               onPointerUp={pan.up}

@@ -4,7 +4,7 @@ import { AskConv } from "../Importer";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
-import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, withStyle, type Box } from "./Board";
+import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, useZoom, withStyle, type Box } from "./Board";
 import { BpCount, BpFoot, countOf } from "./Blueprint";
 
 /**
@@ -184,16 +184,20 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   // 画面を離れたあとに下書きが作られても、その下書きへ連れ戻さない
   const alive = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
-  // 紙の縮み具合（問いの設計図は、開いたとき全体が見えるように縮める）
+  // 紙の拡大・縮小（ホイールと2本指）。問いの設計図は、開いたとき全体が見えるように縮める
   const [zoom, setZoom] = useState(1);
   const fitted = useRef(false);
   const zm = narrow ? 1 : zoom;
+  const scroller = useRef<HTMLDivElement>(null);
+  useZoom(scroller, zm, setZoom, narrow);
 
   useEffect(() => {
     onBp?.(tpl === BLUEPRINT ? noteId : null);
   }, [tpl, noteId]);
   useEffect(() => () => onBp?.(null), []);
+  // 別のノートを開いたら元の大きさに戻す（書き始めて下書きができ、住所が変わっただけのときは戻さない）
   useEffect(() => {
+    if (param !== "new" && Number(param) === idRef.current) return;
     fitted.current = false;
     setZoom(1);
   }, [param]);
@@ -1099,11 +1103,11 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         )}
 
         <div class="stagew">
-          <div class="cvs">
+          <div class="cvs" ref={scroller}>
             <div
               class="board"
               ref={canvas}
-              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px${zm < 1 ? `;zoom:${zm}` : ""}`}
+              style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px${zm !== 1 ? `;zoom:${zm}` : ""}`}
               onPointerDown={pan.down}
               onPointerMove={(e) => pan.move(e) || onMove(e)}
               onPointerUp={() => {
@@ -1168,10 +1172,10 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                           {parts.some((p) => p.key === "ans") ? "まとめ直す" : "まとめる"}
                         </button>
                       </Tip>
-                      {(zm < 1 || fitNow < 1) && (
-                        <Tip text={zm < 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} down left>
-                          <button class="btn q" type="button" aria-label={zm < 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} onClick={() => setZoom(zm < 1 ? 1 : fitNow)}>
-                            {zm < 1 ? "100%" : "全体"}
+                      {(zm !== 1 || fitNow < 1) && (
+                        <Tip text={zm !== 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} down left>
+                          <button class="btn q" type="button" aria-label={zm !== 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} onClick={() => setZoom(zm !== 1 ? 1 : fitNow)}>
+                            {zm !== 1 ? "100%" : "全体"}
                           </button>
                         </Tip>
                       )}
