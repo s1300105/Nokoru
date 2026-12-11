@@ -4,7 +4,6 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
 import { nodeAnalysis } from "./analysis/nodeRel.js";
-import { repeatGroups } from "./analysis/repeats.js";
 import { themeBrief, themeList } from "./analysis/themes.js";
 import { config, md, ROOT, today } from "./config.js";
 import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
@@ -157,9 +156,6 @@ export async function createApp(deps: AppDeps) {
 
   /* ───────── 取り込んだ会話 ───────── */
   app.get("/api/convs", (_req, res) => {
-    const groups = repeatGroups(db);
-    const stuck = new Map<number, number>();
-    for (const g of groups) for (const c of g.convIds) stuck.set(c, (stuck.get(c) ?? 0) + 1);
     const noted = new Set((db.prepare("SELECT nc.conv_id FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE n.status = 'saved'").all() as { conv_id: number }[]).map((r) => r.conv_id));
     const convs = (
       db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'wakeline' ORDER BY day DESC, id DESC").all() as {
@@ -170,28 +166,14 @@ export async function createApp(deps: AppDeps) {
         day: string;
         theme_id: number | null;
       }[]
-    ).map((c) => ({ id: c.id, title: c.title, ai: c.ai, source: c.source, day: c.day, theme: c.theme_id, open: !noted.has(c.id), stuck: stuck.get(c.id) ?? 0 }));
+    ).map((c) => ({ id: c.id, title: c.title, ai: c.ai, source: c.source, day: c.day, theme: c.theme_id, open: !noted.has(c.id) }));
     const themes = (db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[])
       .map((t) => {
-        const mine = convs.filter((c) => c.theme === t.id);
-        return {
-          id: t.id,
-          name: t.name,
-          conv: mine.length,
-          open: mine.filter((c) => c.open).length,
-          stuck: mine.reduce((a, c) => a + c.stuck, 0),
-          notes: (db.prepare("SELECT COUNT(*) n FROM notes WHERE status = 'saved' AND theme_id = ?").get(t.id) as { n: number }).n,
-        };
+        return { id: t.id, name: t.name, conv: convs.filter((c) => c.theme === t.id).length };
       })
       .filter((t) => t.conv > 0)
       .sort((a, b) => b.conv - a.conv);
-    const top = groups.find((g) => g.convIds.some((c) => !noted.has(c)));
-    const nextConv = top ? convs.find((c) => c.id === [...top.items].reverse().find((i) => !noted.has(i.convId))?.convId) : null;
-    res.json({
-      themes,
-      convs,
-      next: nextConv ? { ...nextConv, times: top!.items.length, themeName: themes.find((t) => t.id === nextConv.theme)?.name ?? "" } : null,
-    });
+    res.json({ themes, convs });
   });
   app.get("/api/convs/:id", (req, res) => {
     const id = num(req.params.id);

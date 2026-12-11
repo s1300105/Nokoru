@@ -268,3 +268,10 @@ html,body{margin:0}
 .s-notes .vw button{min-height:32px;padding:0 14px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:14px;color:#5E594F;cursor:pointer;white-space:nowrap}
 .s-notes .vw button[aria-pressed=true]{background:#FBF9F4;color:#1E1B17;font-weight:600;box-shadow:0 1px 3px rgba(38,35,30,.12)}
 @media(max-width:520px){.s-notes .bar{width:100%}.s-notes .bar input.srch{flex:1;width:auto;min-width:0}}
+.s-inbox .th{flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+.s-inbox .cvl{list-style:none;margin:0;padding:0;border-top:1px solid #E4DFD3}
+.s-inbox .cvl li{display:flex;align-items:center;gap:12px;min-height:48px;border-bottom:1px solid #E4DFD3;padding:0 4px 0 6px}
+.s-inbox .cvl li:hover{background:rgba(38,35,30,.03)}
+.s-inbox .cvl .cl{flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:40px}
+.s-inbox .cvl .nt{flex:none;font-size:12px;color:#2B5A2E}
+.s-inbox .cvl .dy{flex:none;font-size:13px;color:#8E887C;font-variant-numeric:tabular-nums}
