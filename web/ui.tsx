@@ -168,14 +168,6 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | null, 
   return [data, err, () => setTick((x) => x + 1), setData];
 }
 
-export function groupLabel(day: string, today: string): string {
-  if (day === today) return "今日";
-  const d = (Date.parse(today) - Date.parse(day)) / 86400000;
-  if (d < 7) return "今週";
-  const m = Number(day.slice(5, 7));
-  return day.slice(0, 4) === today.slice(0, 4) ? `${m}月` : `${day.slice(0, 4)}年${m}月`;
-}
-
 /** 下の階層の画面の上に出す道しるべ（「上の画面 / この画面」）。右側に置くものは children で */
 export function Crumb(props: { up?: [href: string, name: string]; here?: string; children?: ComponentChildren }) {
   return (

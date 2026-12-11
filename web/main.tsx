@@ -22,7 +22,6 @@ const NAV: [string, string, string][] = [
   ["notes", "ノート一覧", "#/notes"],
   ["convs", "AIに聞いたこと", "#/convs"],
   ["quiz", "テスト", "#/quiz"],
-  ["search", "検索", "#/search"],
   ["page", "ノート作成", "#/page/new"],
   ["ask", "問いの設計図", "#/ask"],
   ["parts", "部品と雛形", "#/parts"],
@@ -126,10 +125,8 @@ function App() {
   let screen;
   switch (at) {
     case "notes":
-      screen = <Notes route={route} search={false} />;
-      break;
     case "search":
-      screen = <Notes route={route} search />;
+      screen = <Notes route={route} />;
       break;
     case "page":
     case "template":
