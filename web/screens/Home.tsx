@@ -11,7 +11,7 @@ import { Busy, Tip, toast } from "../ui";
  * 押すとメニュー。「分析」で、押した点からほかのすべての点への関係を線の色と太さで見せる。
  */
 
-type Mode = "" | "an" | "lk";
+type Mode = "" | "an";
 interface VB {
   x: number;
   y: number;
@@ -41,26 +41,18 @@ const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.s
 /**
  * 線の種類ごとの印（線の真ん中に出す記号）と線の形。色を覚えなくても、記号と形でひと目で分かるように。
  * 言葉に頼らない記号にする（英語にしても同じ印が使える）：
- * ✓＝解決の手がかり、＝＝似たまとめ、≠＝相反するまとめ（破線）、?＝関連する問い（点線）
+ * ✓＝解決の手がかり、＝＝似たまとめ
  */
-type Mark = "check" | "eq" | "neq" | "q";
-const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq", 相反するまとめ: "neq", 関連する問い: "q" };
-const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
+type Mark = "check" | "eq";
+const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq" };
 /** 凡例では短く出す（カーソルで元の名前） */
-const LINE_SHORT: Record<string, string> = { 解決の手がかり: "答えになりそう", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元の聞いたこと: "ノートの元" };
+const LINE_SHORT: Record<string, string> = { 解決の手がかり: "答えになりそう", 似たまとめ: "似ている", ノートの元の聞いたこと: "ノートの元" };
 
 /** 印の記号（10×10 の中に線で描く。文字は使わない） */
 function markPaths(m: Mark, c: string) {
   const st = { stroke: c, "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" } as const;
   if (m === "check") return <path d="M2.2 5.4 L4.3 7.5 L7.9 3" {...st} />;
-  if (m === "eq") return <path d="M2.4 3.9 H7.6 M2.4 6.4 H7.6" {...st} />;
-  if (m === "neq") return <path d="M2.4 3.9 H7.6 M2.4 6.4 H7.6 M6.4 1.8 L3.6 8.4" {...st} />;
-  return (
-    <>
-      <path d="M3.5 3.7 C3.5 1.7 6.5 1.7 6.5 3.6 C6.5 5 5 5 5 6.4" {...st} />
-      <circle cx="5" cy="8.3" r="0.8" fill={c} />
-    </>
-  );
+  return <path d="M2.4 3.9 H7.6 M2.4 6.4 H7.6" {...st} />;
 }
 
 /** 凡例と線の意味の枠に出す、線の見本（印があれば真ん中に重ねる） */
@@ -84,9 +76,6 @@ function Swatch({ c, dash, mark, w = 2 }: { c: string; dash?: string; mark?: Mar
 const REL_DESC: Record<string, string> = {
   解決の手がかり: "一方の疑問に、もう一方が答えています",
   似たまとめ: "同じ結論や見方のノートです",
-  相反するまとめ: "結論が食い違っているノートです",
-  関連する問い: "疑問どうしがつながっています",
-  同じテーマ: "同じテーマのノートです",
 };
 const AN_DESC: Record<string, string> = {
   答えになりそう: "一方の疑問に、もう一方が答えていそうです",
@@ -422,22 +411,19 @@ export function Home({ route }: { route: Route }) {
   const isConv = (n: MapNode) => n.kind === "conv";
   const anOn = mode === "an" && !!cur;
   const anMap = anOn && an?.ref === sel ? new Map(an.lines.map((l) => [l.ref, l])) : null;
-  const lk = mode === "lk" && !!cur;
-  const hp = !!cur && isConv(cur) && !anOn && !lk;
+  const hp = !!cur && isConv(cur) && !anOn;
   const helps = hp ? (data?.clues[sel] ?? []).filter((h) => g.shownSet.has(h.note)) : [];
   const isHelper = (r: string) => helps.some((h) => h.note === r);
-  const linkedTo = (r: string) =>
-    (data?.rels ?? []).some((e) => (e.a === sel && e.b === r) || (e.b === sel && e.a === r)) || g.parOf(sel) === r || g.parOf(r) === sel;
   const relOf = (r: string): AnLine | undefined => anMap?.get(r);
 
   const nodeOp = (n: MapNode) => {
     if (parFrom) return g.descOf(parFrom).includes(n.ref) ? 0.25 : 1;
     if (mergeFrom) return isConv(n) && !n.made ? 1 : 0.25;
     if (hp) return n.ref === sel || isHelper(n.ref) || g.parOf(sel) === n.ref || g.parOf(n.ref) === sel ? 1 : 0.3;
-    if (!cur || (!anOn && !lk)) return 1;
+    if (!cur || !anOn) return 1;
     if (n.ref === sel) return 1;
     if (anOn) return anMap ? (relOf(n.ref) ? 0.25 + relOf(n.ref)!.s * 0.75 : 0.2) : 0.5;
-    return linkedTo(n.ref) ? 1 : 0.25;
+    return 1;
   };
 
   /* ───── 操作 ───── */
@@ -662,7 +648,7 @@ export function Home({ route }: { route: Route }) {
   const empty = N.length === 0;
   const S = (x: number, y: number) => (vb ? { left: (x - vb.x) * scale, top: (y - vb.y) * scale } : { left: 0, top: 0 });
   const big = (r: string) => (g.kids.get(r)?.length ?? 0) > 0;
-  const on = (n: MapNode) => (n.ref === sel && (menu || anOn || lk)) || n.ref === parFrom || (!!parFrom && n.ref === hover);
+  const on = (n: MapNode) => (n.ref === sel && (menu || anOn)) || n.ref === parFrom || (!!parFrom && n.ref === hover);
   // 点の半径（○ 会話・● ノート。選んだ点と、子のある点は少し大きく）
   const dotR = (n: MapNode) => (isConv(n) ? (on(n) ? 9.5 : 8) + (big(n.ref) ? 1.5 : 0) : (on(n) ? 10.5 : 8.5) + (big(n.ref) ? 2 : 0));
 
@@ -690,20 +676,20 @@ export function Home({ route }: { route: Route }) {
       const a = g.byRef.get(e.a);
       const b = g.byRef.get(e.b);
       if (!a || !b || !g.shownSet.has(a.ref) || !g.shownSet.has(b.ref)) continue;
-      if (!lk && (g.parOf(a.ref) === b.ref || g.parOf(b.ref) === a.ref)) continue;
-      const hit = lk && (e.a === sel || e.b === sel);
+      if (g.parOf(a.ref) === b.ref || g.parOf(b.ref) === a.ref) continue;
+      const k = REL_OF_KIND[e.kind];
+      if (!k) continue;
       lines.push({
         a,
         b,
-        c: REL[REL_OF_KIND[e.kind] ?? "同じテーマ"],
-        w: hit ? 3 : 1.5,
-        dash: REL_DASH[e.kind],
+        c: REL[k],
+        w: 1.5,
         mark: REL_MARK[e.kind],
-        op: lk ? (hit ? 0.95 : 0.12) : hp ? 0.12 : 0.6,
-        tip: { t: e.kind, d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
+        op: hp ? 0.12 : 0.6,
+        tip: { t: LINE_SHORT[e.kind] ?? e.kind, d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
       });
     }
-    if (!lk && !hp)
+    if (!hp)
       for (const s of data.sources) {
         const a = g.byRef.get(s.note);
         const b = g.byRef.get(s.conv);
@@ -731,7 +717,7 @@ export function Home({ route }: { route: Route }) {
           a: p,
           b: n,
           pts: `${p.x + hx},${p.y + hy} ${p.x - hx},${p.y - hy} ${n.x},${n.y}`,
-          op: mine ? 0.62 : lk || hp ? 0.1 : 0.26,
+          op: mine ? 0.62 : hp ? 0.1 : 0.26,
           tip: { t: "親と子", d: "太いほうが親、細いほうが子です", ends: `親「${short(p.label, 14)}」→ 子「${short(n.label, 14)}」` },
         };
       });
@@ -752,7 +738,6 @@ export function Home({ route }: { route: Route }) {
     (n.ref === sel && !menu) ||
     !!mergeFrom ||
     isHelper(n.ref) ||
-    (lk && (n.ref === sel || linkedTo(n.ref))) ||
     n.ref === fresh ||
     n.ref === hold?.ref;
 
@@ -798,11 +783,11 @@ export function Home({ route }: { route: Route }) {
   const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: Mark }[] = [
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
-      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, dash: REL_DASH[kind], mark: REL_MARK[kind] })),
+      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, mark: REL_MARK[kind] })),
     ...(data.sources.length ? [{ label: "ノートの元の聞いたこと", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
-  const dim = cur && (anOn || lk || hp) ? 0.55 : 1;
+  const dim = cur && (anOn || hp) ? 0.55 : 1;
   const freshNode = fresh ? g.byRef.get(fresh) : undefined;
   const showAn = (r: string) => {
     setMode("an");
@@ -1050,16 +1035,6 @@ export function Home({ route }: { route: Route }) {
               <a role="menuitem" href={`#/page/${idOf(cur.ref)}`}>
                 開く
               </a>
-              <button
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMode("lk");
-                  setMenu(false);
-                }}
-              >
-                つながり
-              </button>
               <button role="menuitem" type="button" class="an" onClick={() => showAn(cur.ref)}>
                 分析
               </button>

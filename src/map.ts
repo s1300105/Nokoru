@@ -102,7 +102,8 @@ export function mapView(db: DB) {
   spread(nodes, circles, pinned);
   const present = new Set(nodes.map((n) => n.ref));
   for (const n of nodes) if (n.parent && !present.has(n.parent)) n.parent = null;
-  const rels = (db.prepare("SELECT a, b, kind FROM note_rels").all() as { a: number; b: number; kind: string }[])
+  // 地図に引く線は「答えになりそう」と「似ている」だけ
+  const rels = (db.prepare("SELECT a, b, kind FROM note_rels WHERE kind IN ('解決の手がかり', '似たまとめ')").all() as { a: number; b: number; kind: string }[])
     .map((r) => ({ a: ref("n", r.a), b: ref("n", r.b), kind: r.kind }))
     .filter((r) => present.has(r.a) && present.has(r.b));
   const clues: Record<string, { note: string; kind: string }[]> = {};
