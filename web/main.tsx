@@ -19,6 +19,7 @@ import { Asker, Toaster } from "./ui";
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
   ["notes", "ノート一覧", "#/notes"],
+  ["convs", "AIとの会話", "#/convs"],
   ["search", "検索", "#/search"],
   ["page", "ノート作成", "#/page/new"],
   ["ask", "問いの設計図", "#/ask"],
@@ -51,7 +52,7 @@ function OldAnalysis({ sub }: { sub: string }) {
 }
 
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const on = (k: string) => k === at || (k === "notes" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && (at === "template" || at === "part"));
+  const on = (k: string) => k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
   return (
     <aside class="side" aria-label="サイドバー">
       <div class="ws">

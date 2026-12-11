@@ -105,7 +105,7 @@ export function Inbox({ route }: { route: Route }) {
 
   const frame = (body: ComponentChildren) => (
     <>
-      <Crumb up={["#/", "ホーム"]} here="AIとの会話" />
+      <Crumb />
       <div class="wpage" ref={box}>
         <div style="display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
