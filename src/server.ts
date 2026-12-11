@@ -92,8 +92,8 @@ export async function createApp(deps: AppDeps) {
   /* ───────── 地図 ───────── */
   app.get("/api/map", (_req, res) => void res.json(mapView(db)));
   app.post("/api/convs/paste", async (req, res) => {
-    const text = str(req.body?.text, "チャット").trim();
-    if (!text) throw new UserError("貼り付けるチャットが空です。");
+    const text = str(req.body?.text, "聞いたこと").trim();
+    if (!text) throw new UserError("貼り付ける聞いたことが空です。");
     const r = await importConv(ctx(), parsePaste(text, day()), { mask: req.body?.mask !== false });
     const op = r.status === "saved" ? recordImport(db, r.ref) : null;
     logEvent(db, "import-paste", r.status);
@@ -112,8 +112,8 @@ export async function createApp(deps: AppDeps) {
     const job = await stage(ctx(), name, new Uint8Array(req.body as Buffer));
     res.json({ kind: "many", job: job!.id });
   });
-  app.post("/api/map/merge", (req, res) => void res.json({ op: merge(db, str(req.body?.from, "チャット"), str(req.body?.to, "チャット")) }));
-  app.post("/api/map/hide", (req, res) => void res.json({ op: hide(db, str(req.body?.ref, "チャット")) }));
+  app.post("/api/map/merge", (req, res) => void res.json({ op: merge(db, str(req.body?.from, "聞いたこと"), str(req.body?.to, "聞いたこと")) }));
+  app.post("/api/map/hide", (req, res) => void res.json({ op: hide(db, str(req.body?.ref, "聞いたこと")) }));
   app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "ノード"), req.body?.parent ? str(req.body.parent, "親") : null) }));
   app.post("/api/map/move", (req, res) => {
     moveNode(db, str(req.body?.ref, "ノード"), Number(req.body?.x), Number(req.body?.y));
@@ -196,7 +196,7 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/convs/:id", (req, res) => {
     const id = num(req.params.id);
     const c = db.prepare("SELECT id, title, summary, ai, source, day, theme_id FROM convs WHERE id = ?").get(id) as Record<string, unknown> | undefined;
-    if (!c) throw new UserError("チャットが見つかりません。");
+    if (!c) throw new UserError("聞いたことが見つかりません。");
     const turns = readTurns(db, id).map((t) => ({ id: t.id, role: t.role, text: t.hide ? hiddenStub(t.hide, t.text) : t.text, hide: t.hide }));
     res.json({ ...c, turns });
   });
@@ -204,7 +204,7 @@ export async function createApp(deps: AppDeps) {
     // 前に自分で書いたことを探す：この会話の自分の発言に近い、過去のノートの記述
     const id = num(req.params.id);
     const c = db.prepare("SELECT day FROM convs WHERE id = ?").get(id) as { day: string } | undefined;
-    if (!c) throw new UserError("チャットが見つかりません。");
+    if (!c) throw new UserError("聞いたことが見つかりません。");
     const { ensurePartEmbs } = await import("./notes.js");
     await ensurePartEmbs(db);
     const parts = (

@@ -129,7 +129,7 @@ if (meeting) await makeExplain(ctx(addDays(day0, -16)), meeting.key, false);
 
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
 console.log(
-  `  チャット ${count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
+  `  聞いたこと ${count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
 );
 
 const app = await createApp({ db, llm, today: () => day0 });

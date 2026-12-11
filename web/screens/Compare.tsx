@@ -144,7 +144,7 @@ export function Compare({ route }: { route: Route }) {
           <>
             <div class="mx" role="group" aria-label="比べる組み合わせ">
               <span />
-              <span class="mh">今の問い（チャット）</span>
+              <span class="mh">今の問い</span>
               <span class="mh">今のノート</span>
               <span class="mh">過去の問い</span>
               {cell("A")}
@@ -238,7 +238,7 @@ export function Compare({ route }: { route: Route }) {
                             )}
                             {(cur === "A" || cur === "D") && open && (
                               <a class="btn q" href={open}>
-                                {it.pastOpen!.startsWith("n") ? "前のノート" : "前のチャット"}
+                                {it.pastOpen!.startsWith("n") ? "前のノート" : "前の聞いたこと"}
                               </a>
                             )}
                           </div>

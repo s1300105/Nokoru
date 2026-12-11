@@ -27,11 +27,11 @@ export function ensureDataKey(): void {
   const head = existsSync(config.envFile) && !readFileSync(config.envFile, "utf8").endsWith("\n") ? "\n" : "";
   appendFileSync(
     config.envFile,
-    `${head}# チャットの本文を暗号化する鍵（自動で作りました。なくすと保存したチャットを読めなくなります）\nWAKELINE_DATA_KEY=${hex}\n`,
+    `${head}# 聞いたことの本文を暗号化する鍵（自動で作りました。なくすと保存した聞いたことを読めなくなります）\nWAKELINE_DATA_KEY=${hex}\n`,
   );
   process.env.WAKELINE_DATA_KEY = hex;
   setDataKey(hex);
-  console.log("  チャットを暗号化する鍵を作り、.env に書き足しました（WAKELINE_DATA_KEY）。");
+  console.log("  聞いたことを暗号化する鍵を作り、.env に書き足しました（WAKELINE_DATA_KEY）。");
 }
 
 function need(): Buffer {

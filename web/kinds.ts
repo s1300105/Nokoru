@@ -15,7 +15,7 @@ export const KINDS: Record<string, KindStyle> = {
   ng: { name: "できなかったこと", ink: "#8A2B22", bg: "#FBE4E1", dot: "#D86A5E" },
   tl: { name: "見出し", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   ts: { name: "メモ", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
-  none: { name: "チャットから", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
+  none: { name: "聞いたことから", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   frame: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   oval: { name: "囲み", ink: "#4A4539", bg: "#ECE7DC", dot: "#A39D90" },
   // 問いの設計図の「？」（まだ分からないこと。札は「？」だけで、カーソルを合わせると「まだ分からない」）

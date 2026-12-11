@@ -374,7 +374,7 @@ describe("問いの設計図", () => {
     await saveNote({ ...ctx, today: "2026-11-01" }, old);
     await expect(fillFromConv(ctx, old, 1)).rejects.toThrow("問いの設計図が見つかりません");
     const { id } = await makeBlueprint(ctx, "円高が進むと、日経平均はどのくらい下がる？");
-    await expect(fillFromConv(ctx, id, 999)).rejects.toThrow("チャットが見つかりません");
+    await expect(fillFromConv(ctx, id, 999)).rejects.toThrow("聞いたことが見つかりません");
     const conv = await importConv(
       ctx,
       parsePaste("あなた：円高が日経平均に効く仕組みは？\nChatGPT：日経平均には輸出企業が多いので、円高は日経平均の重しになりやすいです。\nあなた：ありがとう", ctx.today),

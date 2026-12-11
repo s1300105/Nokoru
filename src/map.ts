@@ -253,9 +253,9 @@ function logOp(db: DB, kind: string, target: string, before: unknown): number {
 
 function convRow(db: DB, r: string): ConvRow {
   const p = parseRef(r);
-  if (!p || p.kind !== "c") throw new UserError("チャットを選んでください。");
+  if (!p || p.kind !== "c") throw new UserError("聞いたことを選んでください。");
   const c = db.prepare("SELECT * FROM convs WHERE id = ?").get(p.id) as ConvRow | undefined;
-  if (!c) throw new UserError("チャットが見つかりません。");
+  if (!c) throw new UserError("聞いたことが見つかりません。");
   return c;
 }
 
@@ -266,10 +266,10 @@ export function recordImport(db: DB, convRef: string): number {
 }
 
 export function merge(db: DB, from: string, to: string): number {
-  if (from === to) throw new UserError("ちがうチャットを選んでください。");
+  if (from === to) throw new UserError("ちがう聞いたことを選んでください。");
   const a = convRow(db, from);
   const b = convRow(db, to);
-  if (a.merged_into || b.merged_into) throw new UserError("まとめたチャットは選べません。");
+  if (a.merged_into || b.merged_into) throw new UserError("まとめた聞いたことは選べません。");
   db.prepare("UPDATE convs SET merged_into = ? WHERE id = ?").run(b.id, a.id);
   logReaction(db, { stype: "map", target: from, reaction: "merge", userText: to });
   return logOp(db, "merge", from, { into: to });

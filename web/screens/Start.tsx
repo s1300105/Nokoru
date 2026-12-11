@@ -43,7 +43,7 @@ const SRC = [
     title: "エクスポートした ZIP",
     how: "設定 → プライバシー → データをエクスポート。メールで届く ZIP（または中の conversations.json）を入れます。読めないときはお知らせください。",
   },
-  { k: "paste", name: "貼り付け", title: "チャットを貼り付ける", how: "チャットの全文をコピーして、「AIチャット」で貼り付けます。" },
+  { k: "paste", name: "貼り付け", title: "1つずつ貼り付ける", how: "AI の画面で全文をコピーして、「AIに聞いたこと」で貼り付けます。" },
 ];
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
@@ -155,7 +155,7 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 24px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                まず、チャットを追加しましょう
+                まず、AIに聞いたことを追加しましょう
               </h1>
             </div>
             <div role="radiogroup" aria-label="どこから" style="display: flex; flex-wrap: wrap; gap: 6px">
@@ -255,7 +255,7 @@ export function Start({ route }: { route: Route }) {
                 追加する範囲を選ぶ
               </h1>
               <p class="sub" style="font-size: 14px">
-                {job.count} 件のチャット
+                {job.count} 件の聞いたこと
                 {job.firstDay && job.lastDay ? `（${md(job.firstDay)} 〜 ${md(job.lastDay)}）` : ""}
                 {job.duplicates > 0 ? ` ・ 追加済みの ${job.duplicates} 件は除きました` : ""}
               </p>
@@ -367,12 +367,12 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
           追加が終わりました
         </h1>
         <p class="sub" style="font-size: 14px">
-          {r.placed} 件のチャットを地図に置きました
+          {r.placed} 件の聞いたことを地図に置きました
         </p>
       </div>
       {r.first && (
         <section
-          aria-label="最初にまとめ直すチャット"
+          aria-label="最初にまとめ直す聞いたこと"
           style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 18px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
         >
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0">
@@ -415,7 +415,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
           ホームへ
         </a>
         <a class="btn q" href="#/convs">
-          チャット一覧
+          聞いたこと一覧
         </a>
       </div>
     </div>

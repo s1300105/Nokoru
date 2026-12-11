@@ -53,7 +53,7 @@ interface Change {
 export const CONV_TABS = [
   ["#/convs", "一覧"],
   ["#/convs/fit", "効く説明", "何度も聞いていることに効く説明"],
-  ["#/convs/gap", "テーマ別", "テーマごとの、ノートにしていないチャット"],
+  ["#/convs/gap", "テーマ別", "テーマごとの、ノートにしていない聞いたこと"],
 ] as const;
 /** ノート一覧のタブ */
 export const NOTE_TABS = [
@@ -128,7 +128,7 @@ export function Fit({ narrow }: { narrow: boolean }) {
 
   const replace = (it: FitItem) => setItems((xs) => (xs ?? []).map((x) => (x.key === it.key ? it : x)));
   const make = async (it: FitItem, redo: boolean) => {
-    setBusy({ key: it.key, text: redo ? "別の形で作り直しています" : `${it.asked} つのチャットを読んでいます` });
+    setBusy({ key: it.key, text: redo ? "別の形で作り直しています" : `${it.asked} つの聞いたことを読んでいます` });
     try {
       replace(await api.post<FitItem>(`/api/analysis/fit/${it.key}/make`, { redo }));
       track("explain", redo ? "redo" : "make");
@@ -214,7 +214,7 @@ export function Fit({ narrow }: { narrow: boolean }) {
             <span>{it.meta}</span>
           </div>
           <details class="fold">
-            <summary>聞いたチャット</summary>
+            <summary>いつ聞いたか</summary>
             <div style="display:flex;flex-direction:column;gap:6px;padding:4px 0 2px">
               {it.where.map((w, i) => (
                 <div key={i} class="it">
@@ -352,7 +352,7 @@ export function Gaps({ narrow }: { narrow: boolean }) {
   }, []);
   if (err || !gaps || !gaps.length)
     return (
-      <div role="tabpanel" aria-label="テーマごとの、ノートにしていないチャット">
+      <div role="tabpanel" aria-label="テーマごとの、ノートにしていない聞いたこと">
         {err ? (
           <p class="err">{err}</p>
         ) : !gaps ? (
@@ -365,7 +365,7 @@ export function Gaps({ narrow }: { narrow: boolean }) {
       </div>
     );
   return (
-    <div class="list" role="tabpanel" aria-label="テーマごとの、ノートにしていないチャット">
+    <div class="list" role="tabpanel" aria-label="テーマごとの、ノートにしていない聞いたこと">
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:0 4px 12px;font-size:12px;color:#8E887C">
         <span style="display:inline-flex;align-items:center;gap:6px">
           <i class="f" aria-hidden="true" style="width:10px;height:10px" />
