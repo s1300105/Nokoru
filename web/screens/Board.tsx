@@ -1,10 +1,49 @@
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Link, LinkStyle } from "../api";
 
 /**
  * 紙の上の線：部品の縁から縁へ引く（向きの矢印が部品に隠れないように）。
  * 線の真ん中の印を押すと、向き・点線・線の上の言葉を選ぶ小窓が出る。
  */
+
+/** 押しても紙を動かさないところ（部品・ボタン・入力など） */
+const NOPAN = "button,a,input,textarea,select,label,[contenteditable],.blk,.fh,.pop,.bpbar,.ghost,.start";
+
+/**
+ * 紙の何もないところを押したまま動かすと、見えている場所が動く（紙を包む .cvs をスクロールする）。
+ * マウスとペンだけ（指はもともとスクロールで動く）。move は紙を動かしているときに true を返す。
+ */
+export function usePan(off: boolean) {
+  const st = useRef<{ id: number; sx: number; sy: number; l: number; t: number; on: boolean; el: HTMLElement; sc: HTMLElement } | null>(null);
+  const down = (e: PointerEvent) => {
+    if (off || e.button !== 0 || e.pointerType === "touch" || (e.target as Element).closest?.(NOPAN)) return;
+    const el = e.currentTarget as HTMLElement;
+    const sc = el.parentElement;
+    if (!sc) return;
+    st.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, l: sc.scrollLeft, t: sc.scrollTop, on: false, el, sc };
+  };
+  const move = (e: PointerEvent) => {
+    const s = st.current;
+    if (!s || e.pointerId !== s.id) return false;
+    const dx = e.clientX - s.sx;
+    const dy = e.clientY - s.sy;
+    if (!s.on && Math.hypot(dx, dy) < 4) return true;
+    if (!s.on) {
+      s.on = true;
+      s.el.setPointerCapture?.(e.pointerId);
+      s.el.classList.add("pan");
+      window.getSelection()?.removeAllRanges();
+    }
+    s.sc.scrollLeft = s.l - dx;
+    s.sc.scrollTop = s.t - dy;
+    return true;
+  };
+  const up = () => {
+    st.current?.el.classList.remove("pan");
+    st.current = null;
+  };
+  return { down, move, up };
+}
 
 export interface Box {
   x: number;

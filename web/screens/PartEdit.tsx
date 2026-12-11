@@ -3,6 +3,7 @@ import { api } from "../api";
 import { SHAPES, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Crumb, ShapeBg, shapeClass, ShapeIcon, toast } from "../ui";
+import { usePan } from "./Board";
 import { useNarrow } from "./Page";
 
 /**
@@ -15,6 +16,7 @@ const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0
 export function PartEdit({ route }: { route: Route }) {
   const id = Number(route.path[1]) || null;
   const narrow = useNarrow();
+  const pan = usePan(narrow);
   const [name, setName] = useState("");
   const [sw, setSw] = useState("pink");
   const [shape, setShape] = useState("rect");
@@ -92,6 +94,10 @@ export function PartEdit({ route }: { route: Route }) {
             <div
               class="board"
               style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : ""}
+              onPointerDown={pan.down}
+              onPointerMove={pan.move}
+              onPointerUp={pan.up}
+              onPointerCancel={pan.up}
             >
               <label for="pe-name" style={SR}>
                 部品の名前

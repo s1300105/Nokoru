@@ -4,7 +4,7 @@ import { AskConv } from "../Importer";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
-import { ArrowDefs, LinkPop, segment, styleOfLink, withStyle, type Box } from "./Board";
+import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, withStyle, type Box } from "./Board";
 import { BpCount, BpFoot, countOf } from "./Blueprint";
 
 /**
@@ -131,6 +131,7 @@ export function Page({ route }: { route: Route }) {
   const tplEdit = tplMode ? (route.path[1] ?? "") : "";
   const convParam = Number(route.q.get("conv") ?? 0) || null;
   const narrow = useNarrow();
+  const pan = usePan(narrow);
   const [noteId, setNoteId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [title, setTitle] = useState("");
@@ -1071,9 +1072,16 @@ export function Page({ route }: { route: Route }) {
               class="board"
               ref={canvas}
               style={narrow ? "width:auto;height:auto;min-height:100%;padding:18px 16px 90px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box" : `width:${size.w}px;height:${size.h}px`}
-              onPointerMove={onMove}
-              onPointerUp={onUp}
-              onPointerCancel={onUp}
+              onPointerDown={pan.down}
+              onPointerMove={(e) => pan.move(e) || onMove(e)}
+              onPointerUp={() => {
+                pan.up();
+                onUp();
+              }}
+              onPointerCancel={() => {
+                pan.up();
+                onUp();
+              }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();

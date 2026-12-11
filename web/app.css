@@ -224,3 +224,4 @@ html,body{margin:0}
 .askl{display:flex;flex-direction:column;gap:6px;border-top:1px solid #E4DFD3;padding-top:10px}
 .askh{font-size:13px;font-weight:500;color:#4A4539}
 .askl .popl{max-height:220px}
+.s-page .board.pan{cursor:grabbing;user-select:none;-webkit-user-select:none}
