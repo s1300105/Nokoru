@@ -225,3 +225,7 @@ html,body{margin:0}
 .askh{font-size:13px;font-weight:500;color:#4A4539}
 .askl .popl{max-height:220px}
 .s-page .board.pan{cursor:grabbing;user-select:none;-webkit-user-select:none}
+/* ページの中の切り替え（AIとの会話・ノート一覧のタブ） */
+.vtabs{align-self:flex-start;display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:#ECE7DC;flex-wrap:wrap}
+.vtabs button{min-height:36px;padding:0 16px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:14px;font-weight:500;color:#5E594F;cursor:pointer;white-space:nowrap}
+.vtabs button[aria-selected=true]{background:#FBF9F4;color:#1E1B17;box-shadow:0 1px 3px rgba(38,35,30,.12)}

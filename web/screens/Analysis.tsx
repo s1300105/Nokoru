@@ -1,10 +1,13 @@
 import { Fragment, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, md, track } from "../api";
-import { go, type Route } from "../route";
-import { Busy, Crumb, Marks, Tip, toast } from "../ui";
+import { go } from "../route";
+import { Busy, Marks, Tip, toast } from "../ui";
 
-/** 分析：効く説明 ／ 会話だけのところ ／ 考えが変わったところ（UI案「分析」の見た目） */
+/**
+ * 分析の中身（UI案「分析」の見た目）。効く説明・会話だけは「AIとの会話」、考えの変化は「ノート一覧」のタブで出す。
+ * 出すときは画面の見た目を .s-analysis に切り替える（main.tsx の skinOf）
+ */
 
 interface Explain {
   id: number;
@@ -46,10 +49,16 @@ interface Change {
   noteId: number;
 }
 
-const TABS = [
-  ["fit", "効く説明", "何度も聞いていることに効く説明"],
-  ["gap", "会話だけ", "会話だけで終わっているところ"],
-  ["chg", "考えの変化", "考えが変わったところ"],
+/** AIとの会話のタブ */
+export const CONV_TABS = [
+  ["#/convs", "一覧"],
+  ["#/convs/fit", "効く説明", "何度も聞いていることに効く説明"],
+  ["#/convs/gap", "会話だけ", "会話だけで終わっているところ"],
+] as const;
+/** ノート一覧のタブ */
+export const NOTE_TABS = [
+  ["#/notes", "一覧"],
+  ["#/notes/chg", "考えの変化", "考えが変わったところ"],
 ] as const;
 const CHG_COLOR: Record<string, [string, string]> = {
   条件が付いた: ["#E3EEF8", "#1D4F7A"],
@@ -62,7 +71,7 @@ const RED = "#A8432A";
 
 /** 中身の幅が狭いとき（スマホなど）は、一覧と中身を縦に積む */
 const NARROW = 780;
-function useNarrow(): [RefObject<HTMLDivElement | null>, boolean] {
+export function useNarrowBox(): [RefObject<HTMLDivElement | null>, boolean] {
   const ref = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -78,34 +87,29 @@ function useNarrow(): [RefObject<HTMLDivElement | null>, boolean] {
   return [ref, narrow];
 }
 
-export function Analysis({ route }: { route: Route }) {
-  const tab = (route.path[1] as "fit" | "gap" | "chg") || "fit";
-  const [ref, narrow] = useNarrow();
+/** ページの中の切り替え（一覧・効く説明 など）。押すとその画面の道へ移る */
+export function ViewTabs({ tabs, at, label, narrow }: { tabs: readonly (readonly [string, string, string?])[]; at: string; label: string; narrow: boolean }) {
   return (
-    <>
-    <Crumb />
-    <div class="wpage" ref={ref}>
-      <div style="display:flex;flex-direction:column;gap:18px">
-        <h1 class="h1">分析</h1>
-        <div class="seg" role="tablist" aria-label="分析の種類" style={narrow ? "border-radius:20px" : undefined}>
-          {TABS.map(([k, name, full]) => (
-            <Tip key={k} text={full} down left>
-              <button type="button" role="tab" aria-selected={k === tab} onClick={() => go(`#/analysis/${k}`, true)}>
-                {name}
-              </button>
-            </Tip>
-          ))}
-        </div>
-      </div>
-      {tab === "fit" && <Fit narrow={narrow} />}
-      {tab === "gap" && <Gaps narrow={narrow} />}
-      {tab === "chg" && <Changes />}
+    <div class="vtabs" role="tablist" aria-label={label} style={narrow ? "border-radius:20px" : undefined}>
+      {tabs.map(([href, name, full]) => {
+        const b = (
+          <button type="button" role="tab" aria-selected={href === at} aria-label={full ?? name} onClick={() => go(href, true)}>
+            {name}
+          </button>
+        );
+        return full ? (
+          <Tip key={href} text={full} down left>
+            {b}
+          </Tip>
+        ) : (
+          <Fragment key={href}>{b}</Fragment>
+        );
+      })}
     </div>
-    </>
   );
 }
 
-function Fit({ narrow }: { narrow: boolean }) {
+export function Fit({ narrow }: { narrow: boolean }) {
   const [items, setItems] = useState<FitItem[] | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<number | null>(null);
@@ -336,7 +340,7 @@ function Fit({ narrow }: { narrow: boolean }) {
   );
 }
 
-function Gaps({ narrow }: { narrow: boolean }) {
+export function Gaps({ narrow }: { narrow: boolean }) {
   const [gaps, setGaps] = useState<Gap[] | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -403,7 +407,7 @@ function Gaps({ narrow }: { narrow: boolean }) {
   );
 }
 
-function Changes() {
+export function Changes() {
   const [list, setList] = useState<Change[] | null | undefined>(undefined);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);

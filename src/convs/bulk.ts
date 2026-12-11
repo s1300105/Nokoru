@@ -214,14 +214,14 @@ async function run(ctx: Ctx, jobId: number): Promise<void> {
               {
                 kind: "聞き直し",
                 text: `${themeName(byTheme.theme_id)}について ${byTheme.n} 回話し、ほぼ同じことを ${top.items.length} 回聞いています`,
-                to: "#/analysis",
+                to: "#/convs/fit",
               },
             ]
           : []),
         ...groups.slice(1, 3).map((g) => ({
           kind: "聞き直し",
           text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つの会話にわたって同じことを聞いています`,
-          to: "#/analysis",
+          to: "#/convs/fit",
         })),
       ],
     };

@@ -107,7 +107,7 @@ export function Compare({ route }: { route: Route }) {
 
   return (
     <>
-      <Crumb up={["#/analysis", "分析"]} here="過去と比べる">
+      <Crumb up={["#/notes", "ノート一覧"]} here="過去と比べる">
         {noteId && (
           <a class="btn q" href={`#/page/${noteId}`}>
             ノートを開く

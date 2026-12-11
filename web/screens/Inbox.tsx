@@ -2,9 +2,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { Importer } from "../Importer";
+import { go, type Route } from "../route";
+import { CONV_TABS, Fit, Gaps, useNarrowBox, ViewTabs } from "./Analysis";
 import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
 
-/** 取り込んだ会話：テーマの束ごとの一覧。貼り付け・ファイルからの取り込み、削除と書き出しもここ（UI案「取り込んだ会話」） */
+/** AIとの会話：テーマの束ごとの一覧。貼り付け・ファイルからの追加、削除と書き出しもここ（UI案「取り込んだ会話」）。
+ * タブで「効く説明」「会話だけ」（分析）に切り替える */
 
 interface Theme {
   id: number;
@@ -37,7 +40,9 @@ interface Placed {
   op: number | null;
 }
 
-export function Inbox() {
+export function Inbox({ route }: { route: Route }) {
+  const sub = route.path[1] === "fit" || route.path[1] === "gap" ? route.path[1] : "";
+  const [box, narrow] = useNarrowBox();
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<number | null>(null);
@@ -76,6 +81,7 @@ export function Inbox() {
         if (c.theme) setSel(c.theme);
       }
       setPasteOpen(false);
+      if (sub) go("#/convs", true); // 置いた会話は一覧に出る
       return true;
     } catch (e) {
       toast((e as Error).message);
@@ -100,10 +106,21 @@ export function Inbox() {
   const frame = (body: ComponentChildren) => (
     <>
       <Crumb up={["#/", "ホーム"]} here="AIとの会話" />
-      <div class="wpage">{body}</div>
+      <div class="wpage" ref={box}>
+        <div style="display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+            <h1 class="h1">AIとの会話</h1>
+            <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
+          </div>
+          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="AIとの会話の表示" narrow={narrow} />
+        </div>
+        {body}
+      </div>
     </>
   );
 
+  if (sub === "fit") return frame(<Fit narrow={narrow} />);
+  if (sub === "gap") return frame(<Gaps narrow={narrow} />);
   if (err) return frame(<p class="err">{err}</p>);
   if (!data) return frame(<Busy text="読み込んでいます" />);
 
@@ -115,13 +132,6 @@ export function Inbox() {
 
   return frame(
     <>
-      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <h1 class="h1">AIとの会話</h1>
-        </div>
-        <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
-      </div>
-
       {data.next && (
         <section
           aria-label="次にまとめ直す会話"

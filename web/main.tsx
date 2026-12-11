@@ -3,7 +3,6 @@ import { useEffect, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
 import { api, track } from "./api";
-import { Analysis } from "./screens/Analysis";
 import { Brief } from "./screens/Brief";
 import { Compare } from "./screens/Compare";
 import { Home } from "./screens/Home";
@@ -14,13 +13,12 @@ import { PartEdit } from "./screens/PartEdit";
 import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
-import { useRoute } from "./route";
+import { go, useRoute } from "./route";
 import { Asker, Toaster } from "./ui";
 
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
   ["notes", "ノート一覧", "#/notes"],
-  ["analysis", "分析", "#/analysis"],
   ["search", "検索", "#/search"],
   ["page", "ノート作成", "#/page/new"],
   ["ask", "問いの設計図", "#/ask"],
@@ -37,14 +35,23 @@ const SKIN: Record<string, string> = {
   part: "page",
   parts: "notes",
   convs: "inbox",
-  analysis: "analysis",
   compare: "compare",
   themes: "brief",
   ask: "analysis",
 };
 
+/** 効く説明・会話だけ・考えの変化のタブは、分析の見た目で出す */
+const skinOf = (at: string, sub: string) =>
+  (at === "convs" && (sub === "fit" || sub === "gap")) || (at === "notes" && sub === "chg") ? "analysis" : (SKIN[at] ?? "home");
+
+/** 前の「分析」の道（#/analysis/…）は、移した先へ */
+function OldAnalysis({ sub }: { sub: string }) {
+  useEffect(() => go(sub === "chg" ? "#/notes/chg" : sub === "gap" ? "#/convs/gap" : "#/convs/fit", true), [sub]);
+  return null;
+}
+
 function Side({ at, onFeedback }: { at: string; onFeedback: () => void }) {
-  const on = (k: string) => k === at || (k === "analysis" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && (at === "template" || at === "part"));
+  const on = (k: string) => k === at || (k === "notes" && at === "compare") || (k === "" && at === "convs") || (k === "parts" && (at === "template" || at === "part"));
   return (
     <aside class="side" aria-label="サイドバー">
       <div class="ws">
@@ -140,10 +147,10 @@ function App() {
       screen = <PartEdit route={route} />;
       break;
     case "convs":
-      screen = <Inbox />;
+      screen = <Inbox route={route} />;
       break;
     case "analysis":
-      screen = <Analysis route={route} />;
+      screen = <OldAnalysis sub={route.path[1] ?? ""} />;
       break;
     case "compare":
       screen = <Compare route={route} />;
@@ -158,7 +165,7 @@ function App() {
       screen = <Home route={route} />;
   }
   return (
-    <div class={`app s-${SKIN[at] ?? "home"}`}>
+    <div class={`app s-${skinOf(at, route.path[1] ?? "")}`}>
       <Side at={at} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}
