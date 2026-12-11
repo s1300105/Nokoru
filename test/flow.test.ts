@@ -3,15 +3,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCell } from "../src/analysis/compare.js";
-import { fitList, makeExplain } from "../src/analysis/fit.js";
 import { repeatGroups } from "../src/analysis/repeats.js";
-import { gaps, themeBrief } from "../src/analysis/themes.js";
+import { themeBrief } from "../src/analysis/themes.js";
 import { groupBySimilarity } from "../src/convs/bulk.js";
 import { importConv } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { readTurns } from "../src/convs/store.js";
 import { chooseParent, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo } from "../src/map.js";
 import { BLUEPRINT, cleanBp, createNote, getNote, listNotes, saveNote, updateNote, type PartIn } from "../src/notes.js";
+import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "../src/quiz.js";
 import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "../src/blueprint.js";
 import { seal, unseal } from "../src/secret.js";
 import Database from "better-sqlite3";
@@ -264,21 +264,13 @@ describe("線の種類・囲み・大きさ", () => {
 });
 
 describe("分析", () => {
-  it("聞き直しを見つけ、説明を作り、過去と比べ、テーマの要点をまとめる", async () => {
+  it("聞き直しを見つけ、過去と比べ、テーマの要点をまとめる", async () => {
     const ctx = setup();
     const ids = await importSample(ctx);
     const groups = repeatGroups(ctx.db);
     expect(groups.length).toBeGreaterThan(0);
     // 同じ会話の中での聞き直しは1回と数える
     for (const g of groups) expect(new Set(g.items.map((i) => i.convId)).size).toBeGreaterThanOrEqual(2);
-
-    const fit = fitList(ctx.db, ctx.today);
-    expect(fit.length).toBe(groups.length);
-    const made = await makeExplain(ctx, groups[0]!.key, false);
-    expect(made).toBeTruthy();
-    const item = fitList(ctx.db, ctx.today).find((x) => x.key === groups[0]!.key)!;
-    expect(item.marks).toContain("k");
-    expect(item.explain?.paras.length).toBeGreaterThan(0);
 
     const old = createNote(ctx.db, "2026-11-01", { title: "円高と株価のきほん", parts: [part("p0", "sum", "円高になると、日本の株は下がる。", 0)], links: [] });
     await saveNote({ ...ctx, today: "2026-11-01" }, old);
@@ -298,7 +290,80 @@ describe("分析", () => {
     const brief = (await themeBrief(ctx.db, theme))!;
     expect(brief.count).toBe(2);
     expect(brief.secs.sum.map((i: { text: string }) => i.text)).toContain("1日の値動きは複数の要因で決まり、円高だけが原因とは言えない。");
-    expect(gaps(ctx.db).length).toBeGreaterThan(0);
+    ctx.db.close();
+  });
+});
+
+describe("テスト（本当に理解しているか）", () => {
+  it("テーマで聞いたことから問いを作り、受け取った AI の返答を根拠に答えを確かめ、ノートにできる", async () => {
+    const ctx = setup();
+    const ids = await importSample(ctx);
+    const list = listQuiz(ctx).themes;
+    expect(list.length).toBeGreaterThan(0);
+    const theme = mapView(ctx.db).nodes.find((n) => n.ref === `c${ids.get("円高と日経平均の関係")}`)!.theme;
+    expect(list.find((t) => t.id === theme)!.last).toBeNull();
+
+    const { id } = await startQuiz(ctx, theme);
+    const q = getQuiz(ctx, id);
+    expect(q.items.length).toBeGreaterThan(0);
+    expect(q.items.length).toBeLessThanOrEqual(3);
+    expect(q.items.every((i) => i.question.endsWith("？") && i.answer === null && i.asked.length > 0)).toBe(true);
+
+    // 答えを確かめる：根拠の文は、出題の元にした会話の AI の返答に本当にある
+    const it0 = q.items[0]!;
+    const done = await answerItem(ctx, it0.id, "円高で輸出企業の利益が減るから");
+    expect(["ok", "part", "no"]).toContain(done.verdict);
+    for (const p of [...done.result!.missing, ...done.result!.wrong]) {
+      const ai = readTurns(ctx.db, p.conv.id).filter((t) => t.role === "ai").map((t) => t.text.replace(/\s/g, "")).join("");
+      expect(ai).toContain(p.quote.replace(/[\s「」『』"“”]/g, ""));
+    }
+    // 「分からない」（空の答え）は、言えていないことになる
+    if (q.items[1]) {
+      const none = await answerItem(ctx, q.items[1].id, "");
+      expect(none.verdict).toBe("no");
+      expect(none.result!.said).toEqual([]);
+    }
+    expect(listQuiz(ctx).themes.find((t) => t.id === theme)!.last).toMatchObject({ id, done: q.items[1] ? 2 : 1 });
+
+    // ノートにする：問い・自分の答え・足りないところの文。2 回押しても同じノート
+    const n1 = noteFromItem(ctx, it0.id);
+    expect(noteFromItem(ctx, it0.id)).toEqual(n1);
+    const note = getNote(ctx.db, n1.id)!;
+    expect(note.title).toBe(it0.question);
+    expect(note.parts.find((p) => p.kind === "q")!.text).toBe(it0.question);
+    expect(note.parts.find((p) => p.kind === "sum")!.text).toBe("円高で輸出企業の利益が減るから");
+    expect(note.parts.filter((p) => p.kind === "none").length).toBe(done.result!.missing.length + done.result!.wrong.length);
+    ctx.db.close();
+  });
+
+  it("AI が会話にない文を根拠にしたら、その点は出さない", async () => {
+    const ctx = setup();
+    const ids = await importSample(ctx);
+    const theme = mapView(ctx.db).nodes.find((n) => n.ref === `c${ids.get("円高と日経平均の関係")}`)!.theme;
+    const { id } = await startQuiz(ctx, theme);
+    const item = getQuiz(ctx, id).items[0]!;
+    const src = (ctx.db.prepare("SELECT convs FROM quiz_items WHERE id = ?").get(item.id) as { convs: string }).convs;
+    const conv = (JSON.parse(src) as number[])[0]!;
+    const real = readTurns(ctx.db, conv).find((t) => t.role === "ai")!.text.split("。")[0]! + "。";
+    const fake = {
+      ...ctx,
+      llm: {
+        ...ctx.llm,
+        run: async () => ({
+          verdict: "part",
+          said: ["言えている"],
+          missing: [
+            { point: "本当にある", src: conv, quote: real },
+            { point: "作り話", src: conv, quote: "会話のどこにも書いていない文です。" },
+          ],
+          wrong: [],
+          before: { note: 9999, quote: "ないノート", point: "x" },
+        }),
+      } as typeof ctx.llm,
+    };
+    const r = await answerItem(fake, item.id, "答え");
+    expect(r.result!.missing.map((m) => m.point)).toEqual(["本当にある"]);
+    expect(r.result!.before).toBeNull();
     ctx.db.close();
   });
 });

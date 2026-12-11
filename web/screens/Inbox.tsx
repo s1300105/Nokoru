@@ -3,7 +3,6 @@ import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { Importer } from "../Importer";
 import { go, type Route } from "../route";
-import { CONV_TABS, Fit, Gaps, useNarrowBox, ViewTabs } from "./Analysis";
 import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
 
 /** AIとの会話：テーマの束ごとの一覧。貼り付け・ファイルからの追加、削除と書き出しもここ（UI案「取り込んだ会話」）。
@@ -41,8 +40,6 @@ interface Placed {
 }
 
 export function Inbox({ route }: { route: Route }) {
-  const sub = route.path[1] === "fit" || route.path[1] === "gap" ? route.path[1] : "";
-  const [box, narrow] = useNarrowBox();
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<number | null>(null);
@@ -81,7 +78,6 @@ export function Inbox({ route }: { route: Route }) {
         if (c.theme) setSel(c.theme);
       }
       setPasteOpen(false);
-      if (sub) go("#/convs", true); // 置いた聞いたことは一覧に出る
       return true;
     } catch (e) {
       toast((e as Error).message);
@@ -106,21 +102,18 @@ export function Inbox({ route }: { route: Route }) {
   const frame = (body: ComponentChildren) => (
     <>
       <Crumb />
-      <div class="wpage" ref={box}>
+      <div class="wpage">
         <div style="display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
             <h1 class="h1">AIに聞いたこと</h1>
             <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
           </div>
-          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="AIに聞いたことの表示" narrow={narrow} />
         </div>
         {body}
       </div>
     </>
   );
 
-  if (sub === "fit") return frame(<Fit narrow={narrow} />);
-  if (sub === "gap") return frame(<Gaps narrow={narrow} />);
   if (err) return frame(<p class="err">{err}</p>);
   if (!data) return frame(<Busy text="読み込んでいます" />);
 

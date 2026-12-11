@@ -4,7 +4,6 @@ import { api, md } from "../api";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
 import { groupLabel } from "../ui";
-import { Changes, NOTE_TABS, useNarrowBox, ViewTabs } from "./Analysis";
 
 /** ノート一覧（と検索）：日付でまとめ、押すと中身がひらく（UI案「ノート一覧」）。ノート一覧はタブで「考えの変化」（分析）に切り替える */
 
@@ -26,8 +25,6 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
   const [today, setToday] = useState(new Date().toISOString().slice(0, 10));
   const [custom, setCustom] = useState<CustomKind[]>([]);
   const input = useRef<HTMLInputElement>(null);
-  const chg = !search && route.path[1] === "chg";
-  const [box, narrow] = useNarrowBox();
 
   useEffect(() => {
     api
@@ -60,20 +57,8 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
     else groups.push({ name: g, rows: [r] });
   }
 
-  const tabs = !search && <ViewTabs tabs={NOTE_TABS} at={chg ? "#/notes/chg" : "#/notes"} label="ノート一覧の表示" narrow={narrow} />;
-  if (chg)
-    return (
-      <div class="wrap" ref={box} style="max-width: 760px; padding-top: 56px">
-        <div style="display: flex; flex-direction: column; gap: 18px">
-          <h1 class="h1">ノート一覧</h1>
-          {tabs}
-        </div>
-        <Changes />
-      </div>
-    );
-
   return (
-    <div class="wrap" ref={box}>
+    <div class="wrap">
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
         <h1 class="h1">{search ? "検索" : "ノート一覧"}</h1>
         <label for="rq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">
@@ -81,7 +66,6 @@ export function Notes({ route, search }: { route: Route; search: boolean }) {
         </label>
         <input id="rq" ref={input} class="srch" type="search" placeholder="探す" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </div>
-      {tabs}
       {err && <p class="err">{err}</p>}
       {groups.map((g) => (
         <section key={g.name} class="grp" aria-label={g.name}>

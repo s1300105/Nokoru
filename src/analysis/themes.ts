@@ -2,26 +2,6 @@ import { md } from "../config.js";
 import type { DB } from "../db.js";
 import { dot, embedder, fromBlob } from "../embed.js";
 import { ensurePartEmbs } from "../notes.js";
-import { cacheGet, type ChangeItem } from "./compare.js";
-
-/** 会話だけのところ：テーマごとに、● ノートと、ノートになっていない ○ を並べる */
-export function gaps(db: DB) {
-  const themes = db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[];
-  return themes
-    .map((t) => {
-      const notes = (db.prepare("SELECT COUNT(*) n FROM notes WHERE status = 'saved' AND theme_id = ?").get(t.id) as { n: number }).n;
-      const convs = db
-        .prepare(
-          `SELECT id, title, ai, day FROM convs c WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND source != 'wakeline'
-           AND NOT EXISTS (SELECT 1 FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE nc.conv_id = c.id AND n.status = 'saved')
-           ORDER BY day DESC, id DESC`,
-        )
-        .all(t.id) as { id: number; title: string; ai: string; day: string }[];
-      return { id: t.id, name: t.name, notes, open: convs.length, convs: convs.slice(0, 12).map((c) => ({ id: c.id, t: c.title, m: `${c.ai} ・ ${md(c.day)}` })) };
-    })
-    .filter((g) => g.open > 0)
-    .sort((a, b) => b.open - a.open);
-}
 
 /**
  * テーマ別の要点。保存したノートの部品を、種類ごとに新しい順に集める（AI は使わない）。
@@ -61,8 +41,6 @@ export async function themeBrief(db: DB, themeId: number) {
     .map((r) => ({ noteId: Number(/^n(\d+):/.exec(r.target)?.[1]), ...(JSON.parse(r.user_text || "{}") as { past?: string; now?: string; nowFrom?: string }) }))
     .filter((r) => notes.some((n) => n.id === r.noteId) && r.past);
   const solvedQ = new Set(solved.map((s) => s.past));
-  const changes = ((cacheGet(db, "changes", JSON.stringify(db.prepare("SELECT COUNT(*) n, MAX(updated_at) u FROM notes WHERE status = 'saved'").get())) ??
-    []) as ChangeItem[]).filter((c) => c.themeId === themeId);
   return {
     id: theme.id,
     name: theme.name,
@@ -72,7 +50,6 @@ export async function themeBrief(db: DB, themeId: number) {
       sum: pick("sum", 5),
       basis: pick("basis", 5),
       q: pick("q", 5, (t) => solvedQ.has(t)),
-      chg: changes.map((c) => ({ text: `「${c.before}」（${c.d0}）から「${c.after}」（${c.d1}）へ`, src: `${c.d0} → ${c.d1}`, noteId: c.noteId })),
       solved: solved.map((s) => ({ text: `${s.past} → ${s.now}`, src: s.nowFrom ?? "", noteId: s.noteId })),
     },
   };

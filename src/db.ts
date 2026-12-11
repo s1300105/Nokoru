@@ -259,6 +259,26 @@ export const MIGRATIONS: string[] = [
   -- 問いの設計図の ？ から作ったノート：どの設計図のどの部品から来たか（"設計図の id:部品の key"）
   ALTER TABLE notes ADD COLUMN bp_from TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- テスト：テーマごとに、本当に理解しているかを確かめる。1 回に問いを 3 つまで
+  CREATE TABLE quizzes (
+    id INTEGER PRIMARY KEY,
+    theme_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE quiz_items (
+    id INTEGER PRIMARY KEY,
+    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    convs TEXT NOT NULL,               -- 出題の元にした聞いたこと（JSON の id の並び）
+    answer TEXT,                       -- 本人の答え（答えるまでは NULL、分からないは空）
+    verdict TEXT NOT NULL DEFAULT '',  -- ok part no
+    result TEXT NOT NULL DEFAULT '',   -- 言えていること・足りないこと・違うこと・前のノート（JSON）
+    note_id INTEGER                    -- 「ノートにする」で作ったノート
+  );
+  `,
 ];
 
 export function openDb(file: string): DB {

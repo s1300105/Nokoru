@@ -170,102 +170,7 @@ export const relate: Task<RelateIn, { rels: { id: number; kind: RelKind }[] }> =
   },
 };
 
-/* ───────── 効く説明 ───────── */
-
-export const FORMS = ["具体例", "たとえ", "短い", "早見表"] as const;
-export type Form = (typeof FORMS)[number];
-
-export interface ExplainIn {
-  theme: string;
-  asked: { day: string; ai: string; text: string; answer: string }[];
-  /** 「なるほど」などと言った直前の AI の説明 */
-  worked: { day: string; text: string }[];
-  notes: { day: string; title: string; kind: string; text: string }[];
-  form: Form | null;
-  avoid: Form[];
-}
-export interface ExplainOut {
-  question: string;
-  cause: string;
-  said: { day: string; text: string }[];
-  why: string;
-  form: Form;
-  paragraphs: string[];
-  start: { kind: "note" | "answer" | "none"; day: string };
-}
-
-export const explain: Task<ExplainIn, ExplainOut> = {
-  id: "explain",
-  version: "explain/1",
-  heavy: true,
-  effort: "medium",
-  maxTokens: 6000,
-  system: [
-    "ある人が、ほぼ同じことを何度も AI に聞いています。その人に効く説明を作ります。答えの正誤を採点したり、本人を評価したりはしません。",
-    "- question: 何度も聞いていることを、本人の言葉に近い1つの問いに（30字以内）。",
-    "- cause: 理解が止まっている原因を1文で。「〜を、同じものとして聞いています」のように、具体的に。",
-    "- said: cause の根拠にした本人の発言を2件まで。与えられた発言から一字一句そのまま抜き出す。",
-    "- why: これまでの説明が効かなかった理由を1〜2文で。本人が「なるほど」と言った説明があれば、それとの違いに触れる。",
-    "- form: 説明の形。具体例／たとえ／短い／早見表。指定があればそれ。なければ、本人が「なるほど」と言った説明の形に合わせる。",
-    "- paragraphs: 新しい説明。2〜3段落、各段落120字以内。本人のノートに関係する記述があれば、まず「あなたは ◯/◯ に「…」と書いています。」と、そこから出発する。",
-    "- start: 出発点。本人のノートなら note、「なるほど」と言った説明なら answer、どちらもなければ none。day はその日付（なければ空）。",
-    "やさしい日本語で、です・ます調。",
-  ].join("\n"),
-  user: (i) =>
-    [
-      `テーマ: ${i.theme}`,
-      "",
-      "聞いたこと（古い順）:",
-      ...i.asked.map((a) => `- ${a.day}（${a.ai}）「${a.text}」\n  返ってきた説明の冒頭：${short(a.answer, 360)}`),
-      "",
-      "本人が「なるほど」などと言った直前の説明:",
-      ...(i.worked.length ? i.worked.map((w) => `- ${w.day}：${short(w.text, 360)}`) : ["（なし）"]),
-      "",
-      "本人のノート（関係がありそうなところ）:",
-      ...(i.notes.length ? i.notes.map((n) => `- ${n.day}「${n.title}」の${n.kind}：${n.text}`) : ["（なし）"]),
-      "",
-      i.form ? `説明の形: ${i.form}` : "説明の形: 指定なし",
-      i.avoid.length ? `使わない形: ${i.avoid.join("、")}` : "",
-    ].join("\n"),
-  schema: obj({
-    question: str(),
-    cause: str(),
-    said: arr(obj({ day: str(), text: str() })),
-    why: str(),
-    form: oneOf(FORMS),
-    paragraphs: arr(str()),
-    start: obj({ kind: oneOf(["note", "answer", "none"]), day: str() }),
-  }),
-  check(json) {
-    const j = json as ExplainOut;
-    if (!j || typeof j.question !== "string" || !Array.isArray(j.paragraphs) || !j.paragraphs.length) throw new Error("bad");
-    return { ...j, said: (j.said ?? []).slice(0, 2), paragraphs: j.paragraphs.slice(0, 3) };
-  },
-  mock(i) {
-    const last = i.asked[i.asked.length - 1]!;
-    const prev = i.asked[i.asked.length - 2] ?? last;
-    const form = i.form ?? (FORMS.find((f) => !i.avoid.includes(f)) as Form);
-    const note = i.notes[0];
-    const paras: string[] = [];
-    if (note) paras.push(`あなたは ${note.day.slice(5).replace("-", "/")} に「${note.text}」と書いています。ここから始めます。`);
-    const ans = (i.worked[0]?.text ?? last.answer).split(/(?<=。)/).filter((s) => s.trim());
-    if (form === "たとえ") paras.push(`たとえるなら、${ans[0] ?? "一つずつ分けて見ること"}`);
-    else if (form === "短い") paras.push(ans[0] ?? "分けて考えます。");
-    else if (form === "早見表") paras.push(ans.slice(0, 2).map((s) => `・${s}`).join("\n") || "・まず分けて考えます。");
-    else paras.push(`たとえば、${ans.slice(0, 2).join("") || "身近な場面で考えます。"}`);
-    return {
-      question: short(last.text, 30),
-      cause: `「${short(prev.text, 24)}」と「${short(last.text, 24)}」を、同じこととして聞いているようです。`,
-      said: i.asked.slice(-2).reverse().map((a) => ({ day: a.day, text: a.text })),
-      why: `${i.asked.length} 回とも、言葉での説明が中心でした。`,
-      form,
-      paragraphs: paras,
-      start: note ? { kind: "note", day: note.day } : i.worked[0] ? { kind: "answer", day: i.worked[0].day } : { kind: "none", day: "" },
-    };
-  },
-};
-
-/* ───────── 過去と比べる・考えが変わったところ ───────── */
+/* ───────── 過去と比べる ───────── */
 
 export const CELL_LABELS = {
   A: ["繰り返し", "向きが変わった", "なし"],
@@ -573,6 +478,172 @@ export const composeAnswer: Task<AnswerIn, { answer: string; missing: string }> 
     return {
       answer: short(body || "まだ組み立てられる部品がない。", 400),
       missing: i.gaps.length ? `「${short(i.gaps[0]!, 40)}」が分かれば、もっとはっきり言える。` : "",
+    };
+  },
+};
+
+/* ───────── テスト：テーマごとに、本当に理解しているかを確かめる ───────── */
+
+export interface QuizIn {
+  theme: string;
+  /** そのテーマで聞いたこと。asks は本人の質問（個人情報は伏せ済み）、times は別々の日に聞いた回数、noted はノートにしたか */
+  convs: { id: number; asks: string[]; times: number; noted: boolean }[];
+  /** そのテーマのノート（題名と中身） */
+  notes: { title: string; text: string }[];
+}
+export interface QuizQ {
+  question: string;
+  convs: number[];
+}
+/**
+ * 本人が AI に聞いたことから、理解を確かめる問いを 3 つ作る。
+ * 何度も聞いていること・ノートにしていないことを先に。答えは本人が自分の言葉で書く。
+ */
+export const makeQuiz: Task<QuizIn, { items: QuizQ[] }> = {
+  id: "make-quiz",
+  version: "make-quiz/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 2000,
+  system: [
+    "ある人が、あるテーマについて AI に聞いてきたことの一覧があります。その人が本当に理解しているかを確かめる問いを 3 つ作ります。その人は答えを自分の言葉で書きます。",
+    "- items: 問いを 3 つ（聞いたことが少なければ、それより少なくてよい）。",
+    "- question: 問い（60字以内、「〜のはなぜ？」「〜とはどういうこと？」など、一言では答えられない、理由や仕組みを問う形）。聞いたことをそのまま繰り返さず、理解していれば答えられる形にします。用語を覚えているかだけを問う問いは作りません。",
+    "- convs: その問いの元にした聞いたことの id（1〜3個）。答え合わせは、この聞いたことの中の AI の返答だけを根拠にします。",
+    "何度も聞いていること（times が多い）、ノートにしていないこと（noted が false）を優先します。3 つの問いは、なるべく別々のことを問います。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `テーマ: ${i.theme}`,
+      "",
+      "聞いたこと:",
+      ...i.convs.map((c) => `- [${c.id}] ${c.times > 1 ? `${c.times}回聞いた・` : ""}${c.noted ? "ノートにした" : "ノートにしていない"}：${c.asks.map((a) => short(a, 160)).join(" / ")}`),
+      "",
+      "ノート:",
+      ...(i.notes.length ? i.notes.map((n) => `- ${n.title}：${short(n.text, 200)}`) : ["（なし）"]),
+    ].join("\n"),
+  schema: obj({ items: arr(obj({ question: str(), convs: arr(int()) })) }),
+  check(json) {
+    const j = json as { items: QuizQ[] };
+    if (!j || !Array.isArray(j.items)) throw new Error("bad");
+    const items = j.items
+      .filter((x) => typeof x.question === "string" && x.question.trim() && Array.isArray(x.convs))
+      .map((x) => ({ question: short(x.question, 80), convs: x.convs.filter((n) => Number.isInteger(n)).slice(0, 3) }))
+      .filter((x) => x.convs.length)
+      .slice(0, 3);
+    if (!items.length) throw new Error("bad");
+    return { items };
+  },
+  mock(i) {
+    // 何度も聞いた・ノートにしていない順に 3 つ。最初の質問を「〜のはなぜ？」の形にする
+    const order = [...i.convs].sort((a, b) => b.times - a.times || Number(a.noted) - Number(b.noted));
+    return {
+      items: order.slice(0, 3).map((c) => ({ question: short(`${(c.asks[0] ?? "").replace(/[？?。！!]+$/u, "")}？`, 80), convs: [c.id] })),
+    };
+  },
+};
+
+export interface GradeIn {
+  question: string;
+  /** 本人の答え（空なら「分からない」） */
+  answer: string;
+  /** 根拠：本人が受け取った AI の返答（会話ごと。個人情報は伏せ済み） */
+  sources: { id: number; text: string }[];
+  /** 根拠：同じテーマの本人のノート */
+  notes: { id: number; day: string; text: string }[];
+}
+export interface GradeOut {
+  verdict: "ok" | "part" | "no";
+  said: string[];
+  missing: { point: string; src: number; quote: string }[];
+  wrong: { point: string; src: number; quote: string }[];
+  before: { note: number; quote: string; point: string } | null;
+}
+/**
+ * 本人の答えを、本人が受け取った AI の返答と本人のノートだけを根拠に確かめる（外の知識では採点しない）。
+ * 根拠の文は一字一句そのまま抜き出させ、あとで本当にあるかを確かめる（ないものは捨てる）。
+ */
+export const gradeAnswer: Task<GradeIn, GradeOut> = {
+  id: "grade-answer",
+  version: "grade-answer/1",
+  heavy: true,
+  effort: "medium",
+  maxTokens: 3000,
+  system: [
+    "ある人が、前に AI に聞いたことを本当に理解しているかを確かめるため、問いに自分の言葉で答えました。答えを、その人が受け取った AI の返答（資料）と、その人のノートだけを根拠に確かめます。資料にないことは、正しくても間違っていても評価しません。",
+    "- verdict: ok（問いの答えの要になることが言えている）／part（一部言えている）／no（言えていない・空・的外れ）。言い回しが違っても、意味が合っていれば言えているとします。",
+    "- said: 答えのうち、資料と合っていて言えていること（短い句で、0〜3個、各30字以内）。",
+    "- missing: 問いに答えるのに要るのに、答えに足りないこと（0〜3個）。point は足りないことを短く（40字以内）、src は資料の番号、quote はそれが書いてある資料の文を一字一句そのまま（1〜2文、150字以内）。",
+    "- wrong: 答えのうち、資料と食い違うこと（0〜2個）。point は何が違うか（40字以内）、src と quote は missing と同じ。",
+    "- before: その人のノートに、今の答えや資料と食い違うことが書いてあれば 1 つ。note はノートの番号、quote はノートの文を一字一句そのまま（80字以内）、point は何が違うか（40字以内）。なければ null。",
+    "答えが空のときは、verdict を no にし、missing に要点を入れます。",
+  ].join("\n"),
+  user: (i) =>
+    [
+      `問い: ${i.question}`,
+      `答え: ${i.answer.trim() || "（分からない）"}`,
+      "",
+      "資料（その人が受け取った AI の返答）:",
+      ...i.sources.map((s) => `[${s.id}]\n${s.text}`),
+      "",
+      "ノート:",
+      ...(i.notes.length ? i.notes.map((n) => `[${n.id}]（${n.day}）${short(n.text, 400)}`) : ["（なし）"]),
+    ].join("\n"),
+  schema: obj({
+    verdict: oneOf(["ok", "part", "no"]),
+    said: arr(str()),
+    missing: arr(obj({ point: str(), src: int(), quote: str() })),
+    wrong: arr(obj({ point: str(), src: int(), quote: str() })),
+    before: { anyOf: [obj({ note: int(), quote: str(), point: str() }), { type: "null" }] },
+  }),
+  check(json) {
+    const j = json as GradeOut;
+    if (!j || !["ok", "part", "no"].includes(j.verdict)) throw new Error("bad");
+    const pts = (xs: unknown) =>
+      (Array.isArray(xs) ? xs : [])
+        .filter((x) => x && typeof x.point === "string" && typeof x.quote === "string" && Number.isInteger(x.src))
+        .map((x) => ({ point: short(x.point, 60), src: x.src as number, quote: String(x.quote).trim() }));
+    const b = j.before;
+    return {
+      verdict: j.verdict,
+      said: (Array.isArray(j.said) ? j.said : []).filter((s) => typeof s === "string" && s.trim()).map((s) => short(s, 40)).slice(0, 3),
+      missing: pts(j.missing).slice(0, 3),
+      wrong: pts(j.wrong).slice(0, 2),
+      before: b && Number.isInteger(b.note) && typeof b.quote === "string" && b.quote.trim() ? { note: b.note, quote: b.quote.trim(), point: short(String(b.point ?? ""), 60) } : null,
+    };
+  },
+  mock(i) {
+    // 資料の文を区切り、問いの言葉を多く含む文を要点とみなす。答えに要点の言葉があれば「言えている」
+    const words = (t: string): string[] => t.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? [];
+    const qw = words(i.question);
+    const sents = i.sources.flatMap((s) =>
+      s.text
+        .split(/(?<=[。！？])|\n/)
+        .map((t) => t.replace(/^[^：]{1,20}：/, "").trim())
+        .filter((t) => t.length >= 8 && !t.startsWith("あなた"))
+        .map((t) => ({ src: s.id, t })),
+    );
+    const key = sents
+      .map((x) => ({ ...x, n: words(x.t).filter((w) => qw.includes(w)).length + words(x.t).length / 100 }))
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 3);
+    const aw = words(i.answer);
+    const hit = (t: string) => words(t).filter((w) => !qw.includes(w)).some((w) => aw.includes(w));
+    const said = key.filter((x) => hit(x.t)).map((x) => short(words(x.t).filter((w) => aw.includes(w)).join("・"), 30));
+    const missing = key
+      .filter((x) => !hit(x.t))
+      .slice(0, 2)
+      .map((x) => ({ point: words(x.t).slice(0, 3).join("・") || short(x.t, 20), src: x.src, quote: x.t }));
+    const verdict = !i.answer.trim() || !said.length ? "no" : missing.length ? "part" : "ok";
+    // ノートに「必ず」と言い切った文があり、答えでは言い切っていなければ、前のノートと違うとみなす
+    const nb = i.notes.find((n) => /必ず/.test(n.text) && qw.some((w) => n.text.includes(w)) && !/必ず/.test(i.answer));
+    const bq = nb?.text.split(/(?<=[。])/).find((t) => /必ず/.test(t))?.trim();
+    return {
+      verdict,
+      said,
+      missing,
+      wrong: [],
+      before: nb && bq ? { note: nb.id, quote: short(bq, 80), point: "前は「必ず」と言い切っていた" } : null,
     };
   },
 };

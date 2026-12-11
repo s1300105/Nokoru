@@ -2,11 +2,10 @@ import { build } from "esbuild";
 import express, { type NextFunction, type Request, type Response } from "express";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { changes, compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
-import { fitList, makeExplain, markWrong, noteFromExplain } from "./analysis/fit.js";
+import { compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
 import { nodeAnalysis } from "./analysis/nodeRel.js";
 import { repeatGroups } from "./analysis/repeats.js";
-import { gaps, themeBrief, themeList } from "./analysis/themes.js";
+import { themeBrief, themeList } from "./analysis/themes.js";
 import { config, md, ROOT, today } from "./config.js";
 import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
 import { hiddenStub } from "./convs/filler.js";
@@ -16,6 +15,7 @@ import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap } from "./blueprint.js";
+import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
@@ -304,6 +304,11 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/blueprints/:id/fill", async (req, res) => void res.json(await fillFromConv(ctx(), num(req.params.id), num(req.body?.conv))));
   app.post("/api/blueprints/:id/note", (req, res) => void res.json(noteFromGap(ctx(), num(req.params.id), String(req.body?.key ?? ""))));
   app.post("/api/blueprints/:id/answer", async (req, res) => void res.json(await buildAnswer(ctx(), num(req.params.id))));
+  app.get("/api/quiz", (_req, res) => void res.json(listQuiz(ctx())));
+  app.post("/api/quiz", async (req, res) => void res.json(await startQuiz(ctx(), num(req.body?.theme))));
+  app.get("/api/quiz/:id", (req, res) => void res.json(getQuiz(ctx(), num(req.params.id))));
+  app.post("/api/quiz/items/:id/answer", async (req, res) => void res.json(await answerItem(ctx(), num(req.params.id), String(req.body?.answer ?? ""))));
+  app.post("/api/quiz/items/:id/note", (req, res) => void res.json(noteFromItem(ctx(), num(req.params.id))));
   app.post("/api/notes/:id/save", async (req, res) => {
     const id = num(req.params.id);
     const r = await saveNote(ctx(), id);
@@ -327,12 +332,6 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/kinds/restore", (req, res) => void res.json(restoreKind(db, req.body)));
 
   /* ───────── 分析 ───────── */
-  app.get("/api/analysis/fit", (_req, res) => void res.json(fitList(db, day())));
-  app.post("/api/analysis/fit/:key/make", async (req, res) => void res.json(await makeExplain(ctx(), num(req.params.key), !!req.body?.redo)));
-  app.post("/api/analysis/fit/:key/wrong", (req, res) => void res.json(markWrong(db, num(req.params.key), req.body?.wrong !== false, day())));
-  app.post("/api/analysis/fit/:key/note", (req, res) => void res.json({ id: noteFromExplain(db, num(req.params.key), day()) }));
-  app.get("/api/analysis/gaps", (_req, res) => void res.json(gaps(db)));
-  app.get("/api/analysis/changes", async (req, res) => void res.json(await changes(ctx(), req.query.run === "1")));
   app.get("/api/compare/:id", (req, res) => void res.json(compareState(db, num(req.params.id))));
   app.post("/api/compare/:id/react", (req, res) => {
     reactCell(db, num(req.params.id), req.body?.item as CellItem, String(req.body?.reaction ?? ""));

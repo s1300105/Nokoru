@@ -1,0 +1,271 @@
+import { nowIso } from "./config.js";
+import type { Ctx } from "./convs/importer.js";
+import { maskPii } from "./convs/pii.js";
+import { readTurns, ref } from "./convs/store.js";
+import { repeatGroups } from "./analysis/repeats.js";
+import { gradeAnswer, makeQuiz } from "./llm/tasks.js";
+import { logReaction } from "./log.js";
+import { UserError } from "./map.js";
+import { createNote, noteFullText, type PartIn } from "./notes.js";
+
+/**
+ * テスト：テーマごとに、本当に理解しているかを確かめる。
+ *   ① そのテーマで聞いたこと（何度も聞いた・ノートにしていないものを先に）から、問いを 3 つ作る（AI）
+ *   ② 本人が自分の言葉で答える
+ *   ③ 本人が受け取った AI の返答と本人のノートだけを根拠に確かめる（AI）。根拠の文は、本当にあるかを確かめてから出す
+ *   ④ 「ノートにする」で、問い・自分の答え・足りないところの文を置いた下書きを開く
+ */
+
+type Verdict = "ok" | "part" | "no";
+interface ConvRef {
+  id: number;
+  title: string;
+  day: string;
+  ai: string;
+}
+interface Point {
+  point: string;
+  quote: string;
+  conv: ConvRef;
+}
+export interface QuizResult {
+  said: string[];
+  missing: Point[];
+  wrong: Point[];
+  before: { note: { id: number; title: string; day: string }; quote: string; point: string } | null;
+}
+
+const norm = (t: string) => t.replace(/[\s「」『』"“”]/g, "");
+
+/** テストに使う聞いたこと（地図にあるもの。Wakeline が作った説明は除く） */
+function themeConvs(ctx: Ctx, themeId: number) {
+  return ctx.db
+    .prepare(
+      "SELECT id, title, day, ai FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND source != 'wakeline' ORDER BY day DESC, id DESC",
+    )
+    .all(themeId) as ConvRef[];
+}
+
+function themeNotes(ctx: Ctx, themeId: number) {
+  return ctx.db.prepare("SELECT id, title, day FROM notes WHERE theme_id = ? AND status = 'saved' AND template != 'bp' ORDER BY day").all(themeId) as {
+    id: number;
+    title: string;
+    day: string;
+  }[];
+}
+
+/** 聞いたことごとに、ほぼ同じことを聞いた日（別々の会話で聞き直していれば、その日も入る） */
+function askedDays(ctx: Ctx): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  for (const g of repeatGroups(ctx.db)) {
+    const days = [...new Set(g.items.map((i) => i.day))].sort();
+    for (const c of g.convIds) out.set(c, [...new Set([...(out.get(c) ?? []), ...days])].sort());
+  }
+  return out;
+}
+
+/** 聞き直しのまとまり：同じまとまりの聞いたことは、出題では 1 つとして扱う（新しいものを代表に） */
+function sameAsk(ctx: Ctx): Map<number, number> {
+  const out = new Map<number, number>();
+  repeatGroups(ctx.db).forEach((g, i) => g.convIds.forEach((c) => out.set(c, out.get(c) ?? i)));
+  return out;
+}
+
+function summary(ctx: Ctx, quizId: number) {
+  const rows = ctx.db.prepare("SELECT verdict FROM quiz_items WHERE quiz_id = ? AND answer IS NOT NULL").all(quizId) as { verdict: Verdict }[];
+  const total = (ctx.db.prepare("SELECT COUNT(*) n FROM quiz_items WHERE quiz_id = ?").get(quizId) as { n: number }).n;
+  return {
+    ok: rows.filter((r) => r.verdict === "ok").length,
+    part: rows.filter((r) => r.verdict === "part").length,
+    no: rows.filter((r) => r.verdict === "no").length,
+    done: rows.length,
+    total,
+  };
+}
+
+/** テーマの一覧と、それぞれの前回の結果 */
+export function listQuiz(ctx: Ctx) {
+  const themes = ctx.db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[];
+  return {
+    themes: themes
+      .map((t) => {
+        const convs = themeConvs(ctx, t.id).length;
+        const last = ctx.db
+          .prepare(
+            "SELECT q.id, q.day FROM quizzes q WHERE q.theme_id = ? AND EXISTS (SELECT 1 FROM quiz_items i WHERE i.quiz_id = q.id AND i.answer IS NOT NULL) ORDER BY q.id DESC LIMIT 1",
+          )
+          .get(t.id) as { id: number; day: string } | undefined;
+        return { id: t.id, name: t.name, convs, last: last ? { id: last.id, day: last.day, ...summary(ctx, last.id) } : null };
+      })
+      .filter((t) => t.convs > 0),
+  };
+}
+
+/** テーマから問いを作る */
+export async function startQuiz(ctx: Ctx, themeId: number): Promise<{ id: number }> {
+  const { db, llm } = ctx;
+  const theme = db.prepare("SELECT name FROM themes WHERE id = ?").get(themeId) as { name: string } | undefined;
+  if (!theme) throw new UserError("テーマが見つかりません。");
+  const convs = themeConvs(ctx, themeId);
+  if (!convs.length) throw new UserError("このテーマには、まだ聞いたことがありません。");
+  const days = askedDays(ctx);
+  const group = sameAsk(ctx);
+  const noted = new Set((db.prepare("SELECT DISTINCT conv_id FROM note_convs").all() as { conv_id: number }[]).map((r) => r.conv_id));
+  const seen = new Set<number>();
+  const cands = convs
+    .filter((c) => {
+      const g = group.get(c.id);
+      if (g === undefined) return true;
+      if (seen.has(g)) return false;
+      seen.add(g);
+      return true;
+    })
+    .map((c) => ({
+      id: c.id,
+      times: Math.max(1, days.get(c.id)?.length ?? 1),
+      noted: noted.has(c.id),
+      asks: readTurns(db, c.id)
+        .filter((t) => t.role === "user" && !t.hide)
+        .slice(0, 3)
+        .map((t) => maskPii(t.text).text.replace(/\s+/g, " ")),
+    }))
+    .filter((c) => c.asks.length)
+    .sort((a, b) => b.times - a.times || Number(a.noted) - Number(b.noted))
+    .slice(0, 15);
+  if (!cands.length) throw new UserError("このテーマには、まだ聞いたことがありません。");
+  const notes = themeNotes(ctx, themeId).map((n) => ({ title: n.title, text: noteFullText(db, n.id) }));
+  const { items } = await llm.run(makeQuiz, { theme: theme.name, convs: cands, notes });
+  const ok = new Set(cands.map((c) => c.id));
+  const qs = items.map((q) => ({ ...q, convs: q.convs.filter((c) => ok.has(c)) })).filter((q) => q.convs.length);
+  if (!qs.length) throw new UserError("問いを作れませんでした。もう一度お試しください。");
+  const id = db.transaction(() => {
+    const qid = Number(db.prepare("INSERT INTO quizzes(theme_id, day, created_at) VALUES (?, ?, ?)").run(themeId, ctx.today, nowIso()).lastInsertRowid);
+    qs.forEach((q, i) => db.prepare("INSERT INTO quiz_items(quiz_id, idx, question, convs) VALUES (?, ?, ?, ?)").run(qid, i, q.question, JSON.stringify(q.convs)));
+    return qid;
+  })();
+  logReaction(db, { stype: "quiz", target: `t${themeId}`, reaction: "made", method: "llm", model: llm.modelFor(makeQuiz as never), promptVersion: makeQuiz.version });
+  return { id };
+}
+
+interface ItemRow {
+  id: number;
+  quiz_id: number;
+  idx: number;
+  question: string;
+  convs: string;
+  answer: string | null;
+  verdict: string;
+  result: string;
+  note_id: number | null;
+}
+
+function itemOut(ctx: Ctx, r: ItemRow, days: Map<number, string[]>) {
+  const ids = JSON.parse(r.convs) as number[];
+  const conv = ctx.db.prepare("SELECT day FROM convs WHERE id = ?");
+  const asked = [...new Set(ids.flatMap((c) => days.get(c) ?? [(conv.get(c) as { day: string } | undefined)?.day ?? ""]).filter(Boolean))].sort();
+  const note = r.note_id ? (ctx.db.prepare("SELECT id FROM notes WHERE id = ?").get(r.note_id) as { id: number } | undefined) : undefined;
+  return {
+    id: r.id,
+    question: r.question,
+    asked,
+    answer: r.answer,
+    verdict: (r.verdict || null) as Verdict | null,
+    result: r.result ? (JSON.parse(r.result) as QuizResult) : null,
+    note: note?.id ?? null,
+  };
+}
+
+export function getQuiz(ctx: Ctx, id: number) {
+  const { db } = ctx;
+  const q = db.prepare("SELECT q.id, q.day, q.theme_id, t.name FROM quizzes q JOIN themes t ON t.id = q.theme_id WHERE q.id = ?").get(id) as
+    | { id: number; day: string; theme_id: number; name: string }
+    | undefined;
+  if (!q) throw new UserError("テストが見つかりません。");
+  const days = askedDays(ctx);
+  const items = (db.prepare("SELECT * FROM quiz_items WHERE quiz_id = ? ORDER BY idx").all(id) as ItemRow[]).map((r) => itemOut(ctx, r, days));
+  const prev = db
+    .prepare(
+      "SELECT q.id, q.day FROM quizzes q WHERE q.theme_id = ? AND q.id < ? AND EXISTS (SELECT 1 FROM quiz_items i WHERE i.quiz_id = q.id AND i.answer IS NOT NULL) ORDER BY q.id DESC LIMIT 1",
+    )
+    .get(q.theme_id, id) as { id: number; day: string } | undefined;
+  return {
+    id: q.id,
+    day: q.day,
+    theme: { id: q.theme_id, name: q.name },
+    items,
+    score: summary(ctx, id),
+    prev: prev ? { day: prev.day, ...summary(ctx, prev.id) } : null,
+  };
+}
+
+function itemRow(ctx: Ctx, itemId: number): ItemRow {
+  const r = ctx.db.prepare("SELECT * FROM quiz_items WHERE id = ?").get(itemId) as ItemRow | undefined;
+  if (!r) throw new UserError("問いが見つかりません。");
+  return r;
+}
+
+/** 本人の答えを確かめる（空の答えは「分からない」） */
+export async function answerItem(ctx: Ctx, itemId: number, answer: string) {
+  const { db, llm } = ctx;
+  const r = itemRow(ctx, itemId);
+  const text = answer.trim().slice(0, 2000);
+  const convIds = JSON.parse(r.convs) as number[];
+  const convs = convIds
+    .map((id) => db.prepare("SELECT id, title, day, ai FROM convs WHERE id = ?").get(id) as ConvRef | undefined)
+    .filter((c): c is ConvRef => !!c);
+  // 根拠：受け取った AI の返答（会話ごと）
+  const sources = convs.map((c) => {
+    let body = readTurns(db, c.id)
+      .filter((t) => t.role === "ai" && !t.hide)
+      .map((t) => maskPii(t.text).text)
+      .join("\n");
+    if (body.length > 6000) body = body.slice(0, 6000) + "\n（以下略）";
+    return { id: c.id, text: body };
+  });
+  const theme = (db.prepare("SELECT theme_id FROM quizzes WHERE id = ?").get(r.quiz_id) as { theme_id: number }).theme_id;
+  const noteRows = themeNotes(ctx, theme);
+  const notes = noteRows.map((n) => ({ id: n.id, day: n.day, text: noteFullText(db, n.id) }));
+  const out = await llm.run(gradeAnswer, { question: r.question, answer: text, sources, notes });
+  // 根拠の文が本当にあるものだけを残す
+  const srcText = new Map(sources.map((s) => [s.id, norm(s.text)]));
+  const byId = new Map(convs.map((c) => [c.id, c]));
+  const real = (xs: { point: string; src: number; quote: string }[]): Point[] =>
+    xs.filter((x) => byId.has(x.src) && x.quote && srcText.get(x.src)!.includes(norm(x.quote))).map((x) => ({ point: x.point, quote: x.quote.slice(0, 300), conv: byId.get(x.src)! }));
+  const bn = out.before ? noteRows.find((n) => n.id === out.before!.note) : undefined;
+  const before =
+    out.before && bn && norm(notes.find((n) => n.id === bn.id)!.text).includes(norm(out.before.quote))
+      ? { note: { id: bn.id, title: bn.title, day: bn.day }, quote: out.before.quote.slice(0, 160), point: out.before.point }
+      : null;
+  const result: QuizResult = { said: text ? out.said : [], missing: real(out.missing), wrong: real(out.wrong), before };
+  const verdict: Verdict = text ? out.verdict : "no";
+  db.prepare("UPDATE quiz_items SET answer = ?, verdict = ?, result = ? WHERE id = ?").run(text, verdict, JSON.stringify(result), itemId);
+  logReaction(db, {
+    stype: "quiz-grade",
+    target: `q${itemId}`,
+    reaction: verdict,
+    method: "llm",
+    model: llm.modelFor(gradeAnswer as never),
+    promptVersion: gradeAnswer.version,
+    userText: text,
+  });
+  return itemOut(ctx, itemRow(ctx, itemId), askedDays(ctx));
+}
+
+/** 「ノートにする」：問い・自分の答え（まとめ）・足りないところの文（聞いたことから）を置いた下書きを開く */
+export function noteFromItem(ctx: Ctx, itemId: number): { id: number } {
+  const { db } = ctx;
+  const r = itemRow(ctx, itemId);
+  if (r.note_id && db.prepare("SELECT id FROM notes WHERE id = ?").get(r.note_id)) return { id: r.note_id };
+  const res = r.result ? (JSON.parse(r.result) as QuizResult) : null;
+  const pts = [...(res?.missing ?? []), ...(res?.wrong ?? [])];
+  const parts: PartIn[] = [
+    { key: "q", kind: "q", label: "", text: r.question, x: 40, y: 140, w: 340, fromConv: null },
+    { key: "s", kind: "sum", label: "", text: r.answer ?? "", x: 40, y: 330, w: 340, fromConv: null },
+    ...pts.map((p, i): PartIn => ({ key: `c${i}`, kind: "none", label: "聞いたことから", text: p.quote, x: 420, y: 140 + i * 170, w: 340, fromConv: p.conv.id })),
+  ];
+  const side = pts[0]?.conv.id ?? (JSON.parse(r.convs) as number[])[0] ?? null;
+  const id = createNote(db, ctx.today, { title: r.question, sideConv: side, parts, links: [] });
+  db.prepare("UPDATE quiz_items SET note_id = ? WHERE id = ?").run(id, itemId);
+  logReaction(db, { stype: "quiz-note", target: ref("n", id), reaction: "made", method: "user" });
+  return { id };
+}

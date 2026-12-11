@@ -8,7 +8,6 @@
  */
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { makeExplain } from "../src/analysis/fit.js";
 import { repeatGroups } from "../src/analysis/repeats.js";
 import { addDays, config, daysBetween, nowIso, ROOT, today } from "../src/config.js";
 import { importConv, type Ctx } from "../src/convs/importer.js";
@@ -122,10 +121,6 @@ for (const e of events) await e.run();
 
 // 「円高と株価のきほん」を「為替と株価の動き」の親にする
 chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
-
-// 「会議を時間内に終わらせる」の聞き直しには、Wakeline が作った説明（点線の ○）を入れておく
-const meeting = repeatGroups(db).find((g) => g.items.some((i) => i.title.includes("会議")));
-if (meeting) await makeExplain(ctx(addDays(day0, -16)), meeting.key, false);
 
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
 console.log(

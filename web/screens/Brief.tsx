@@ -15,18 +15,17 @@ interface BriefData {
   name: string;
   count: number;
   updated: string;
-  secs: Record<"sum" | "basis" | "q" | "chg" | "solved", Item[]>;
+  secs: Record<"sum" | "basis" | "q" | "solved", Item[]>;
 }
 
 const SEC = {
   sum: { title: "今の結論", ink: "#2B5A2E", bg: "#E4F0E2" },
   basis: { title: "根拠", ink: "#7A3E12", bg: "#FBE9DA" },
   q: { title: "残っている問い", ink: "#55327A", bg: "#EDE6F3" },
-  chg: { title: "前と変わったこと", ink: "#8A2B22", bg: "#FBE4E1" },
   solved: { title: "解けたつまずき", ink: "#1D4F7A", bg: "#E3EEF8" },
 } as const;
 type Key = keyof typeof SEC;
-const ORDER: Key[] = ["sum", "basis", "q", "chg", "solved"];
+const ORDER: Key[] = ["sum", "basis", "q", "solved"];
 
 export function Brief({ route }: { route: Route }) {
   const themeId = Number(route.path[1] ?? 0) || null;
@@ -36,7 +35,6 @@ export function Brief({ route }: { route: Route }) {
   const [fmt, setFmt] = useState("paste");
   const [q, setQ] = useState("");
   const [incQ, setIncQ] = useState(true);
-  const [incChg, setIncChg] = useState(true);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -73,7 +71,6 @@ export function Brief({ route }: { route: Route }) {
     sec("sum");
     if (fmt !== "custom") sec("basis");
     if (incQ) sec("q");
-    if (incChg && fmt !== "custom") sec("chg");
     if (q.trim()) lines.push("", "# 相談したいこと", q.trim());
   }
   const out = lines.join("\n");
@@ -219,17 +216,6 @@ export function Brief({ route }: { route: Route }) {
                       }}
                     />
                     残っている問い
-                  </label>
-                  <label class="ck">
-                    <input
-                      type="checkbox"
-                      checked={incChg}
-                      onChange={() => {
-                        setIncChg(!incChg);
-                        setCopied(false);
-                      }}
-                    />
-                    前と変わったこと
                   </label>
                 </div>
               </details>
