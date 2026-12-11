@@ -171,7 +171,7 @@ export function Brief({ route }: { route: Route }) {
             </article>
             <aside class="give" aria-labelledby="cx-give" style="flex:2 1 340px;min-width:0;display:flex;flex-direction:column;gap:12px">
               <h2 id="cx-give" class="h2">
-                次の会話へ
+                次のチャットへ
               </h2>
               <div style="display:flex;flex-direction:column;gap:6px">
                 <label for="cx-fmt" style="font-size:13px;color:#6B665C">
@@ -186,7 +186,7 @@ export function Brief({ route }: { route: Route }) {
                   }}
                   style="width:100%"
                 >
-                  <option value="paste">会話の最初</option>
+                  <option value="paste">チャットの最初</option>
                   <option value="project">Claude のプロジェクト指示</option>
                   <option value="custom">ChatGPT のカスタム指示</option>
                 </select>

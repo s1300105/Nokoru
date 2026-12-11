@@ -409,7 +409,7 @@ export function Page({ route }: { route: Route }) {
     edit();
     setParts((ps) => {
       const pos = x == null ? free(ps.length) : { x, y: y! };
-      return [...ps, { key: newKey(), kind: "none", label: "会話から", text, x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: 340, fromConv: sideConv }];
+      return [...ps, { key: newKey(), kind: "none", label: "チャットから", text, x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: 340, fromConv: sideConv }];
     });
     track("quote");
   };
@@ -629,7 +629,7 @@ export function Page({ route }: { route: Route }) {
     try {
       const r = await api.post<{ status: string; id: number; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-blueprint");
-      if (r.status === "duplicate") toast("この会話はもう追加してあります");
+      if (r.status === "duplicate") toast("このチャットはもう追加してあります");
       else setConvList(null);
       setPasteOpen(false);
       edit();
@@ -840,21 +840,21 @@ export function Page({ route }: { route: Route }) {
         </div>
         {!tplMode && (
           <div style={anchor}>
-            <Tip text="AIとの会話を横に開く" down left off={pop === "pick"}>
-              <button class="tb" type="button" aria-label="AIとの会話を横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+            <Tip text="チャットを横に開く" down left off={pop === "pick"}>
+              <button class="tb" type="button" aria-label="チャットを横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
                 <i class="hol" aria-hidden="true" />
-                <span>会話</span>
+                <span>チャット</span>
               </button>
             </Tip>
             {pop === "pick" && (
-              <div role="dialog" aria-label="会話を選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
+              <div role="dialog" aria-label="チャットを選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
                 <label for="cv-q" style={SR}>
-                  会話を探す
+                  チャットを探す
                 </label>
                 <input
                   id="cv-q"
                   type="search"
-                  placeholder="会話を探す"
+                  placeholder="チャットを探す"
                   value={pq}
                   onInput={(e) => setPq(e.currentTarget.value)}
                   style="width:100%;min-height:36px;font-size:14px;margin-bottom:6px"
@@ -867,7 +867,7 @@ export function Page({ route }: { route: Route }) {
                   )}
                   {convList && !filtered.length && (
                     <p class="sub" style="padding:8px 10px">
-                      会話がありません
+                      チャットがありません
                     </p>
                   )}
                   {filtered.slice(0, 60).map((c) => (
@@ -933,7 +933,7 @@ export function Page({ route }: { route: Route }) {
               )}
               <circle cx="48" cy="10" r="7" fill="#26231E" />
             </svg>
-            {savedInfo.withConv ? "ノートになり、会話とつながりました" : "ノートになりました"}
+            {savedInfo.withConv ? "ノートになり、チャットとつながりました" : "ノートになりました"}
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             {savedInfo.bp && (
@@ -968,7 +968,7 @@ export function Page({ route }: { route: Route }) {
 
       <div class="work" style={narrow ? "flex-direction:column" : ""}>
         {convOn && (
-          <aside class="conv" aria-label="AIとの会話" style={narrow ? "flex:none;max-height:42vh;border-right:0;border-bottom:1px solid #E4DFD3" : ""}>
+          <aside class="conv" aria-label="チャット" style={narrow ? "flex:none;max-height:42vh;border-right:0;border-bottom:1px solid #E4DFD3" : ""}>
             <div style="display:flex;align-items:flex-start;gap:10px;padding:16px 12px 10px 20px">
               <i class={made(conv?.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(conv?.source) ? "#26231E" : "#8E887C"};margin-top:7px`} />
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
@@ -980,7 +980,7 @@ export function Page({ route }: { route: Route }) {
               <button
                 class="btn q"
                 type="button"
-                aria-label="会話を閉じる"
+                aria-label="チャットを閉じる"
                 style="min-height:32px;padding:0 8px"
                 onClick={() => {
                   edit();
@@ -999,7 +999,7 @@ export function Page({ route }: { route: Route }) {
                 </Tip>
               </div>
             )}
-            <div class="log" role="log" aria-label="会話（そのまま）" onMouseUp={grabSel} onKeyUp={grabSel} onTouchEnd={() => setTimeout(grabSel, 50)}>
+            <div class="log" role="log" aria-label="チャット（そのまま）" onMouseUp={grabSel} onKeyUp={grabSel} onTouchEnd={() => setTimeout(grabSel, 50)}>
               {!conv && <Busy text="読み込んでいます" />}
               {conv?.turns.map((t) => {
                 const p = look ? pastOf.get(t.id) : undefined;
@@ -1201,7 +1201,7 @@ export function Page({ route }: { route: Route }) {
                   </button>
                   {convOn && (
                     <p class="sub" style={narrow ? "order:1" : "position:absolute;left:40px;top:228px;width:280px"}>
-                      左の会話の文を選んで「＋ ノートに入れる」と、ここに置かれます。
+                      左のチャットの文を選んで「＋ ノートに入れる」と、ここに置かれます。
                     </p>
                   )}
                 </>
@@ -1315,7 +1315,7 @@ export function Page({ route }: { route: Route }) {
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />
-                        会話から
+                        チャットから
                       </span>
                     )}
                     </div>

@@ -19,7 +19,7 @@ import { Asker, Toaster } from "./ui";
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
   ["notes", "ノート一覧", "#/notes"],
-  ["convs", "AIとの会話", "#/convs"],
+  ["convs", "チャット履歴", "#/convs"],
   ["search", "検索", "#/search"],
   ["page", "ノート作成", "#/page/new"],
   ["ask", "問いの設計図", "#/ask"],

@@ -76,7 +76,7 @@ function gather(db: DB, noteId: number) {
   const older = "(n.day < ? OR (n.day = ? AND n.id < ?))";
   const pastQ = [
     ...partItems(db, `${older} AND p.kind = 'q'`, [n.day, n.day, n.id], (p) => `${md(p.day)} のノートの${kn(p)}`),
-    ...convQuestions(db, `c.day < ? AND NOT ${linked}`, [n.day], (d) => `${md(d)} の会話`),
+    ...convQuestions(db, `c.day < ? AND NOT ${linked}`, [n.day], (d) => `${md(d)} のチャット`),
   ];
   const pastS = partItems(db, `${older} AND p.kind IN (${STATEMENT.map((k) => `'${k}'`).join(",")})`, [n.day, n.day, n.id], (p) => `${md(p.day)} のノートの${kn(p)}`);
   return { n, nowQ, nowS, pastQ, pastS };

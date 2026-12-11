@@ -8,7 +8,7 @@ import { Busy, Tip } from "./ui";
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
-const TIP = "AIとの会話を追加";
+const TIP = "チャットを追加";
 
 /** 小窓の外を押したら閉じる */
 function useOutside(open: boolean, setOpen: (v: boolean) => void) {
@@ -52,22 +52,22 @@ export function Importer(props: {
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
-          <span>会話</span>
+          <span>チャット</span>
         </button>
       </Tip>
       {props.open && (
         <div class={props.down ? "impp dn" : "impp"} role="dialog" aria-label={TIP}>
           <label for="imp-t" style={SR}>
-            会話を貼り付け
+            チャットを貼り付け
           </label>
           <textarea
             id="imp-t"
             value={text}
             onInput={(e) => setText(e.currentTarget.value)}
-            placeholder="ChatGPT や Claude の会話を貼り付け"
+            placeholder="ChatGPT や Claude のチャットを貼り付け"
             style="min-height:120px;font-size:14px"
           />
-          {props.busy && <Busy text="会話を読んで、地図に置いています" />}
+          {props.busy && <Busy text="チャットを読んで、地図に置いています" />}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <span style="display:flex;flex-wrap:wrap;gap:4px 14px">
               <a href="#/start" style="font-size:13px;color:#4A4539">
@@ -75,7 +75,7 @@ export function Importer(props: {
               </a>
               {props.toList && (
                 <a href="#/convs" style="font-size:13px;color:#4A4539">
-                  AIとの会話
+                  チャット履歴
                 </a>
               )}
             </span>
@@ -115,21 +115,21 @@ export function AskConv(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <Tip text="？ をAIとの会話で調べる" down left off={props.open}>
-        <button class="btn" type="button" aria-label="？ をAIとの会話で調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+      <Tip text="？ をチャットで調べる" down left off={props.open}>
+        <button class="btn" type="button" aria-label="？ をチャットで調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
           ？ 調べる
         </button>
       </Tip>
       {props.open && (
-        <div class="impp dn" role="dialog" aria-label="？ をAIとの会話で調べる">
+        <div class="impp dn" role="dialog" aria-label="？ をチャットで調べる">
           <label for="ask-t" style={SR}>
-            会話を貼り付け
+            チャットを貼り付け
           </label>
           <textarea
             id="ask-t"
             value={text}
             onInput={(e) => setText(e.currentTarget.value)}
-            placeholder="ChatGPT や Claude の会話を貼り付け"
+            placeholder="ChatGPT や Claude のチャットを貼り付け"
             style="min-height:96px;font-size:14px"
           />
           <div style="display:flex;justify-content:flex-end">
@@ -138,9 +138,9 @@ export function AskConv(props: {
             </button>
           </div>
           <div class="askl">
-            <span class="askh">追加した会話から選ぶ</span>
+            <span class="askh">追加したチャットから選ぶ</span>
             {!list && <Busy text="読み込んでいます" />}
-            {list && !list.length && <p class="sub">まだ会話がありません</p>}
+            {list && !list.length && <p class="sub">まだチャットがありません</p>}
             {list && list.length > 0 && (
               <div class="popl">
                 {list.slice(0, 60).map((c) => (

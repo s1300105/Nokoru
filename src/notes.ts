@@ -17,7 +17,7 @@ export const KIND_NAME: Record<string, string> = {
   ng: "できなかったこと",
   tl: "見出し",
   ts: "メモ",
-  none: "会話から",
+  none: "チャットから",
   frame: "囲み",
   oval: "囲み",
   gap: "まだ分からない",
@@ -227,7 +227,7 @@ export function noteSources(db: DB, id: number) {
     const c = db.prepare("SELECT id, title, ai, day, hidden FROM convs WHERE id = ?").get(s.conv_id) as
       | { id: number; title: string; ai: string; day: string }
       | undefined;
-    return c ? { id: c.id, title: c.title, ai: c.ai, day: c.day, deleted: false } : { id: s.conv_id, title: "元の会話は削除済み", ai: "", day: "", deleted: true };
+    return c ? { id: c.id, title: c.title, ai: c.ai, day: c.day, deleted: false } : { id: s.conv_id, title: "元のチャットは削除済み", ai: "", day: "", deleted: true };
   });
 }
 

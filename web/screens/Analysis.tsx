@@ -53,7 +53,7 @@ interface Change {
 export const CONV_TABS = [
   ["#/convs", "一覧"],
   ["#/convs/fit", "効く説明", "何度も聞いていることに効く説明"],
-  ["#/convs/gap", "会話だけ", "会話だけで終わっているところ"],
+  ["#/convs/gap", "チャットだけ", "チャットだけで終わっているところ"],
 ] as const;
 /** ノート一覧のタブ */
 export const NOTE_TABS = [
@@ -128,7 +128,7 @@ export function Fit({ narrow }: { narrow: boolean }) {
 
   const replace = (it: FitItem) => setItems((xs) => (xs ?? []).map((x) => (x.key === it.key ? it : x)));
   const make = async (it: FitItem, redo: boolean) => {
-    setBusy({ key: it.key, text: redo ? "別の形で作り直しています" : `${it.asked} つの会話を読んでいます` });
+    setBusy({ key: it.key, text: redo ? "別の形で作り直しています" : `${it.asked} つのチャットを読んでいます` });
     try {
       replace(await api.post<FitItem>(`/api/analysis/fit/${it.key}/make`, { redo }));
       track("explain", redo ? "redo" : "make");
@@ -214,7 +214,7 @@ export function Fit({ narrow }: { narrow: boolean }) {
             <span>{it.meta}</span>
           </div>
           <details class="fold">
-            <summary>聞いた会話</summary>
+            <summary>聞いたチャット</summary>
             <div style="display:flex;flex-direction:column;gap:6px;padding:4px 0 2px">
               {it.where.map((w, i) => (
                 <div key={i} class="it">
@@ -352,7 +352,7 @@ export function Gaps({ narrow }: { narrow: boolean }) {
   }, []);
   if (err || !gaps || !gaps.length)
     return (
-      <div role="tabpanel" aria-label="会話だけで終わっているところ">
+      <div role="tabpanel" aria-label="チャットだけで終わっているところ">
         {err ? (
           <p class="err">{err}</p>
         ) : !gaps ? (
@@ -365,7 +365,7 @@ export function Gaps({ narrow }: { narrow: boolean }) {
       </div>
     );
   return (
-    <div class="list" role="tabpanel" aria-label="会話だけで終わっているところ">
+    <div class="list" role="tabpanel" aria-label="チャットだけで終わっているところ">
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:0 4px 12px;font-size:12px;color:#8E887C">
         <span style="display:inline-flex;align-items:center;gap:6px">
           <i class="f" aria-hidden="true" style="width:10px;height:10px" />
@@ -373,14 +373,14 @@ export function Gaps({ narrow }: { narrow: boolean }) {
         </span>
         <span style="display:inline-flex;align-items:center;gap:6px">
           <i class="o" aria-hidden="true" style="width:10px;height:10px" />
-          会話だけ
+          チャットだけ
         </span>
       </div>
       {gaps.map((g) => (
         <Fragment key={g.id}>
           <button class="row" type="button" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)} style="min-height:72px;box-sizing:border-box">
             <span class="th serif">{g.name}</span>
-            <span class="cs" style="flex:1" role="img" aria-label={`会話だけ ${g.open}、ノート ${g.notes}`}>
+            <span class="cs" style="flex:1" role="img" aria-label={`チャットだけ ${g.open}、ノート ${g.notes}`}>
               {[...Array<string>(Math.min(g.notes, 12)).fill("f"), ...Array<string>(Math.min(g.open, 16)).fill("o")].map((m, i) => (
                 <i key={i} class={m} aria-hidden="true" />
               ))}

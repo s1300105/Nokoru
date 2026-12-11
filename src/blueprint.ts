@@ -201,7 +201,7 @@ export async function fillFromConv(ctx: Ctx, noteId: number, convId: number): Pr
   const { db, llm } = ctx;
   const n = blueprintNote(ctx, noteId);
   const c = db.prepare("SELECT id, title, day, ai FROM convs WHERE id = ?").get(convId) as (BpConv & { ai: string }) | undefined;
-  if (!c) throw new UserError("会話が見つかりません。");
+  if (!c) throw new UserError("チャットが見つかりません。");
   const open = n.parts.filter((p) => p.bp && p.bp.state !== "known");
   if (!open.length) throw new UserError("埋める ？ がありません。");
   // 番号のない部品にも、仮の番号を振る（AI とのやりとりにだけ使う）
@@ -281,7 +281,7 @@ export function noteFromGap(ctx: Ctx, bpId: number, key: string): { id: number }
   const from = `${bpId}:${key}`;
   const need = p.bp!.need || p.text;
   const f = p.bp!.fill;
-  const quotePart = (y: number): PartIn => ({ key: `c${Date.now().toString(36)}`, kind: "none", label: "会話から", text: f!.quote, x: 420, y, w: 340, fromConv: f!.conv.id });
+  const quotePart = (y: number): PartIn => ({ key: `c${Date.now().toString(36)}`, kind: "none", label: "チャットから", text: f!.quote, x: 420, y, w: 340, fromConv: f!.conv.id });
   // 設計図の ？ に、作ったノートを覚えさせ、渡した手がかりは消す
   const mark = (id: number) => {
     const parts = n.parts.map((x) => {

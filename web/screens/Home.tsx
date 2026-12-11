@@ -47,7 +47,7 @@ type Mark = "check" | "eq" | "neq" | "q";
 const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq", 相反するまとめ: "neq", 関連する問い: "q" };
 const REL_DASH: Record<string, string> = { 相反するまとめ: "7 4", 関連する問い: "1.5 4" };
 /** 凡例では短く出す（カーソルで元の名前） */
-const LINE_SHORT: Record<string, string> = { 解決の手がかり: "手がかり", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元の会話: "元の会話" };
+const LINE_SHORT: Record<string, string> = { 解決の手がかり: "手がかり", 似たまとめ: "似ている", 相反するまとめ: "食い違う", 関連する問い: "問いのつながり", ノートの元のチャット: "元のチャット" };
 
 /** 印の記号（10×10 の中に線で描く。文字は使わない） */
 function markPaths(m: Mark, c: string) {
@@ -97,7 +97,7 @@ const AN_DESC: Record<string, string> = {
   遠い: "関係は薄いです",
 };
 const CLUE_DESC: Record<string, string> = {
-  前提: "先に知っておくと、この会話が分かりやすくなるノートです",
+  前提: "先に知っておくと、このチャットが分かりやすくなるノートです",
   似た例: "同じ形の具体例が書いてあるノートです",
   似た考え: "同じ結論や見方のノートです",
   近い話題: "話題が近いノートです",
@@ -609,8 +609,8 @@ export function Home({ route }: { route: Route }) {
     setMenu(true);
     setMode("");
     ring(r.ref);
-    if (r.status === "duplicate") toast("この会話はもう追加してあります");
-    else toast(r.warning ? `会話を地図に置きました（${r.warning}）` : "会話を地図に置きました", undoOp(r.op));
+    if (r.status === "duplicate") toast("このチャットはもう追加してあります");
+    else toast(r.warning ? `チャットを地図に置きました（${r.warning}）` : "チャットを地図に置きました", undoOp(r.op));
   };
 
   const doPaste = async (text: string) => {
@@ -713,7 +713,7 @@ export function Home({ route }: { route: Route }) {
       for (const s of data.sources) {
         const a = g.byRef.get(s.note);
         const b = g.byRef.get(s.conv);
-        if (a && b && g.shownSet.has(a.ref) && g.shownSet.has(b.ref)) lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元の会話", d: "この会話からノートを作りました", ends: both(a, b) } });
+        if (a && b && g.shownSet.has(a.ref) && g.shownSet.has(b.ref)) lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元のチャット", d: "このチャットからノートを作りました", ends: both(a, b) } });
       }
     if (cur)
       for (const h of helps) {
@@ -806,7 +806,7 @@ export function Home({ route }: { route: Route }) {
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
       .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, dash: REL_DASH[kind], mark: REL_MARK[kind] })),
-    ...(data.sources.length ? [{ label: "ノートの元の会話", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
+    ...(data.sources.length ? [{ label: "ノートの元のチャット", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
   const dim = cur && (anOn || lk || hp) ? 0.55 : 1;
@@ -952,7 +952,7 @@ export function Home({ route }: { route: Route }) {
         !empty &&
         N.map((n) => {
           const p = S(n.x, n.y);
-          const label = `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "AIとの会話") : "ノート"}）`;
+          const label = `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "チャット") : "ノート"}）`;
           return (
             <Fragment key={n.ref}>
               <button
@@ -1006,10 +1006,10 @@ export function Home({ route }: { route: Route }) {
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
             <h1 class="pt">まだ地図に何もありません</h1>
-            <p class="sub">会話を追加すると、テーマごとに並びます</p>
+            <p class="sub">チャットを追加すると、テーマごとに並びます</p>
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
               <a class="btn pri" href="#/start">
-                会話を追加
+                チャットを追加
               </a>
               <button
                 type="button"
@@ -1222,7 +1222,7 @@ export function Home({ route }: { route: Route }) {
       )}
       {!mergeFrom && !parFrom && running && (
         <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
-          <span>会話を追加しています</span>
+          <span>チャットを追加しています</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
             進み具合
           </a>
@@ -1239,7 +1239,7 @@ export function Home({ route }: { route: Route }) {
             </span>
             <span>
               <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-              会話 {c.convs}
+              チャット {c.convs}
             </span>
             {madeN > 0 && (
               <span>
@@ -1254,8 +1254,8 @@ export function Home({ route }: { route: Route }) {
               </svg>
               子
             </span>
-            <Tip text="ノートにした会話">
-              <span role="img" aria-label={`ノートにした会話 ${c.noted} / ${c.convs}`} style="display:inline-flex;align-items:center;gap:8px">
+            <Tip text="ノートにしたチャット">
+              <span role="img" aria-label={`ノートにしたチャット ${c.noted} / ${c.convs}`} style="display:inline-flex;align-items:center;gap:8px">
                 <span class="bar" aria-hidden="true">
                   <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
                 </span>

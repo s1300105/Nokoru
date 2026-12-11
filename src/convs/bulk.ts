@@ -29,7 +29,7 @@ interface Staged {
   options?: { keys: string[]; period: string; mask: boolean };
 }
 
-export const STEPS = ["会話を読み込む", "相づちなどを隠し、個人情報を伏せる", "テーマに分けて、地図に置く", "つまずきと聞き直しを探す"];
+export const STEPS = ["チャットを読み込む", "相づちなどを隠し、個人情報を伏せる", "テーマに分けて、地図に置く", "つまずきと聞き直しを探す"];
 
 function save(db: DB, jobId: number, staged: Staged): void {
   db.prepare("UPDATE jobs SET staged = ?, updated_at = ? WHERE id = ?").run(seal(JSON.stringify(staged)).toString("base64"), nowIso(), jobId);
@@ -220,7 +220,7 @@ async function run(ctx: Ctx, jobId: number): Promise<void> {
           : []),
         ...groups.slice(1, 3).map((g) => ({
           kind: "聞き直し",
-          text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つの会話にわたって同じことを聞いています`,
+          text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つのチャットにわたって同じことを聞いています`,
           to: "#/convs/fit",
         })),
       ],

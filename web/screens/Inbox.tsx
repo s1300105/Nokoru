@@ -71,7 +71,7 @@ export function Inbox({ route }: { route: Route }) {
     try {
       const r = await api.post<{ status: string; ref: string; id: number; op: number | null; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-inbox");
-      if (r.status === "duplicate") toast("この会話はもう追加してあります");
+      if (r.status === "duplicate") toast("このチャットはもう追加してあります");
       else if (r.warning) toast(r.warning);
       const d = await api.get<Data>("/api/convs");
       setData(d);
@@ -81,7 +81,7 @@ export function Inbox({ route }: { route: Route }) {
         if (c.theme) setSel(c.theme);
       }
       setPasteOpen(false);
-      if (sub) go("#/convs", true); // 置いた会話は一覧に出る
+      if (sub) go("#/convs", true); // 置いたチャットは一覧に出る
       return true;
     } catch (e) {
       toast((e as Error).message);
@@ -92,11 +92,11 @@ export function Inbox({ route }: { route: Route }) {
   };
 
   const delConv = async (c: { id: number; title: string }) => {
-    if (!(await ask(`「${c.title}」を削除しますか？ 会話の中身も消えます。ノートは残ります。`, "削除"))) return;
+    if (!(await ask(`「${c.title}」を削除しますか？ チャットの中身も消えます。ノートは残ります。`, "削除"))) return;
     try {
       await api.del(`/api/convs/${c.id}`);
       setPlaced(placed.filter((p) => p.id !== c.id));
-      toast("会話を削除しました");
+      toast("チャットを削除しました");
       await load();
     } catch (e) {
       toast((e as Error).message);
@@ -109,10 +109,10 @@ export function Inbox({ route }: { route: Route }) {
       <div class="wpage" ref={box}>
         <div style="display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
-            <h1 class="h1">AIとの会話</h1>
+            <h1 class="h1">チャット履歴</h1>
             <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
           </div>
-          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="AIとの会話の表示" narrow={narrow} />
+          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="チャット履歴の表示" narrow={narrow} />
         </div>
         {body}
       </div>
@@ -134,7 +134,7 @@ export function Inbox({ route }: { route: Route }) {
     <>
       {data.next && (
         <section
-          aria-label="次にまとめ直す会話"
+          aria-label="次にまとめ直すチャット"
           style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 18px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
         >
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0">
@@ -153,7 +153,7 @@ export function Inbox({ route }: { route: Route }) {
       )}
 
       {placed.length > 0 && (
-        <section aria-label="地図に置いた会話" style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 14px 0">
+        <section aria-label="地図に置いたチャット" style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 14px 0">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px">
             <span class="serif" style="font-size: 17px; font-weight: 600; color: #1E1B17">
               地図に置きました
@@ -205,7 +205,7 @@ export function Inbox({ route }: { route: Route }) {
 
       <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; font-size: 13px; color: #6B665C">
         <span style="display: flex; align-items: baseline; gap: 6px">
-          <span style={`${num}; color: #1E1B17`}>{total("conv")}</span>会話
+          <span style={`${num}; color: #1E1B17`}>{total("conv")}</span>チャット
         </span>
         <span style="display: flex; align-items: baseline; gap: 6px">
           <span style={`${num}; color: #1E1B17`}>{total("open")}</span>未整理
@@ -214,13 +214,13 @@ export function Inbox({ route }: { route: Route }) {
           <span style={`${num}; color: #8A2B22`}>{total("stuck")}</span>つまずき
         </span>
         <span role="status" style="flex: 1 1 280px; text-align: right; font-size: 12px">
-          {top ? `${top.name}：会話 ${top.conv} ・ ノート ${top.notes}` : ""}
+          {top ? `${top.name}：チャット ${top.conv} ・ ノート ${top.notes}` : ""}
         </span>
       </div>
 
       {data.themes.length === 0 ? (
         <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
-          まだ会話がありません。<a href="#/start">ファイルから追加</a>
+          まだチャットがありません。<a href="#/start">ファイルから追加</a>
         </p>
       ) : (
         <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
@@ -232,7 +232,7 @@ export function Inbox({ route }: { route: Route }) {
                 <button key={t.id} class="th" type="button" aria-pressed={on} onClick={() => setSel(t.id)} style={`background: ${on ? "rgba(38,35,30,.06)" : "transparent"}`}>
                   <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%">
                     <span style={`font-size: 14px; font-weight: ${on ? 600 : 500}; color: #1E1B17`}>{t.name}</span>
-                    <span style="font-size: 13px; color: #6B665C; font-variant-numeric: tabular-nums">会話 {t.conv}</span>
+                    <span style="font-size: 13px; color: #6B665C; font-variant-numeric: tabular-nums">チャット {t.conv}</span>
                   </span>
                   <span class="bar" aria-hidden="true" style="width: 100%">
                     <span style={`display: block; height: 100%; width: ${Math.round(((t.conv - t.open) / Math.max(1, t.conv)) * 100)}%; background: #1E1B17`} />
@@ -241,10 +241,10 @@ export function Inbox({ route }: { route: Route }) {
               );
             })}
           </nav>
-          <section aria-label="会話の一覧" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+          <section aria-label="チャットの一覧" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <h2 class="h2">{cur?.name ?? ""}</h2>
-              <div role="group" aria-label="表示する会話" style="display: flex; gap: 4px">
+              <div role="group" aria-label="表示するチャット" style="display: flex; gap: 4px">
                 {(
                   [
                     ["open", "未整理"],
@@ -271,7 +271,7 @@ export function Inbox({ route }: { route: Route }) {
               <table class="tbl">
                 <thead>
                   <tr>
-                    <th>会話</th>
+                    <th>チャット</th>
                     <th>どこから</th>
                     <th style="text-align: right">つまずき</th>
                     <th>状態</th>
@@ -314,7 +314,7 @@ export function Inbox({ route }: { route: Route }) {
                 </tbody>
               </table>
             </div>
-            {rows.length === 0 && <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">未整理の会話はありません</p>}
+            {rows.length === 0 && <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">未整理のチャットはありません</p>}
           </section>
         </div>
       )}
@@ -323,7 +323,7 @@ export function Inbox({ route }: { route: Route }) {
         <summary>データの書き出しと削除</summary>
         <div style="display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 10px 0 2px">
           <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
-            <Tip text="会話・ノート・関係を1つの JSON に" left>
+            <Tip text="チャット・ノート・関係を1つの JSON に" left>
               <a class="btn" href="/api/export" download aria-label="すべてのデータを書き出す（JSON）">
                 すべて書き出す
               </a>
@@ -336,17 +336,17 @@ export function Inbox({ route }: { route: Route }) {
                 type="button"
                 style="max-width: 100%; white-space: normal"
                 onClick={async () => {
-                  if (!(await ask(`「${cur.name}」の会話 ${cur.conv} 件を削除しますか？ ノートは残ります。`, "削除"))) return;
+                  if (!(await ask(`「${cur.name}」のチャット ${cur.conv} 件を削除しますか？ ノートは残ります。`, "削除"))) return;
                   try {
                     await api.del(`/api/themes/${cur.id}/convs`);
-                    toast("会話を削除しました");
+                    toast("チャットを削除しました");
                     await load();
                   } catch (e) {
                     toast((e as Error).message);
                   }
                 }}
               >
-                「{cur.name}」の会話をすべて削除
+                「{cur.name}」のチャットをすべて削除
               </button>
             </div>
           )}
@@ -366,14 +366,14 @@ export function Inbox({ route }: { route: Route }) {
                     const r = await api.post<{ deleted: number }>("/api/data/delete-convs", { confirm: confirmAll });
                     setConfirmAll("");
                     setPlaced([]);
-                    toast(`${r.deleted} 件の会話を削除しました`);
+                    toast(`${r.deleted} 件のチャットを削除しました`);
                     await load();
                   } catch (e) {
                     toast((e as Error).message);
                   }
                 }}
               >
-                すべての会話を削除
+                すべてのチャットを削除
               </button>
             </div>
           </div>
