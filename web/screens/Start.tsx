@@ -43,7 +43,7 @@ const SRC = [
     title: "エクスポートした ZIP",
     how: "設定 → プライバシー → データをエクスポート。メールで届く ZIP（または中の conversations.json）を入れます。読めないときはお知らせください。",
   },
-  { k: "paste", name: "貼り付け", title: "チャットを貼り付ける", how: "チャットの全文をコピーして、「チャット履歴」で貼り付けます。" },
+  { k: "paste", name: "貼り付け", title: "チャットを貼り付ける", how: "チャットの全文をコピーして、「AIチャット」で貼り付けます。" },
 ];
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);

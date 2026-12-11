@@ -1237,10 +1237,12 @@ export function Home({ route }: { route: Route }) {
               <i style="background:#26231E" />
               ノート {c.notes}
             </span>
-            <span>
-              <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-              チャット {c.convs}
-            </span>
+            <Tip text="ふだん使っている AI と話したチャット" left>
+              <span aria-label={`AIチャット ${c.convs}`}>
+                <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
+                チャット {c.convs}
+              </span>
+            </Tip>
             {madeN > 0 && (
               <span>
                 <i style="background:#F6F3EC;border:1.5px dashed #26231E;width:12px;height:12px;box-sizing:border-box" />

@@ -109,10 +109,10 @@ export function Inbox({ route }: { route: Route }) {
       <div class="wpage" ref={box}>
         <div style="display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
-            <h1 class="h1">チャット履歴</h1>
+            <h1 class="h1">AIチャット</h1>
             <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
           </div>
-          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="チャット履歴の表示" narrow={narrow} />
+          <ViewTabs tabs={CONV_TABS} at={sub ? `#/convs/${sub}` : "#/convs"} label="AIチャットの表示" narrow={narrow} />
         </div>
         {body}
       </div>

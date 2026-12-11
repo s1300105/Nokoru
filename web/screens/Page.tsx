@@ -840,8 +840,8 @@ export function Page({ route }: { route: Route }) {
         </div>
         {!tplMode && (
           <div style={anchor}>
-            <Tip text="チャットを横に開く" down left off={pop === "pick"}>
-              <button class="tb" type="button" aria-label="チャットを横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+            <Tip text="AIチャットを横に開く" down left off={pop === "pick"}>
+              <button class="tb" type="button" aria-label="AIチャットを横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
                 <i class="hol" aria-hidden="true" />
                 <span>チャット</span>
               </button>

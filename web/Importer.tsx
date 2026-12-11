@@ -8,7 +8,8 @@ import { Busy, Tip } from "./ui";
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
-const TIP = "チャットを追加";
+const TIP = "AIチャットを追加";
+const TIP_LONG = "ふだん使っている AI と話したチャットを追加";
 
 /** 小窓の外を押したら閉じる */
 function useOutside(open: boolean, setOpen: (v: boolean) => void) {
@@ -47,7 +48,7 @@ export function Importer(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <Tip text={TIP} down={props.down} off={props.open}>
+      <Tip text={TIP_LONG} down={props.down} off={props.open}>
         <button class={props.btn ?? "btn"} type="button" aria-label={TIP} aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
@@ -75,7 +76,7 @@ export function Importer(props: {
               </a>
               {props.toList && (
                 <a href="#/convs" style="font-size:13px;color:#4A4539">
-                  チャット履歴
+                  AIチャット
                 </a>
               )}
             </span>
@@ -115,13 +116,13 @@ export function AskConv(props: {
 
   return (
     <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <Tip text="？ をチャットで調べる" down left off={props.open}>
-        <button class="btn" type="button" aria-label="？ をチャットで調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
+      <Tip text="？ を AI チャットで調べる" down left off={props.open}>
+        <button class="btn" type="button" aria-label="？ を AI チャットで調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
           ？ 調べる
         </button>
       </Tip>
       {props.open && (
-        <div class="impp dn" role="dialog" aria-label="？ をチャットで調べる">
+        <div class="impp dn" role="dialog" aria-label="？ を AI チャットで調べる">
           <label for="ask-t" style={SR}>
             チャットを貼り付け
           </label>
