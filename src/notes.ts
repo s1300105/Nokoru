@@ -48,7 +48,7 @@ export function cleanLink<K>(l: unknown, key: (v: unknown) => K): Link<K> | null
   return st ? [key(l[0]), key(l[1]), st] : [key(l[0]), key(l[1])];
 }
 
-/** 問いの設計図の部品の状態。known 使える／part 一部だけ／gap まだ（？） */
+/** 前の「問いの設計図」の部品の状態（その機能はもうない。残っているノートのデータを壊さないよう、読み書きだけする） */
 export interface Bp {
   state: "known" | "part" | "gap";
   /** 学ぶ順番（？ と 一部だけ に付ける） */
@@ -186,7 +186,7 @@ export function updateNote(db: DB, id: number, n: NoteIn): void {
 
 export function getNote(db: DB, id: number) {
   const n = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as
-    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; bp_from: string; team_for: string }
+    | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; team_for: string }
     | undefined;
   if (!n) return null;
   const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
@@ -218,17 +218,9 @@ export function getNote(db: DB, id: number) {
     }),
     links,
     sources: noteSources(db, id),
-    ...(n.bp_from ? { from: fromOf(db, n.bp_from) } : {}),
     // チームのために書いているノート（保存するとチームに出す）
     ...(n.team_for ? { teamFor: n.team_for } : {}),
   };
-}
-
-/** ？ から作ったノートの、元の設計図と ？ */
-function fromOf(db: DB, v: string) {
-  const [bp, key] = [Number(v.split(":")[0]), v.slice(v.indexOf(":") + 1)];
-  const t = db.prepare("SELECT title FROM notes WHERE id = ?").get(bp) as { title: string } | undefined;
-  return t ? { bp, key, title: t.title } : undefined;
 }
 
 export function noteSources(db: DB, id: number) {

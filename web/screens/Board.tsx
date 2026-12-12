@@ -8,7 +8,7 @@ import type { Link, LinkStyle } from "../api";
  */
 
 /** 押しても紙を動かさないところ（部品・ボタン・入力など） */
-const NOPAN = "button,a,input,textarea,select,label,[contenteditable],.blk,.fh,.pop,.bpbar,.ghost,.start";
+const NOPAN = "button,a,input,textarea,select,label,[contenteditable],.blk,.fh,.pop,.ghost,.start";
 
 const ZMIN = 0.3;
 const ZMAX = 2.5;

@@ -5,7 +5,6 @@ import "./app.css";
 import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
 import { Join, Login, NoProject, Who } from "./Login";
 import { Brief } from "./screens/Brief";
-import { Compare } from "./screens/Compare";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
 import { Notes } from "./screens/Notes";
@@ -13,11 +12,9 @@ import { Page } from "./screens/Page";
 import { PartEdit } from "./screens/PartEdit";
 import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
-import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
-import { Gaps, Item, Shelf } from "./screens/Group";
-import { TeamTest } from "./screens/Group2";
+import { Item, Shelf } from "./screens/Group";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -26,7 +23,6 @@ const NAV: [string, string, string][] = [
   ["page", "ノート作成", "#/page/new"],
   ["convs", "AIに聞いたこと", "#/convs"],
   ["notes", "ノート一覧", "#/notes"],
-  ["ask", "問いの設計図", "#/ask"],
   ["quiz", "テスト", "#/quiz"],
   ["parts", "部品と雛形", "#/parts"],
 ];
@@ -35,7 +31,6 @@ const NAV: [string, string, string][] = [
 const NAV_G: [string, string, string][] = [
   ["g", "共有の地図", "#/g"],
   ["g/shelf", "共有の棚", "#/g/shelf"],
-  ["g/gaps", "チームの？", "#/g/gaps"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
@@ -89,9 +84,7 @@ const SKIN: Record<string, string> = {
   convs: "inbox",
   share: "notes",
   join: "notes",
-  compare: "compare",
   themes: "brief",
-  ask: "analysis",
   quiz: "analysis",
   g: "group",
 };
@@ -99,9 +92,9 @@ const SKIN: Record<string, string> = {
 
 function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: () => void }) {
   const group = at === "g";
-  const gAt = sub === "test" || sub === "item" ? "g/shelf" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
+  const gAt = sub === "item" ? "g/shelf" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
   const on = (k: string) =>
-    group ? k === gAt : k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
+    group ? k === gAt : k === at || (k === "parts" && (at === "template" || at === "part"));
   const item = ([k, label, href]: [string, string, string]) => (
     <a key={k} class={on(k) ? "si on" : "si"} href={href} aria-current={on(k) ? "page" : undefined}>
       <span>{label}</span>
@@ -169,10 +162,7 @@ function App() {
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
   // グループのホームは共有の地図（個人の地図と同じ見た目）
-  const teamHome = at === "g" && !(ME.auth && !ME.projects) && !["item", "shelf", "gaps", "test"].includes(route.path[1] ?? "");
-  // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
-  const [bpOpen, setBpOpen] = useState<number | null>(null);
-  const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
+  const teamHome = at === "g" && !(ME.auth && !ME.projects) && !["item", "shelf"].includes(route.path[1] ?? "");
   // ほかのプロジェクトの中身へのリンク（?p=番号）で開いたら、そのプロジェクトに切り替える
   const linkP = at === "g" ? (route.q.get("p") ?? "") : "";
   useEffect(() => {
@@ -199,7 +189,7 @@ function App() {
       break;
     case "page":
     case "template":
-      screen = <Page route={route} onBp={setBpOpen} />;
+      screen = <Page route={route} />;
       break;
     case "parts":
       screen = <Parts route={route} />;
@@ -213,14 +203,8 @@ function App() {
     case "quiz":
       screen = <Quiz route={route} />;
       break;
-    case "compare":
-      screen = <Compare route={route} />;
-      break;
     case "themes":
       screen = <Brief route={route} />;
-      break;
-    case "ask":
-      screen = <Ask />;
       break;
     case "share":
       screen = <Receive route={route} />;
@@ -232,8 +216,6 @@ function App() {
       screen = ME.auth && !ME.projects ? <NoProject /> : {
         item: <Item route={route} />,
         shelf: <Shelf />,
-        gaps: <Gaps />,
-        test: <TeamTest route={route} />,
       }[route.path[1] ?? ""] ?? <Home key="team" route={route} team />;
       break;
     default:
@@ -241,7 +223,7 @@ function App() {
   }
   return (
     <div class={`app s-${teamHome ? "home" : at === "g" && ME.auth && !ME.projects ? "notes" : (SKIN[at] ?? "home")}`}>
-      <Side at={navAt} sub={route.path[1] ?? ""} onFeedback={() => setFb(true)} />
+      <Side at={at} sub={route.path[1] ?? ""} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}
       </main>

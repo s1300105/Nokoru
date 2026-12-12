@@ -6,7 +6,16 @@ import { relate } from "../llm/tasks.js";
 import { logReaction } from "../log.js";
 import { UserError } from "../map.js";
 import { noteFullText } from "../notes.js";
-import { cacheGet, cacheSet } from "./compare.js";
+import type { DB } from "../db.js";
+
+function cacheGet(db: DB, key: string, stamp: string): unknown {
+  const r = db.prepare("SELECT stamp, value FROM cache WHERE key = ?").get(key) as { stamp: string; value: string } | undefined;
+  return r && r.stamp === stamp ? JSON.parse(r.value) : null;
+}
+
+function cacheSet(db: DB, key: string, stamp: string, value: unknown): void {
+  db.prepare("INSERT OR REPLACE INTO cache(key, stamp, value) VALUES (?, ?, ?)").run(key, stamp, JSON.stringify(value));
+}
 
 /**
  * 地図の「分析」：押した点から、ほかのすべての点への関係。

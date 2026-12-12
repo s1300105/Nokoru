@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { makeBlueprint } from "../src/blueprint.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { importConv } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { openDb, type DB } from "../src/db.js";
 import * as group from "../src/group.js";
-import { BLUEPRINT, getNote, saveNote, updateNote } from "../src/notes.js";
+import { createNote, getNote, saveNote, updateNote } from "../src/notes.js";
 import { setup } from "./helpers.js";
 
 /** A・B・C さんの個人のデータと、グループのデータ */
@@ -68,81 +70,32 @@ describe("グループ", () => {
     expect(cats[0]!.items[1]!.id).toBe(sb.id);
   });
 
-  it("チームの ？：近い ？ をまとめ、調べた人のノートで全員の設計図が埋まる", async () => {
-    const t = team();
-    const ba = await makeBlueprint(t.ctx("a"), "新しい家計簿アプリを作りたい", true);
-    const bb = await makeBlueprint(t.ctx("b"), "新しい家計簿アプリを作りたい", true);
-    await group.share(t.as("a"), "note", ba.id);
-    await group.share(t.as("b"), "note", bb.id);
-    expect((await group.shelf(t.as("a"))).flatMap((c) => c.items.map((x) => x.kind))).toEqual(["bp", "bp"]);
-    const gcats = await group.teamGaps(t.as("c"));
-    // 設計図のカテゴリ（近い2つの設計図は1つ）
-    expect(gcats.length).toBe(1);
-    const gaps = gcats.flatMap((c) => c.items);
-    expect(gaps.length).toBeGreaterThan(0);
-    const g0 = gaps[0]!;
-    expect(g0.count).toBe(2);
-
-    await group.claimGap(t.as("c"), g0.ref, true);
-    await expect(group.claimGap(t.as("a"), g0.ref, true)).rejects.toThrow(/Cさん/);
-    const { id: nid } = await group.writeGap(t.as("c"), g0.ref);
-    const n = getNote(t.personal("c"), nid)!;
-    updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "調べた答え" } : p)) });
-    await group.shareTeamNote(t.as("c"), nid);
-
-    for (const [m, id] of [["a", ba.id], ["b", bb.id]] as const) {
-      const bp = getNote(t.personal(m), id)!;
-      expect(bp.template).toBe(BLUEPRINT);
-      const filled = bp.parts.filter((p) => p.bp?.team);
-      expect(filled.length).toBeGreaterThan(0);
-      expect(filled[0]).toMatchObject({ kind: "sum", text: "調べた答え", bp: { state: "known", team: { by: "Cさん" } } });
-    }
-    const after = (await group.teamGaps(t.as("a"))).flatMap((c) => c.items);
-    expect(after.find((x) => x.ref === g0.ref)!.answer).toMatchObject({ by: "Cさん" });
-  });
 });
 
-describe("グループ：決めること・地図・テスト", () => {
-  it("チームで決めることが埋まると、出した人の設計図に入る。地図・テスト", async () => {
+describe("グループ：共有の地図", () => {
+  it("出したノートが円の中に並ぶ。前に出した設計図はノートとして見える", async () => {
     const t = team();
-    const ba = await makeBlueprint(t.ctx("a"), "チームの勉強会の進め方を決めたい", true);
-    const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
-    await group.share(t.as("a"), "note", ba.id);
-    await group.share(t.as("b"), "note", bb.id);
-    const gaps = (await group.teamGaps(t.as("c"))).flatMap((c) => c.items);
-    const dec = gaps.find((g) => g.kind === "decide" && g.count === 2)!;
-    expect(dec).toBeTruthy();
-    await group.claimGap(t.as("c"), dec.ref, true);
-    const { id: nid } = await group.writeGap(t.as("c"), dec.ref);
-    const n = getNote(t.personal("c"), nid)!;
-    updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "週1回、30分で回す。" } : p)) });
-    await group.shareTeamNote(t.as("c"), nid);
-
-    // 2人の設計図それぞれに C さんのまとめが入り、「決めること」の印が残る
-    for (const [m, id] of [["a", ba.id], ["b", bb.id]] as const) {
-      const part = getNote(t.personal(m), id)!.parts.find((p) => p.bp?.team)!;
-      expect(part).toMatchObject({ text: "週1回、30分で回す。", bp: { kind: "decide", state: "known", team: { by: "Cさん" } } });
-    }
-    // 共有の棚から開く写しにも、埋まった中身が出る
-    const shared = group.itemDetail(t.as("c"), Number(dec.ref.split(":")[0])).body as { parts: { text: string; bp?: { state: string } }[] };
-    expect(shared.parts.find((p) => p.text === "週1回、30分で回す。")?.bp?.state).toBe("known");
-
-    // 共有の地図：設計図は出さず、聞いたこととノートだけ
+    const nid = createNote(t.personal("c"), "2026-12-03", { title: "勉強会の進め方", parts: [{ key: "s", kind: "sum", label: "", text: "週1回、30分で回す。", x: 40, y: 140, w: 340, fromConv: null }], links: [] });
+    await saveNote(t.ctx("c"), nid);
+    await group.share(t.as("c"), "note", nid, {});
     const m = group.teamMap(t.as("a"));
     expect(m.nodes.map((x) => [x.kind, x.by])).toEqual([["note", "Cさん"]]);
-    // 点は円の中に置く
     for (const n of m.nodes) {
       const c = m.themes.find((x) => x.id === n.theme)!;
       expect(Math.hypot(n.x - c.cx, n.y - c.cy)).toBeLessThanOrEqual(c.r);
     }
+  });
 
-    // テスト：結果は本人の個人のデータにだけ入る
-    const q = await group.startTeamQuiz(t.as("b"), [Number(m.nodes[0]!.ref.slice(1))]);
-    const quiz = group.getTeamQuiz(t.as("b"), q.id);
-    expect(quiz.items.length).toBe(1);
-    const r = await group.answerTeamItem(t.as("b"), quiz.items[0]!.id, "週1回、30分");
-    expect(r.verdict).not.toBeNull();
-    expect(() => group.getTeamQuiz(t.as("a"), q.id)).toThrow();
+  it("前の版で出した設計図（kind が bp）は、開き直すとノートになる", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "wl-g-"));
+    const file = path.join(dir, "g.sqlite");
+    const g = group.openGroupDb(file);
+    g.prepare("INSERT INTO items(kind, by, src, title, body, text, day) VALUES ('bp', 'a', 1, '家計簿アプリ', '{\"parts\":[],\"links\":[]}', '', '2026-12-01')").run();
+    g.pragma("user_version = 3");
+    g.close();
+    const g2 = group.openGroupDb(file);
+    expect(g2.prepare("SELECT kind FROM items").pluck().all()).toEqual(["note"]);
+    g2.close();
   });
 });
 

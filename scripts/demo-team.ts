@@ -4,22 +4,19 @@
  *
  * 入るもの
  * - B・C さんの個人のデータ：聞いたこと（テーマつき）とノート
- * - 出したもの：聞いたこと・ノート・設計図。「まだよく分かっていない」や一言つき
+ * - 出したもの：聞いたこと・ノート。「まだよく分かっていない」や一言つき
  * - もう誰かが聞いています（近いもの）
  * - 共有の棚：まとめたもの・まとめ中のもの・まだ誰もまとめていないもの
- * - チームの ？：調べて埋まったもの・調べているもの・まだのもの
- * - 設計図の「決めること」：チームの ？ で埋まったもの、自分のノートで埋めたもの
- * - 2つめのプロジェクト（家計簿アプリ）：お金の聞いたことと、家計簿アプリの設計図（seedProject2）
+ * - 2つめのプロジェクト（家計簿アプリ）：お金の聞いたこと（seedProject2）
  */
 import { addDays, nowIso } from "../src/config.js";
-import { backToBlueprint, makeBlueprint, noteFromGap } from "../src/blueprint.js";
 import { importConv, type Ctx } from "../src/convs/importer.js";
 import { parsePaste } from "../src/convs/parse.js";
 import { themeByName } from "../src/convs/store.js";
 import type { DB } from "../src/db.js";
 import * as group from "../src/group.js";
 import type { Llm } from "../src/llm/index.js";
-import { BLUEPRINT, createNote, getNote, saveNote, updateNote, type PartIn } from "../src/notes.js";
+import { createNote, getNote, saveNote, updateNote, type PartIn } from "../src/notes.js";
 
 type M = "a" | "b" | "c";
 /** [何日前, テーマ, 聞いたこと, AI の答え] */
@@ -148,54 +145,9 @@ export async function seedTeam(o: {
     await saveNote(mctx("b", 2), id);
     await group.shareTeamNote(as("b", 2), id);
   }
-
-  /* ───── 問いの設計図（同じような ？ がある） ───── */
-  const bps = new Map<string, number>();
-  for (const [m, d, q] of [
-    ["a", 6, "チームの勉強会の進め方を決めたい"],
-    ["b", 5, "チームの勉強会のやり方を決めたい"],
-    ["c", 5, "新しい家計簿アプリを作りたい"],
-    ["a", 4, "経費精算のツールを決めたい"],
-    ["b", 3, "社内勉強会の資料を作りたい"],
-    ["c", 2, "勉強会で使う資料を作りたい"],
-  ] as const) {
-    const bp = await makeBlueprint(mctx(m, d), q, true);
-    await group.share(as(m, d), "note", bp.id, {});
-    bps.set(q, bp.id);
-  }
-
-  /* ───── チームの ？：調べて埋める・調べている ───── */
-  const gaps = async () => (await group.teamGaps(as("a", 0))).flatMap((c) => c.items);
-  const gapOf = async (text: string) => (await gaps()).find((x) => x.text === text && x.count > 1 && !x.taker);
-  // C さんが、勉強会の「何をいちばん大事にする？」を調べて決めた
-  const dec = await gapOf("何をいちばん大事にする？");
-  if (dec) {
-    await group.claimGap(as("c", 2), dec.ref, true);
-    await write("c", 2, (await group.writeGap(as("c", 2), dec.ref)).id, "続けやすさをいちばんにする。週1回、30分。毎回1人が、AI に聞いたことを1つ持ってきて話す。");
-  }
-  // B さんが、勉強会に要るものを調べた
-  const mat = await gapOf("勉強会に要るデータや道具は？");
-  if (mat) {
-    await group.claimGap(as("b", 1), mat.ref, true);
-    await write("b", 1, (await group.writeGap(as("b", 1), mat.ref)).id, "プロジェクターと共有のスライド。話す人は前日までに資料を共有フォルダに置く。");
-  }
-  // A さんが調べている（まだ書いていない）
-  const open = await gapOf("うまくいかないのはどんなとき？");
-  if (open) await group.claimGap(as("a", 1), open.ref, true);
-
-  /* ───── 決めること：A さんが自分のノートで経費精算の「決めること」を埋め、設計図を出し直す ───── */
-  const ex = bps.get("経費精算のツールを決めたい")!;
-  const exKey = getNote(personal("a"), ex)!.parts.find((p) => p.bp?.kind === "decide" && p.bp.state !== "known")?.key;
-  if (exKey) {
-    const { id } = noteFromGap(mctx("a", 1), ex, exKey);
-    await sumOf("a", 1, id, "スマホで領収書を撮って出せるものにする。月の件数が少ないので、無料の範囲で足りる。");
-    backToBlueprint(mctx("a", 1), id);
-    await group.share(as("a", 1), "note", id, {});
-    await group.share(as("a", 1), "note", ex, {});
-  }
 }
 
-/** 2つめのプロジェクト：お金の聞いたこと（A・B・C さんから2つずつまで）と、C さんの家計簿アプリの設計図 */
+/** 2つめのプロジェクト：お金の聞いたこと（A・B・C さんから2つずつまで） */
 export async function seedProject2(o: { g: group.GDB; pid: number; personal: (m: string) => DB; llm: Llm; day0: string }) {
   const { g, pid, personal, llm, day0 } = o;
   const as = (me: M, d: number): group.GCtx => ({ g, pid, me, llm, today: addDays(day0, -d), personal });
@@ -204,6 +156,4 @@ export async function seedProject2(o: { g: group.GDB; pid: number; personal: (m:
     const rows = personal(m).prepare("SELECT id, title FROM convs WHERE merged_into IS NULL AND hidden = 0 AND source != 'wakeline' ORDER BY id").all() as { id: number; title: string }[];
     for (const r of rows.filter((x) => /NISA|円高|円安|株|家計|貯金|投資|為替/.test(x.title)).slice(0, 2)) await group.share(as(m, (d -= 2)), "conv", r.id, {});
   }
-  const bp = personal("c").prepare("SELECT id FROM notes WHERE template = ? AND title LIKE '%家計簿%'").get(BLUEPRINT) as { id: number } | undefined;
-  if (bp) await group.share(as("c", 1), "note", bp.id, { memo: "まずは機能を決めたい" });
 }

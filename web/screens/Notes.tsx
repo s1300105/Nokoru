@@ -136,9 +136,6 @@ export function Notes({ route }: { route: Route }) {
                       <a class="btn q" href={`#/?focus=n${r.id}`}>
                         地図で見る
                       </a>
-                      <a class="btn q" href={`#/compare/${r.id}`}>
-                        過去と比べる
-                      </a>
                       {shared("note", r.id).map((s) => (
                         <a key={s.project} class="btn q" href={itemHref(s.item, s.project)}>
                           チームで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}

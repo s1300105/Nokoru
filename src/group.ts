@@ -8,18 +8,17 @@ import { readTurns } from "./convs/store.js";
 import type { DB } from "./db.js";
 import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import type { Llm } from "./llm/index.js";
-import { gradeTeamAnswer, makeTeamQuiz } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { packCircles, spread, UserError } from "./map.js";
-import { BLUEPRINT, createNote, deleteNote, getNote, kindName, updateNote, type Bp } from "./notes.js";
+import { createNote, deleteNote, getNote, kindName } from "./notes.js";
 
 /**
- * グループ（プロジェクト）：メンバーが、自分の聞いたこと・ノート・問いの設計図から選んだものだけを「出す」。
+ * グループ（プロジェクト）：メンバーが、自分の聞いたこと・ノートから選んだものだけを「出す」。
  * 出したものは、出した人の個人のデータとは別の、プロジェクトのデータに写しを置く（個人情報は伏せてから）。
  * プロジェクトごとにデータ（地図）を分ける。プロジェクトの一覧は別のデータに置く。
  *   - 共有の棚：出されたもの。カテゴリ（地図の円と同じまとまり）ごとに、新しい順。「私がまとめる」
  *   - もう誰かが聞いています：出したとき、ほかの人が出した近いものを知らせる（埋め込みの近さだけ）
- *   - チームの ？：みんなの問いの設計図の ？ を集める。「私が調べる」と名乗った人のノートで、全員の ？ が埋まる
+ *   - 補足・反対・質問：出されたものに、自分のノートをつなぐ
  * ログインして使う（src/auth.ts）。試しのデータ（npm run demo）では、メンバー（A・B・C さん）を画面で切り替える。
  */
 
@@ -109,6 +108,10 @@ const MIGRATIONS = [
   -- 自分あて：まとめ始めた日・調べ始めた日
   ALTER TABLE items ADD COLUMN taken_day TEXT NOT NULL DEFAULT '';
   ALTER TABLE gap_claims ADD COLUMN claimed_day TEXT NOT NULL DEFAULT '';
+  `,
+  `
+  -- 問いの設計図とチームの ？ をやめた：出してあった設計図は、ノートとして見せる（gap_claims は今は使っていない）
+  UPDATE OR IGNORE items SET kind = 'note' WHERE kind = 'bp';
   `,
 ];
 
@@ -214,7 +217,7 @@ export interface GCtx {
 
 interface ItemRow {
   id: number;
-  kind: "conv" | "note" | "bp";
+  kind: "conv" | "note";
   by: string;
   src: number;
   title: string;
@@ -239,7 +242,6 @@ export interface NoteBody {
     kind: string;
     name: string;
     text: string;
-    bp?: { state: Bp["state"]; need: string; kind?: Bp["kind"]; team?: Bp["team"]; src?: { note: number; title: string } };
   }[];
   links: [string, string, string][];
 }
@@ -282,20 +284,13 @@ function snapshot(db: DB, kind: "conv" | "note", id: number) {
     .map((p) => {
       const m = maskPii(p.text);
       masked += m.count;
-      const bp = p.bp && {
-        state: p.bp.state,
-        need: p.bp.need ?? p.text,
-        ...(p.bp.kind ? { kind: p.bp.kind } : {}),
-        ...(p.bp.team ? { team: p.bp.team } : {}),
-        ...(p.bp.src ? { src: { note: p.bp.src.note, title: maskPii(p.bp.src.title).text } } : {}),
-      };
-      return { key: p.key, kind: p.kind, name: kindName(db, p.kind, p.label), text: m.text, ...(bp ? { bp } : {}) };
+      return { key: p.key, kind: p.kind, name: kindName(db, p.kind, p.label), text: m.text };
     });
   if (!parts.length) throw new UserError("中身を書いてから出してください。");
   const title = maskPii(n.title || parts[0]!.text);
   const body: NoteBody = { parts, links: n.links.map((l) => [l[0], l[1], l[2]?.label ?? ""]) };
   return {
-    kind: n.template === BLUEPRINT ? ("bp" as const) : ("note" as const),
+    kind: "note" as const,
     title: title.text,
     body,
     text: parts.map((p) => p.text).join("\n").slice(0, 6000),
@@ -321,7 +316,7 @@ export interface Near {
 }
 
 /**
- * 自分の聞いたこと・ノート・設計図をプロジェクトに出す（出し直すと写しを新しくする）。
+ * 自分の聞いたこと・ノートをプロジェクトに出す（出し直すと写しを新しくする）。
  * 出したあと、ほかの人が出した近いもの（もう誰かが聞いています）を返す。
  */
 export async function share(ctx: GCtx, kind: "conv" | "note", srcId: number, opts: { memo?: string; unsure?: boolean; forRef?: string } = {}) {
@@ -402,7 +397,7 @@ const newer = (a: { day: string; id: number }, b: { day: string; id: number }) =
 /** 出されたもの。カテゴリ（地図の円と同じまとまり）ごとに、カテゴリの中は新しい順。新しいものがあるカテゴリが上 */
 export async function shelf(ctx: GCtx) {
   const rows = ctx.g.prepare("SELECT * FROM items").all() as ItemRow[];
-  return (await categories(rows))
+  return categories(rows)
     .map((c) => ({ name: c.name, rows: [...c.rows].sort(newer) }))
     .sort((a, b) => newer(a.rows[0]!, b.rows[0]!))
     .map((c) => ({ name: c.name, items: c.rows.map((r) => rowView(ctx.g, ctx.me, r)) }));
@@ -475,8 +470,7 @@ async function answerRef(ctx: GCtx, ref: string, noteItem: number) {
   if (ref.startsWith("item:")) {
     ctx.g.prepare("UPDATE items SET answer = ? WHERE id = ? AND kind = 'conv'").run(noteItem, Number(ref.slice(5)));
     logReaction(ctx.personal(ctx.me), { stype: "team-answer", target: ref, reaction: "answered", method: "user" });
-  } else if (ref.startsWith("gap:")) await fillGap(ctx, ref.slice(4), noteItem);
-  else if (ref.startsWith("rel:")) {
+  } else if (ref.startsWith("rel:")) {
     const [, kind, b] = ref.split(":");
     relate(ctx, noteItem, Number(b), kind);
   }
@@ -561,7 +555,7 @@ export function writeRel(ctx: GCtx, b: number, kind: unknown): { id: number } {
     title: `${t.title}への${REL_KINDS[k]}`,
     parts: [
       // 元のもの（ほかの人のもの）は、初めだけを写しておく
-      { key: "c", kind: "none", label: `${nameOf(t.by)}の${t.kind === "conv" ? "聞いたこと" : t.kind === "bp" ? "設計図" : "ノート"}`, text: `${t.title}\n${excerpt}`.slice(0, 400), x: 40, y: 140, w: 340, fromConv: null },
+      { key: "c", kind: "none", label: `${nameOf(t.by)}の${t.kind === "conv" ? "聞いたこと" : "ノート"}`, text: `${t.title}\n${excerpt}`.slice(0, 400), x: 40, y: 140, w: 340, fromConv: null },
       { key: "s", kind: k === "ask" ? "q" : "sum", label: REL_KINDS[k], text: "", x: 420, y: 140, w: 340, fromConv: null },
     ],
     links: [["c", "s", { dir: "<" }]],
@@ -615,15 +609,7 @@ export function myShares(ctx: GCtx, projectName: string) {
   });
 }
 
-/** ？ の部品の文（設計図の写しから） */
-function gapText(g: GDB, ref: string) {
-  const it = item(g, Number(ref.split(":")[0]));
-  const key = ref.slice(ref.indexOf(":") + 1);
-  const p = it && (JSON.parse(it.body) as NoteBody).parts.find((x) => x.key === key);
-  return { it, text: p ? p.bp?.need || p.text : "" };
-}
-
-/** 自分あて：自分が出したものに、ほかの人がしたこと（まとめた・まとめ始めた・？ を埋めた・調べ始めた・補足などをつけた） */
+/** 自分あて：自分が出したものに、ほかの人がしたこと（まとめた・まとめ始めた・補足などをつけた） */
 export function forMe(ctx: GCtx, projectName: string) {
   const { g, me } = ctx;
   type Ev = { key: string; day: string; who: string; text: string; item: number; project: number; projectName: string };
@@ -634,178 +620,9 @@ export function forMe(ctx: GCtx, projectName: string) {
     if (ans) add({ key: `ans:${ctx.pid}:${r.id}`, day: ans.day, who: nameOf(ans.by), text: `「${r.title}」をまとめました`, item: ans.id });
     else add({ key: `take:${ctx.pid}:${r.id}:${r.taker}`, day: r.taken_day, who: nameOf(r.taker), text: `「${r.title}」をまとめ始めました`, item: r.id });
   }
-  for (const c of g.prepare("SELECT ref, taker, answer, day, claimed_day FROM gap_claims WHERE taker != ?").all(me) as { ref: string; taker: string; answer: number | null; day: string; claimed_day: string }[]) {
-    const { it, text } = gapText(g, c.ref);
-    if (!it || it.by !== me) continue;
-    const ans = c.answer ? item(g, c.answer) : undefined;
-    if (ans) add({ key: `gap:${ctx.pid}:${c.ref}`, day: c.day, who: nameOf(ans.by), text: `「${text}」をノートで埋めました`, item: ans.id });
-    else add({ key: `claim:${ctx.pid}:${c.ref}:${c.taker}`, day: c.claimed_day, who: nameOf(c.taker), text: `「${text}」を調べ始めました`, item: it.id });
-  }
   for (const r of g.prepare("SELECT r.id, r.a, r.kind, r.by, r.day, i.title FROM rels r JOIN items i ON i.id = r.b WHERE i.by = ? AND r.by != ?").all(me, me) as { id: number; a: number; kind: RelKind; by: string; day: string; title: string }[])
     add({ key: `rel:${ctx.pid}:${r.id}`, day: r.day, who: nameOf(r.by), text: `「${r.title}」に${REL_KINDS[r.kind] ?? "補足"}をつけました`, item: r.a });
   return out;
-}
-
-/* ───────── チームの ？ ───────── */
-
-interface GapRef {
-  ref: string;
-  item: number;
-  by: string;
-  bpTitle: string;
-  text: string;
-  label: string;
-  kind?: Bp["kind"];
-  day: string;
-}
-
-// 文の埋め込み（同じ文は覚えておく）
-const embCache = new Map<string, Float32Array>();
-async function embAll(texts: string[]) {
-  const todo = [...new Set(texts)].filter((t) => !embCache.has(t));
-  if (todo.length) (await embedder().embed(todo)).forEach((v, i) => embCache.set(todo[i]!, v));
-  return (t: string) => embCache.get(t)!;
-}
-
-/**
- * 近い ？ をまとめる：？ の文が近く、設計図の問いも近いものどうし（別の問いの、同じ言い回しの ？ は混ぜない）。
- * 1つのまとまりに、同じ設計図の ？ は1つだけ。
- */
-async function gapClusters(g: GDB) {
-  const refs: GapRef[] = [];
-  for (const r of g.prepare("SELECT * FROM items WHERE kind = 'bp' ORDER BY id").all() as ItemRow[]) {
-    const body = JSON.parse(r.body) as NoteBody;
-    for (const p of body.parts)
-      // まだの ？ と、チームのノートで埋まった ？（チームの？ に「埋まった」として残す）
-      if (p.bp && (p.bp.state !== "known" || p.bp.team))
-        refs.push({ ref: `${r.id}:${p.key}`, item: r.id, by: r.by, bpTitle: r.title, text: p.bp.need || p.text, label: p.kind === "gap" && p.name !== "？" ? p.name : "", kind: p.bp.kind, day: r.day });
-  }
-  const v = await embAll(refs.flatMap((r) => [r.text, r.bpTitle]));
-  const { near, related } = embedder().th;
-  const groups: GapRef[][] = [];
-  for (const r of refs) {
-    const hit = groups.find((gr) => !gr.some((x) => x.item === r.item) && dot(v(gr[0]!.text), v(r.text)) >= near && dot(v(gr[0]!.bpTitle), v(r.bpTitle)) >= related);
-    if (hit) hit.push(r);
-    else groups.push([r]);
-  }
-  return groups;
-}
-
-const claimOf = (g: GDB, ref: string) => g.prepare("SELECT taker, answer FROM gap_claims WHERE ref = ?").get(ref) as { taker: string; answer: number | null } | undefined;
-
-/** みんなの設計図の ？ を、近いものどうしまとめる。設計図のカテゴリごとに、カテゴリの中は新しい順 */
-export async function teamGaps(ctx: GCtx) {
-  const { g, me } = ctx;
-  const cats = await categories(g.prepare("SELECT * FROM items").all() as ItemRow[]);
-  const catOf = new Map(cats.flatMap((c) => c.rows.map((r) => [r.id, c] as const)));
-  const out = (await gapClusters(g)).map((gr) => {
-    const claims = gr.map((r) => claimOf(g, r.ref)).filter((c) => !!c);
-    const taker = claims[0]?.taker ?? null;
-    const ansId = claims.find((c) => c.answer)?.answer;
-    const ans = ansId ? item(g, ansId) : undefined;
-    const holders = [...new Map(gr.map((r) => [r.by, r])).values()];
-    return {
-      ref: gr[0]!.ref,
-      text: gr[0]!.text,
-      label: gr[0]!.label,
-      kind: gr[0]!.kind ?? null,
-      holders: holders.map((r) => ({ by: nameOf(r.by), mine: r.by === me, item: r.item, title: r.bpTitle })),
-      count: holders.length,
-      taker: taker ? nameOf(taker) : null,
-      takenByMe: taker === me,
-      answer: ans ? { id: ans.id, title: ans.title, by: nameOf(ans.by) } : null,
-      // 並べるため：いちばん新しい設計図の日と番号、カテゴリ
-      day: gr.reduce((d, r) => (r.day > d ? r.day : d), ""),
-      id: Math.max(...gr.map((r) => r.item)),
-      cat: catOf.get(gr[0]!.item),
-    };
-  });
-  const byCat = new Map<number, { name: string; items: typeof out }>();
-  for (const x of out) {
-    const k = x.cat?.id ?? 0;
-    if (!byCat.has(k)) byCat.set(k, { name: x.cat?.name ?? "", items: [] });
-    byCat.get(k)!.items.push(x);
-  }
-  return [...byCat.values()]
-    .map((c) => ({ name: c.name, items: [...c.items].sort(newer) }))
-    .sort((a, b) => newer(a.items[0]!, b.items[0]!))
-    .map((c) => ({ name: c.name, items: c.items.map(({ cat: _c, id: _i, ...x }) => x) }));
-}
-
-async function clusterOf(g: GDB, ref: string) {
-  const gr = (await gapClusters(g)).find((x) => x.some((r) => r.ref === ref));
-  if (!gr) throw new UserError("この ？ は見つかりません。");
-  return gr;
-}
-
-/** 「私が調べる」（もう一度押すとやめる）。近い ？ をまとめて名乗る */
-export async function claimGap(ctx: GCtx, ref: string, on: boolean) {
-  const gr = await clusterOf(ctx.g, ref);
-  const cur = gr.map((r) => claimOf(ctx.g, r.ref)).find((c) => !!c);
-  if (on) {
-    if (cur && cur.taker !== ctx.me) throw new UserError(`${nameOf(cur.taker)}が調べています。`);
-    const ins = ctx.g.prepare("INSERT INTO gap_claims(ref, taker, claimed_day) VALUES (?, ?, ?) ON CONFLICT(ref) DO UPDATE SET taker = excluded.taker, claimed_day = excluded.claimed_day");
-    for (const r of gr) ins.run(r.ref, ctx.me, ctx.today);
-  } else if (cur?.taker === ctx.me && !cur.answer) for (const r of gr) ctx.g.prepare("DELETE FROM gap_claims WHERE ref = ? AND taker = ? AND answer IS NULL").run(r.ref, ctx.me);
-  return { ok: true };
-}
-
-/** 調べる人が、自分の個人のデータにノートの下書きを作る（保存すると、チームに出して ？ を埋める） */
-export async function writeGap(ctx: GCtx, ref: string): Promise<{ id: number }> {
-  const gr = await clusterOf(ctx.g, ref);
-  if (claimOf(ctx.g, gr[0]!.ref)?.taker !== ctx.me) throw new UserError("先に「私が調べる」を押してください。");
-  const db = ctx.personal(ctx.me);
-  const text = gr[0]!.text;
-  const nid = createNote(db, ctx.today, {
-    title: text,
-    parts: [
-      { key: "q", kind: "q", label: "", text, x: 40, y: 140, w: 340, fromConv: null },
-      { key: "s", kind: "sum", label: "", text: "", x: 40, y: 330, w: 340, fromConv: null },
-    ],
-    links: [],
-  });
-  db.prepare("UPDATE notes SET team_for = ? WHERE id = ?").run(`p${ctx.pid}/gap:${gr[0]!.ref}`, nid);
-  return { id: nid };
-}
-
-/**
- * ？ を、チームのノートで埋める：近い ？ をまとめて、持っている全員の問いの設計図（個人のデータ）の ？ を「使える」にする。
- * 中身はノートの「まとめ」。誰のノートで埋まったかを残す。
- */
-async function fillGap(ctx: GCtx, ref: string, noteItem: number) {
-  const { g } = ctx;
-  const n = item(g, noteItem)!;
-  const body = JSON.parse(n.body) as NoteBody;
-  const sum = body.parts.filter((p) => p.kind === "sum").map((p) => p.text.trim()).filter(Boolean).join("\n") || body.parts.map((p) => p.text).join("\n");
-  // 埋める ？：今の、近い ？ のまとまり（あとから出された近い ？ も、まだ埋まっていなければ一緒に埋める）
-  const group = ((await gapClusters(g)).find((x) => x.some((r) => r.ref === ref)) ?? [{ ref }]).map((r) => r.ref).filter((r) => r === ref || !claimOf(g, r)?.answer);
-  const up = g.prepare("INSERT INTO gap_claims(ref, taker, answer, day) VALUES (?, ?, ?, ?) ON CONFLICT(ref) DO UPDATE SET answer = excluded.answer, day = excluded.day");
-  for (const r of group) {
-    up.run(r, ctx.me, noteItem, ctx.today);
-    const [itemId, key] = [Number(r.split(":")[0]), r.slice(r.indexOf(":") + 1)];
-    const bpItem = item(g, itemId);
-    if (!bpItem) continue;
-    const db = ctx.personal(bpItem.by);
-    const bp = getNote(db, bpItem.src);
-    const p = bp?.parts.find((x) => x.key === key && x.bp && x.bp.state !== "known");
-    if (!bp || !p) continue;
-    const need = p.bp!.need || p.text;
-    const parts = bp.parts.map((x) =>
-      x.key === key ? { ...x, kind: "sum", label: "", text: sum, bp: { state: "known" as const, need, ...(p.bp!.kind ? { kind: p.bp!.kind } : {}), team: { by: nameOf(n.by), item: noteItem } } } : x,
-    );
-    // 点線（まだ）だった線を実線にする
-    const links = bp.links.map((l) => {
-      if (l[0] !== key || !l[2]?.dash) return l;
-      const { dash: _, ...st } = l[2];
-      return (Object.keys(st).length ? [l[0], l[1], st] : [l[0], l[1]]) as typeof l;
-    });
-    updateNote(db, bp.id, { title: bp.title, template: bp.template, sideConv: bp.sideConv, parts, links });
-    // 出してある写しの同じ部品にも、埋まった中身を入れる（共有の棚から開いた設計図に出る）。部品の名前（決めること など）と、ほかの部品は出したときのまま
-    const shared = JSON.parse(bpItem.body) as NoteBody;
-    const team = { by: nameOf(n.by), item: noteItem };
-    shared.parts = shared.parts.map((x) => (x.key === key && x.bp ? { ...x, text: sum, bp: { ...x.bp, state: "known" as const, team } } : x));
-    g.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(shared), itemId);
-  }
 }
 
 /* ───────── 共有の地図 ───────── */
@@ -823,31 +640,14 @@ function topics(rows: ItemRow[]) {
   return out;
 }
 
-/**
- * カテゴリ：地図の円と同じまとまり（聞いたこと・ノート）。設計図は、問いがいちばん近いまとまりに入れる（近いものがなければ、それだけで1つ）。
- * 設計図の本文は ？ の決まった言い回しが多く、どれも似てしまうので、問い（題）どうしで比べる。id は地図の円の番号と同じ。
- */
-async function categories(rows: ItemRow[]) {
-  const th = embedder().th.related;
-  const out = topics(rows.filter((r) => r.kind !== "bp")).map((t, i) => ({ id: i + 1, name: t[0]!.title, rows: [...t] }));
-  const bps = rows.filter((r) => r.kind === "bp").sort((x, y) => -newer(x, y));
-  const v = await embAll([...out.map((c) => c.name), ...bps.map((b) => b.title)]);
-  for (const b of bps) {
-    let best: (typeof out)[number] | undefined;
-    let bs = th;
-    for (const c of out) {
-      const s = dot(v(c.name), v(b.title));
-      if (s >= bs) [best, bs] = [c, s];
-    }
-    if (best) best.rows.push(b);
-    else out.push({ id: out.length + 1, name: b.title, rows: [b] });
-  }
-  return out;
+/** カテゴリ：地図の円と同じまとまり。id は地図の円の番号と同じ */
+function categories(rows: ItemRow[]) {
+  return topics(rows).map((t, i) => ({ id: i + 1, name: t[0]!.title, rows: [...t] }));
 }
 
-/** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる（設計図は「チームの？」と共有の棚で見る） */
+/** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる */
 export function teamMap(ctx: GCtx) {
-  const rows = ctx.g.prepare("SELECT * FROM items WHERE kind != 'bp'").all() as ItemRow[];
+  const rows = ctx.g.prepare("SELECT * FROM items").all() as ItemRow[];
   const ids = new Set(rows.map((r) => r.id));
   const clusters = topics(rows)
     .map((t, i) => ({
@@ -881,90 +681,6 @@ export function teamMap(ctx: GCtx) {
     rels: links.map((l) => ({ a: `g${l.a}`, b: `g${l.b}`, kind: l.type })),
     counts: { notes: count("note"), convs: count("conv") },
   };
-}
-
-/* ───────── チームのノートでテスト（結果は本人の個人のデータにだけ置く） ───────── */
-
-type Verdict = "ok" | "part" | "no";
-interface TPoint {
-  point: string;
-  quote: string;
-  item: { id: number; title: string; by: string };
-}
-
-/** ノート（共有の番号）から問いを作る */
-export async function startTeamQuiz(ctx: GCtx, ids: number[]): Promise<{ id: number }> {
-  const notes = ids
-    .map((id) => item(ctx.g, id))
-    .filter((r): r is ItemRow => !!r && r.kind === "note")
-    .slice(0, 8);
-  if (!notes.length) throw new UserError("チームのノートがまだありません。");
-  const { items } = await ctx.llm.run(makeTeamQuiz, { notes: notes.map((r) => ({ id: r.id, title: r.title, text: r.text.slice(0, 3000) })) });
-  const ok = new Set(notes.map((r) => r.id));
-  const qs = items.map((q) => ({ ...q, notes: q.notes.filter((n) => ok.has(n)) })).filter((q) => q.notes.length);
-  if (!qs.length) throw new UserError("問いを作れませんでした。もう一度お試しください。");
-  const db = ctx.personal(ctx.me);
-  const title = notes[0]!.title;
-  return {
-    id: db.transaction(() => {
-      const qid = Number(db.prepare("INSERT INTO team_quizzes(title, day, created_at, project) VALUES (?, ?, ?, ?)").run(title, ctx.today, nowIso(), ctx.pid).lastInsertRowid);
-      qs.forEach((q, i) => db.prepare("INSERT INTO team_quiz_items(quiz_id, idx, question, items) VALUES (?, ?, ?, ?)").run(qid, i, q.question, JSON.stringify(q.notes)));
-      return qid;
-    })(),
-  };
-}
-
-interface TItemRow {
-  id: number;
-  quiz_id: number;
-  question: string;
-  items: string;
-  answer: string | null;
-  verdict: string;
-  result: string;
-}
-const tItemOut = (r: TItemRow) => ({
-  id: r.id,
-  question: r.question,
-  answer: r.answer,
-  verdict: (r.verdict || null) as Verdict | null,
-  result: r.result ? (JSON.parse(r.result) as { said: string[]; missing: TPoint[]; wrong: TPoint[] }) : null,
-});
-
-function tScore(db: DB, quizId: number) {
-  const rows = db.prepare("SELECT verdict FROM team_quiz_items WHERE quiz_id = ? AND answer IS NOT NULL").all(quizId) as { verdict: Verdict }[];
-  const total = (db.prepare("SELECT COUNT(*) n FROM team_quiz_items WHERE quiz_id = ?").get(quizId) as { n: number }).n;
-  return { ok: rows.filter((r) => r.verdict === "ok").length, done: rows.length, total };
-}
-
-export function getTeamQuiz(ctx: GCtx, id: number) {
-  const db = ctx.personal(ctx.me);
-  const q = db.prepare("SELECT id, title, day FROM team_quizzes WHERE id = ? AND project = ?").get(id, ctx.pid) as { id: number; title: string; day: string } | undefined;
-  if (!q) throw new UserError("テストが見つかりません。");
-  const items = (db.prepare("SELECT * FROM team_quiz_items WHERE quiz_id = ? ORDER BY idx").all(id) as TItemRow[]).map(tItemOut);
-  return { ...q, items, score: tScore(db, id) };
-}
-
-/** 答えを、元にしたチームのノートだけを根拠に確かめる。根拠の文は、本当にあるものだけを残す */
-export async function answerTeamItem(ctx: GCtx, itemId: number, answer: string) {
-  const db = ctx.personal(ctx.me);
-  const r = db.prepare("SELECT i.* FROM team_quiz_items i JOIN team_quizzes q ON q.id = i.quiz_id WHERE i.id = ? AND q.project = ?").get(itemId, ctx.pid) as TItemRow | undefined;
-  if (!r) throw new UserError("問いが見つかりません。");
-  const text = answer.trim().slice(0, 2000);
-  const src = (JSON.parse(r.items) as number[]).map((id) => item(ctx.g, id)).filter((x): x is ItemRow => !!x);
-  if (!src.length) throw new UserError("元にしたノートが見つかりません。");
-  const out = await ctx.llm.run(gradeTeamAnswer, { question: r.question, answer: text, sources: src.map((s) => ({ id: s.id, text: s.text })) });
-  const byId = new Map(src.map((s) => [s.id, s]));
-  const real = (xs: { point: string; src: number; quote: string }[]): TPoint[] =>
-    xs
-      .filter((x) => byId.has(x.src) && x.quote && norm(byId.get(x.src)!.text).includes(norm(x.quote)))
-      .map((x) => {
-        const s = byId.get(x.src)!;
-        return { point: x.point, quote: x.quote.slice(0, 300), item: { id: s.id, title: s.title, by: nameOf(s.by) } };
-      });
-  const result = { said: text ? out.said : [], missing: real(out.missing), wrong: real(out.wrong) };
-  db.prepare("UPDATE team_quiz_items SET answer = ?, verdict = ?, result = ? WHERE id = ?").run(text, text ? out.verdict : "no", JSON.stringify(result), itemId);
-  return tItemOut(db.prepare("SELECT * FROM team_quiz_items WHERE id = ?").get(itemId) as TItemRow);
 }
 
 /** 開発用：メンバーの一覧と、今のメンバー */

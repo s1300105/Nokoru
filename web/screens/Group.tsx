@@ -7,11 +7,11 @@ import { Busy, Crumb, Tip, toast } from "../ui";
 import { monthLabel, useToday, weekLabel } from "../when";
 
 /**
- * グループ（プロジェクト）の画面：共有の棚・出したものの中身・チームの ？。
+ * グループ（プロジェクト）の画面：共有の棚・出したものの中身。
  * ここで書くノートは、自分の個人のノートとして作り、保存するとチームに出る。
  */
 
-type Kind = "conv" | "note" | "bp";
+type Kind = "conv" | "note";
 interface Ref {
   id: number;
   title: string;
@@ -49,7 +49,6 @@ interface Detail extends Row {
       key: string;
       name: string;
       text: string;
-      bp?: { state: string; team?: { by: string; item: number } };
     }[];
   };
   near: (Ref & { kind: Kind; day: string; noted: boolean })[];
@@ -61,20 +60,7 @@ interface Cat<T> {
   name: string;
   items: T[];
 }
-interface Gap {
-  ref: string;
-  text: string;
-  label: string;
-  kind: "decide" | "material" | null;
-  holders: { by: string; mine: boolean; item: number; title: string }[];
-  count: number;
-  taker: string | null;
-  takenByMe: boolean;
-  answer: Ref | null;
-  day: string;
-}
-
-/** 棚とチームの？のまとめ方（ノート一覧と同じく、週・月でも見られる） */
+/** 棚のまとめ方（ノート一覧と同じく、週・月でも見られる） */
 type GView = "cat" | "week" | "month";
 const GVIEWS: [GView, string][] = [
   ["cat", "カテゴリ"],
@@ -313,23 +299,6 @@ export function Item({ route }: { route: Route }) {
         <span style="flex:1" />
         <TakeActs r={row} reload={load} />
         {!d.mine && <RelButton id={d.id} onDone={load} />}
-        {d.kind === "note" && !d.mine && (
-          <Tip text="このノートで、自分の理解を確かめる（結果は自分だけ）">
-            <button
-              class="btn"
-              type="button"
-              onClick={() =>
-                run(async () =>
-                  go(
-                    `#/g/test/${(await api.post<{ id: number }>("/api/group/tests", { items: [d.id] })).id}`,
-                  ),
-                )
-              }
-            >
-              テスト
-            </button>
-          </Tip>
-        )}
       </div>
       {d.memo && <p class="gmemo">「{d.memo}」</p>}
       {d.links
@@ -362,12 +331,6 @@ export function Item({ route }: { route: Route }) {
           <div key={p.key} class="gq-a">
             <span class="gm">
               {p.name}
-              {p.bp && p.bp.state !== "known" && p.name !== "まだ分からない" ? "・まだ分からない" : ""}
-              {p.bp?.team && (
-                <>
-                  ・<a href={`#/g/item/${p.bp.team.item}`}>{p.bp.team.by}のノート</a>
-                </>
-              )}
             </span>
             <p>{p.text}</p>
           </div>
@@ -521,130 +484,5 @@ function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; o
         </div>
       </div>
     </div>
-  );
-}
-
-/* ───────── チームの ？ ───────── */
-export function Gaps() {
-  const { data, err, load } = useLoad<Cat<Gap>[]>("/api/group/gaps");
-  const { tools, group } = useGView("gapsView");
-  if (err) return frame("チームの？", <p class="err">{err}</p>);
-  if (!data) return frame("チームの？", <Busy text="集めています" />);
-  return frame(
-    "チームの？",
-    data.length === 0 ? (
-      <p class="sub">出された問いの設計図に、まだ ？ はありません</p>
-    ) : (
-      group(data).map((c) => (
-        <section key={c.name} class="gsec gcat" aria-label={c.name}>
-          <h2 class="h2">{c.name}</h2>
-          <ul class="gl">
-            {c.items.map(({ x: g, cat }) => (
-              <li key={g.ref}>
-                <div class="gt">
-                  <span class="gtx">
-                    <i class="gqm" aria-hidden="true">
-                      ？
-                    </i>
-                    {g.text}
-                    {g.kind && (
-                      <span class="gk gkn">
-                        {g.kind === "decide" ? "決めること" : "材料"}
-                      </span>
-                    )}
-                  </span>
-                  <span class="gm">
-                    {g.holders.map((h, i) => (
-                      <>
-                        {i > 0 && "・"}
-                        <a
-                          key={h.item}
-                          href={`#/g/item/${h.item}`}
-                          title={h.title}
-                        >
-                          {h.by}
-                        </a>
-                      </>
-                    ))}
-                    {g.count > 1 &&
-                      !g.answer &&
-                      ` の ${g.count} 人が分からない`}
-                    {cat && `・${cat}`}
-                  </span>
-                </div>
-                {g.answer ? (
-                  <a class="gok" href={`#/g/item/${g.answer.id}`}>
-                    {g.answer.by}のノートで埋まりました
-                  </a>
-                ) : g.takenByMe ? (
-                  <span class="ga">
-                    <Tip
-                      text="調べてノートに書く。保存すると全員の ？ が埋まる"
-                      left
-                    >
-                      <button
-                        class="btn pri"
-                        type="button"
-                        onClick={() =>
-                          run(async () =>
-                            go(
-                              `#/page/${(await api.post<{ id: number }>("/api/group/gaps/write", { ref: g.ref })).id}`,
-                            ),
-                          )
-                        }
-                      >
-                        ノートを書く
-                      </button>
-                    </Tip>
-                    <Tip text="調べるのをやめる" left>
-                      <button
-                        class="btn q"
-                        type="button"
-                        aria-label="調べるのをやめる"
-                        onClick={() =>
-                          run(
-                            () =>
-                              api.post("/api/group/gaps/claim", {
-                                ref: g.ref,
-                                on: false,
-                              }),
-                            load,
-                          )
-                        }
-                      >
-                        やめる
-                      </button>
-                    </Tip>
-                  </span>
-                ) : g.taker ? (
-                  <span class="gm">{g.taker}が調べています</span>
-                ) : (
-                  <Tip text="この ？ を、私が調べる" left>
-                    <button
-                      class="btn"
-                      type="button"
-                      onClick={() =>
-                        run(
-                          () =>
-                            api.post("/api/group/gaps/claim", {
-                              ref: g.ref,
-                              on: true,
-                            }),
-                          load,
-                        )
-                      }
-                    >
-                      私が調べる
-                    </button>
-                  </Tip>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))
-    ),
-    undefined,
-    data.length > 0 && tools,
   );
 }

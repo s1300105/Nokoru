@@ -29,7 +29,7 @@ export async function themeBrief(db: DB, themeId: number) {
     }
     return kept.map(({ v: _v, ...rest }) => rest);
   };
-  // 過去と比べるで「解けた」にした疑問
+  // 過去と比べる（今はない機能）で「解けた」にした疑問。前に付けた印だけ出す
   const solved = (
     db
       .prepare(

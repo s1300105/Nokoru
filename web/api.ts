@@ -112,30 +112,7 @@ export interface Part {
   /** 高さ。0 か省略なら中身に合わせる（囲みは必ず持つ） */
   h?: number;
   fromConv: number | null;
-  /** 問いの設計図の部品のときだけ */
-  bp?: Bp;
 }
-/** 問いの設計図の部品の状態。known 使える／part 一部だけ／gap まだ（？） */
-export interface Bp {
-  state: "known" | "part" | "gap";
-  no?: number;
-  ask?: string;
-  lack?: string;
-  why?: string;
-  src?: { note: number; key: string; title: string; day: string };
-  need?: string;
-  /** この ？ から作ったノート */
-  note?: number;
-  /** 外の AI との会話の中で見つけた手がかりの文 */
-  fill?: { quote: string; conv: BpConv };
-}
-export interface BpConv {
-  id: number;
-  title: string;
-  day: string;
-}
-/** 問いの設計図のノートの印（Note.template） */
-export const BLUEPRINT = "bp";
 /** 線の種類：dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
 export interface LinkStyle {
   dir?: "" | ">" | "<" | "<>";
@@ -153,8 +130,6 @@ export interface Note {
   parts: Part[];
   links: Link[];
   sources: { id: number; title: string; ai: string; day: string; deleted: boolean }[];
-  /** 問いの設計図の ？ から作ったノートのとき、元の設計図 */
-  from?: { bp: number; key: string; title: string };
 }
 export interface ConvDetail {
   id: number;

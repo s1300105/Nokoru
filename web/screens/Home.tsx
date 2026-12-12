@@ -1138,9 +1138,6 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               <button role="menuitem" type="button" class="an" onClick={() => showAn(cur.ref)}>
                 分析
               </button>
-              <a role="menuitem" href={`#/compare/${idOf(cur.ref)}`}>
-                過去と比べる
-              </a>
             </>
           ) : (
             <>

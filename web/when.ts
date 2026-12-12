@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, md } from "./api";
 
-/** 週・月でまとめるときの見出し（ノート一覧・共有の棚・チームの？） */
+/** 週・月でまとめるときの見出し（ノート一覧・共有の棚） */
 
 const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
 

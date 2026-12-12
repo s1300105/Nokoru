@@ -4,7 +4,6 @@ import { Busy, Tip } from "./ui";
 /**
  * 「＋ 会話」（カーソルを合わせると「AIとの会話を追加」）と、その小窓。地図と「AIとの会話」で同じものを使う。
  * 小窓は外を押すと閉じる。貼り付けて「追加する」、ファイルは「ファイルから」（#/start）へ。
- * AskConv は問いの設計図で使う「？ をAIとの会話で調べる」の小窓（貼り付けるか、追加した会話から選ぶ）。
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
@@ -83,77 +82,6 @@ export function Importer(props: {
             <button class="btn pri" type="button" disabled={!text.trim() || props.busy} onClick={send}>
               追加する
             </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export type AskItem = { id: number; title: string; ai: string; day: string };
-
-/** 問いの設計図：「？ をAIとの会話で調べる」。貼り付けた会話か、追加した会話から選んだ会話で、？ の手がかりを探す */
-export function AskConv(props: {
-  open: boolean;
-  setOpen: (v: boolean) => void;
-  /** 追加した会話（読み込み中は null） */
-  convs: AskItem[] | null;
-  /** いま横に開いている会話（一覧の先頭に太字で出す） */
-  current: number | null;
-  onPaste: (text: string) => Promise<boolean>;
-  onPick: (id: number) => void;
-  /** 日付の書き方 */
-  day: (d: string) => string;
-}) {
-  const [text, setText] = useState("");
-  const root = useOutside(props.open, props.setOpen);
-  const list = props.convs ? [...props.convs].sort((a, b) => Number(b.id === props.current) - Number(a.id === props.current)) : null;
-
-  const send = async () => {
-    if (!text.trim()) return;
-    if (await props.onPaste(text)) setText("");
-  };
-
-  return (
-    <div class="imp" ref={root} onClick={(e) => e.stopPropagation()}>
-      <Tip text="？ を、AIに聞いたことから調べる" down left off={props.open}>
-        <button class="btn" type="button" aria-label="？ を、AIに聞いたことから調べる" aria-expanded={props.open} onClick={() => props.setOpen(!props.open)}>
-          ？ 調べる
-        </button>
-      </Tip>
-      {props.open && (
-        <div class="impp dn" role="dialog" aria-label="？ を、AIに聞いたことから調べる">
-          <label for="ask-t" style={SR}>
-            AI とのやりとりを貼り付け
-          </label>
-          <textarea
-            id="ask-t"
-            value={text}
-            onInput={(e) => setText(e.currentTarget.value)}
-            placeholder="AI の画面で全文をコピーして貼り付け"
-            style="min-height:96px;font-size:14px"
-          />
-          <div style="display:flex;justify-content:flex-end">
-            <button class="btn pri" type="button" disabled={!text.trim()} onClick={send}>
-              調べる
-            </button>
-          </div>
-          <div class="askl">
-            <span class="askh">追加した聞いたことから選ぶ</span>
-            {!list && <Busy text="読み込んでいます" />}
-            {list && !list.length && <p class="sub">まだ何も追加していません</p>}
-            {list && list.length > 0 && (
-              <div class="popl">
-                {list.slice(0, 60).map((c) => (
-                  <button key={c.id} class="pi" type="button" style={`font-weight:${c.id === props.current ? 700 : 400}`} onClick={() => props.onPick(c.id)}>
-                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
-                    <span class="m">
-                      {c.ai} ・ {props.day(c.day)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       )}

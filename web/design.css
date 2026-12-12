@@ -224,18 +224,6 @@ details.fold>summary:hover{color:#1E1B17}
 .s-analysis .rd i{animation:rd 1s ease-in-out infinite}
 @keyframes rd{0%,100%{background:transparent}50%{background:#26231E}}
 
-/* ───── compare ───── */
-.s-compare .mx{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1fr);gap:0;align-items:stretch;border-bottom:1px solid #DCD6C9}
-.s-compare .mh{font-size:12px;font-weight:600;color:#6B665C;display:flex;align-items:center}
-.s-compare .mc{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:92px;padding:16px 18px;border:0;border-top:1px solid #DCD6C9;border-left:1px solid #DCD6C9;border-radius:0;background:transparent;font:inherit;text-align:left;cursor:pointer;color:#26231E}
-.s-compare .mc:hover{background:rgba(38,35,30,.04)}
-.s-compare .mc[aria-pressed="true"]{background:rgba(168,67,42,.07)}
-.s-compare .mc[aria-pressed="true"] .nm::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#A8432A;margin:0 8px 2px 0}
-.s-compare .mh{padding:10px 0}
-.s-compare .cd{display:flex;flex-direction:column;gap:10px;padding:18px 0;border-top:1px solid #E4DFD3}
-.s-compare .vs{display:grid;grid-template-columns:76px minmax(0,1fr);gap:4px 12px;font-size:14px;line-height:1.65}
-.s-compare .vs .who{font-size:12px;color:#6B665C;padding-top:2px}
-.s-compare .veil{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px dashed #CFC8B9;border-radius:6px;font-size:13px;color:#6B665C}
 
 /* ───── brief ───── */
 .s-brief .fchip{min-height:30px;padding:0 10px;border-radius:15px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;position:relative}

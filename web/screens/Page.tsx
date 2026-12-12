@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template, headers, itemHref } from "../api";
-import { AskConv } from "../Importer";
+import { api, md, track, type ConvDetail, type Link, type Note, type Part, type Template, headers, itemHref } from "../api";
 import { ShareButton } from "../Share";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
 import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, useZoom, withStyle, type Box } from "./Board";
-import { BpCount, BpFoot, countOf } from "./Blueprint";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -126,8 +124,7 @@ function AutoText(props: {
   );
 }
 
-/** onBp：開いているのが問いの設計図なら、そのノートの id を知らせる（サイドバーで「問いの設計図」を光らせる） */
-export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null) => void }) {
+export function Page({ route }: { route: Route }) {
   const tplMode = route.path[0] === "template";
   const param = tplMode ? "new" : (route.path[1] ?? "new");
   const tplEdit = tplMode ? (route.path[1] ?? "") : "";
@@ -141,8 +138,6 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   const [tpl, setTpl] = useState("");
   const [parts, setParts] = useState<Part[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
-  const [bpBusy, setBpBusy] = useState<"" | "fill" | "ans">("");
-  const [pasteOpen, setPasteOpen] = useState(false);
   // 線の種類を選んでいる線（links の何番目か）
   const [linkSel, setLinkSel] = useState<number | null>(null);
   // 部品の見えている高さ（線を縁から縁へ引くため）
@@ -159,10 +154,8 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   const [savedInfo, setSavedInfo] = useState<{
     withConv: boolean;
     warning: string;
-    bp: { id: number; filled: boolean } | null;
     team: { shared: boolean; item?: number; project?: number; need?: string } | null;
   } | null>(null);
-  const [from, setFrom] = useState<Note["from"] | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   // 会話
@@ -190,21 +183,15 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   // 画面を離れたあとに下書きが作られても、その下書きへ連れ戻さない
   const alive = useRef(true);
   const canvas = useRef<HTMLDivElement>(null);
-  // 紙の拡大・縮小（ホイールと2本指）。問いの設計図は、開いたとき全体が見えるように縮める
+  // 紙の拡大・縮小（ホイールと2本指）
   const [zoom, setZoom] = useState(1);
-  const fitted = useRef(false);
   const zm = narrow ? 1 : zoom;
   const scroller = useRef<HTMLDivElement>(null);
   useZoom(scroller, zm, setZoom, narrow);
 
-  useEffect(() => {
-    onBp?.(tpl === BLUEPRINT ? noteId : null);
-  }, [tpl, noteId]);
-  useEffect(() => () => onBp?.(null), []);
   // 別のノートを開いたら元の大きさに戻す（書き始めて下書きができ、住所が変わっただけのときは戻さない）
   useEffect(() => {
     if (param !== "new" && Number(param) === idRef.current) return;
-    fitted.current = false;
     setZoom(1);
   }, [param]);
 
@@ -256,7 +243,6 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
       setLinks([]);
       setStatus("draft");
       setSideConv(tplMode ? null : convParam);
-      setFrom(null);
       setStarted(tplMode || !!convParam);
       setSaving("");
       setLoaded(true);
@@ -271,7 +257,6 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         setParts(n.parts);
         setLinks(n.links);
         setSideConv(n.sideConv);
-        setFrom(n.from ?? null);
         setStatus(n.status);
         setStarted(true);
         setSaving("");
@@ -323,12 +308,12 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   }, [sideConv]);
 
   useEffect(() => {
-    if ((pop === "pick" || pasteOpen) && !convList)
+    if (pop === "pick" && !convList)
       api
         .get<{ convs: ConvItem[] }>("/api/convs")
         .then((r) => setConvList(r.convs))
         .catch(() => setConvList([]));
-  }, [pop, pasteOpen]);
+  }, [pop]);
 
   // 小窓は外を押すと閉じる（小窓を開くボタンは、そのボタンで開け閉めする）
   useEffect(() => {
@@ -511,11 +496,10 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         first: boolean;
         sources: number;
         warning: string;
-        bp: { id: number; filled: boolean } | null;
         team: { shared: boolean; item?: number; project?: number; need?: string } | null;
       }>(`/api/notes/${id}/save`);
       setStatus("saved");
-      setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp, team: r.team });
+      setSavedInfo({ withConv: r.sources > 0, warning: r.warning, team: r.team });
       setPop("");
       track("note-save", r.first ? "first" : "again");
     } catch (e) {
@@ -628,109 +612,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
       </div>
     );
 
-  const isBp = tpl === BLUEPRINT;
-  // 全体が見える縮み具合（見えている枠と、部品が置いてある広さから。半分より小さくはしない）
-  const fitZoom = () => {
-    const sc = canvas.current?.parentElement;
-    if (!sc || !parts.length) return 1;
-    let w = 0;
-    let h = 0;
-    for (const p of parts) {
-      const b = boxOf(p);
-      w = Math.max(w, b.x + b.w);
-      h = Math.max(h, b.y + b.h);
-    }
-    return Math.max(0.5, Math.min(1, (sc.clientWidth - 16) / (w + 40), (sc.clientHeight - 16) / (h + 40)));
-  };
-  if (isBp && loaded && !narrow && !fitted.current && parts.length > 0 && Object.keys(hs).length > 0) {
-    fitted.current = true;
-    setTimeout(() => setZoom(fitZoom()), 0);
-  }
-  const fitNow = isBp && !narrow ? fitZoom() : 1;
-
-  /* ───── 問いの設計図：会話で ？ を埋める・答えを組み立てる ───── */
-  const showPart = (key: string) =>
-    setTimeout(() => document.querySelector(`.s-page [data-key="${key}"]`)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" }), 80);
-  const fillFrom = async (conv: number) => {
-    setBpBusy("fill");
-    try {
-      const id = await flush();
-      const r = await api.post<{ items: { key: string; fill: NonNullable<Bp["fill"]> }[] }>(`/api/blueprints/${id}/fill`, { conv });
-      track("blueprint", "fill");
-      if (!r.items.length) {
-        toast("手がかりは見つかりませんでした");
-        return;
-      }
-      edit();
-      const got = new Map(r.items.map((i) => [i.key, i.fill]));
-      setParts((ps) => ps.map((p) => (got.has(p.key) && p.bp ? { ...p, bp: { ...p.bp, fill: got.get(p.key) } } : p)));
-      toast(`${r.items.length} つの ？ に手がかりがありました`);
-      showPart(r.items[0]!.key);
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setBpBusy("");
-    }
-  };
-  const pickAndFill = (id: number) => {
-    setPasteOpen(false);
-    if (id !== sideConv) {
-      edit();
-      setSideConv(id);
-    }
-    void fillFrom(id);
-  };
-  const pasteAndFill = async (text: string) => {
-    try {
-      const r = await api.post<{ status: string; id: number; warning?: string }>("/api/convs/paste", { text });
-      track("import", "paste-blueprint");
-      if (r.status === "duplicate") toast("これはもう追加してあります");
-      else setConvList(null);
-      setPasteOpen(false);
-      edit();
-      setSideConv(r.id);
-      void fillFrom(r.id);
-      return true;
-    } catch (e) {
-      toast((e as Error).message);
-      return false;
-    }
-  };
-  // ？ から、それを理解するためのノートへ（作ってあれば開く）。会話の中の手がかりの文があれば一緒に渡す
-  const toNote = async (key: string) => {
-    try {
-      const id = await flush();
-      const r = await api.post<{ id: number }>(`/api/blueprints/${id}/note`, { key });
-      track("blueprint", "to-note");
-      go(`#/page/${r.id}`);
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  };
-  // 答えの部品は、いちばん下の部品のさらに下、問いの真下に置く
-  const answer = async () => {
-    setBpBusy("ans");
-    try {
-      const id = await flush();
-      const r = await api.post<{ text: string }>(`/api/blueprints/${id}/answer`, {});
-      track("blueprint", "answer");
-      edit();
-      setParts((ps) => {
-        if (ps.some((p) => p.key === "ans")) return ps.map((p) => (p.key === "ans" ? { ...p, text: r.text } : p));
-        const q = ps.find((p) => p.key === "q");
-        const w = 560;
-        const bottom = Math.max(140, ...ps.map((p) => p.y + Math.max(p.h ?? 0, 190)));
-        return [...ps, { key: "ans", kind: "ans", label: "", text: r.text, x: Math.max(40, Math.round(q ? q.x + q.w / 2 - w / 2 : 40)), y: bottom + 60, w, fromConv: null }];
-      });
-      setLinks((ls) => (ls.some(([a, b]) => a === "q" && b === "ans") ? ls : [...ls, ["q", "ans", { dir: ">", label: "答え" }]]));
-      showPart("ans");
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setBpBusy("");
-    }
-  };
-  const tplName = isBp ? "問いの設計図" : templates.find((t) => t.id === tpl)?.name ?? "白紙";
+  const tplName = templates.find((t) => t.id === tpl)?.name ?? "白紙";
   const byKey = new Map(parts.map((p) => [p.key, p]));
   const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? "囲み" : nameOf(p.kind));
   // 紙の広さ：置いた部品の右と下に余白を残して広げる
@@ -791,15 +673,6 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
     const walk = (up: string, d: number) =>
       byPos.filter((q) => parent.get(q.key) === up).forEach((q) => (order.push(q.key), depth.set(q.key, d), walk(q.key, d + 1)));
     walk("", 0);
-    // 問いの設計図は、問い → 使える → 一部だけ → まだ（学ぶ順）の順に並べる
-    if (isBp) {
-      const at = (q: Part) => (q.kind === "q" ? 0 : q.kind === "ans" ? 1 : !q.bp ? 2 : q.bp.state === "known" ? 2 : q.bp.state === "part" ? 3 : 4);
-      order.sort((a, b) => {
-        const pa = byKey.get(a)!;
-        const pb = byKey.get(b)!;
-        return at(pa) - at(pb) || (pa.bp?.no ?? 0) - (pb.bp?.no ?? 0);
-      });
-    }
     return new Map(order.map((k, i) => [k, i + 3]));
   })();
   const pastOf = new Map(pasts.map((p) => [p.turnId, p]));
@@ -818,18 +691,11 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
       {tplMode && <Crumb up={["#/parts?t", "部品と雛形"]} here={tplEdit ? "雛形を直す" : "雛形を作る"} />}
       <div class="bar" style={narrow ? "position:relative" : ""}>
         <div style={anchor}>
-          {isBp ? (
-            <a class="tb" href="#/ask">
-              <IconDoc />
-              <span>{tplName}</span>
-            </a>
-          ) : (
-            <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
-              <IconDoc />
-              <span style="overflow:hidden;text-overflow:ellipsis;max-width:16em">{tplName}</span>
-              <i class="cv" aria-hidden="true" />
-            </button>
-          )}
+          <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
+            <IconDoc />
+            <span style="overflow:hidden;text-overflow:ellipsis;max-width:16em">{tplName}</span>
+            <i class="cv" aria-hidden="true" />
+          </button>
           {pop === "tpl" && (
             <div role="menu" aria-label="白紙か雛形を選ぶ" class="pop" style={popAt}>
               <div class="popl">
@@ -997,23 +863,10 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                 棚で見る
               </a>
             )}
-            {savedInfo.bp && (
-              <a class="btn pri" href={`#/page/${savedInfo.bp.id}`}>
-                設計図に戻る
-              </a>
-            )}
-            <a class="btn q" href={`#/compare/${noteId}`}>
-              過去と比べる
-            </a>
             <a class="btn" href={`#/?focus=n${noteId}`}>
               地図で見る
             </a>
           </div>
-          {savedInfo.bp && (
-            <span class="sub" style="flex-basis:100%">
-              {savedInfo.bp.filled ? "設計図の ？ が「使える」になりました" : "まとめを書くと、設計図の ？ が埋まります"}
-            </span>
-          )}
           {savedInfo.team && (
             <span class="sub" style="flex-basis:100%">
               {savedInfo.team.shared ? "チームに出しました" : `${savedInfo.team.need ?? "まとめ"}を書くと、チームに出ます`}
@@ -1159,60 +1012,21 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                 else if (k.trim()) addQuote(k.trim().slice(0, 240), x, y);
               }}
             >
-              {/* 問いの設計図は、問いの部品が題を兼ねる */}
-              {!isBp && (
-                <>
-                  <label for="pg-title" style={SR}>
-                    タイトル
-                  </label>
-                  <input
-                    id="pg-title"
-                    class="ttl serif"
-                    type="text"
-                    placeholder={titleHint}
-                    value={title}
-                    style={narrow ? "position:static;width:100%;font-size:22px;flex:none" : ""}
-                    onInput={(e) => {
-                      edit();
-                      setTitle(e.currentTarget.value);
-                    }}
-                  />
-                </>
-              )}
-              {from && (
-                <a class="bpfrom" href={`#/page/${from.bp}`} aria-label="問いの設計図に戻る" style={narrow ? "position:relative;align-self:flex-start" : ""}>
-                  ← 設計図
-                  <span class="tip dn l" aria-hidden="true">
-                    「{from.title}」に戻る
-                  </span>
-                </a>
-              )}
-              {isBp && (
-                <div class="bpbar" style={narrow ? "position:static" : `top:26px;zoom:${1 / zm}`}>
-                  <BpCount count={countOf(parts)} />
-                  {bpBusy ? (
-                    <Busy text={bpBusy === "fill" ? "手がかりを探しています" : "まとめています"} />
-                  ) : (
-                    <span class="bpact">
-                      {parts.some((p) => p.bp && p.bp.state !== "known") && (
-                        <AskConv open={pasteOpen} setOpen={setPasteOpen} convs={convList} current={sideConv} onPaste={pasteAndFill} onPick={pickAndFill} day={md} />
-                      )}
-                      <Tip text="分かっている部品から、問いの答えを図に書き足す" down left>
-                        <button class="btn" type="button" onClick={() => void answer()}>
-                          {parts.some((p) => p.key === "ans") ? "まとめ直す" : "まとめる"}
-                        </button>
-                      </Tip>
-                      {(zm !== 1 || fitNow < 1) && (
-                        <Tip text={zm !== 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} down left>
-                          <button class="btn q" type="button" aria-label={zm !== 1 ? "元の大きさに戻す" : "全体が見えるように縮める"} onClick={() => setZoom(zm !== 1 ? 1 : fitNow)}>
-                            {zm !== 1 ? "100%" : "全体"}
-                          </button>
-                        </Tip>
-                      )}
-                    </span>
-                  )}
-                </div>
-              )}
+              <label for="pg-title" style={SR}>
+                タイトル
+              </label>
+              <input
+                id="pg-title"
+                class="ttl serif"
+                type="text"
+                placeholder={titleHint}
+                value={title}
+                style={narrow ? "position:static;width:100%;font-size:22px;flex:none" : ""}
+                onInput={(e) => {
+                  edit();
+                  setTitle(e.currentTarget.value);
+                }}
+              />
               {/* 囲み：部品より下に描く。大きい囲みほど下 */}
               {[...parts]
                 .filter((p) => isFrame(p.kind))
@@ -1289,9 +1103,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                 const st = styleOf(p.kind, custom);
                 const shape = shapeOf(p.kind, custom);
                 const me = linkFrom === p.key;
-                const gap = p.bp?.state === "gap";
-                const ans = isBp && p.kind === "ans";
-                const frame = `border:${gap ? "1.5px dashed" : ans ? "1.5px solid" : "1px solid"} ${me ? "#2F5D8C" : gap ? "#C9A64A" : ans ? "#D6683D" : "#DCD6C9"};${gap ? "background:#FDFAF2;" : ""}box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
+                const frame = `border:1px solid ${me ? "#2F5D8C" : "#DCD6C9"};box-shadow:${me ? "0 0 0 3px rgba(43,111,214,.2)" : "0 1px 2px rgba(15,15,15,.04), 0 4px 12px rgba(15,15,15,.04)"}`;
                 return (
                   <div
                     key={p.key}
@@ -1321,31 +1133,15 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                           <IconGrip />
                         </button>
                       )}
-                      {p.bp?.no && (
-                        <span class="bpn" title="学ぶ順番">
-                          {p.bp.no}
-                        </span>
-                      )}
-                      {(() => {
-                        const lab = (
-                          <input
-                            class="lab"
-                            type="text"
-                            aria-label={gap ? "部品の名前（まだ分からない）" : "部品の名前"}
-                            placeholder={st.name}
-                            value={p.label}
-                            style={`background:${st.bg};color:${st.ink}`}
-                            onInput={(e) => upd(p.key, { label: e.currentTarget.value })}
-                          />
-                        );
-                        return gap && !p.label ? (
-                          <Tip text="まだ分からない" down left>
-                            {lab}
-                          </Tip>
-                        ) : (
-                          lab
-                        );
-                      })()}
+                      <input
+                        class="lab"
+                        type="text"
+                        aria-label="部品の名前"
+                        placeholder={st.name}
+                        value={p.label}
+                        style={`background:${st.bg};color:${st.ink}`}
+                        onInput={(e) => upd(p.key, { label: e.currentTarget.value })}
+                      />
                       {p.kind === "none" && (
                         <select
                           aria-label="部品の種類"
@@ -1381,15 +1177,6 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
                         onInput={(v) => upd(p.key, { text: v })}
                       />
                     )}
-                    {isBp && narrow && (() => {
-                      // スマホでは線が見えないので、どこへ・どんな言葉でつながるかを一行で出す
-                      const l = links.find(([a]) => a === p.key);
-                      const to = l && byKey.get(l[1]);
-                      if (!l || !to) return null;
-                      const w = styleOfLink(l).label;
-                      return <p class="bpto">→ {w ? `${w}：` : ""}{to.text.length > 24 ? to.text.slice(0, 23) + "…" : to.text}</p>;
-                    })()}
-                    {p.bp && <BpFoot bp={p.bp} onNote={() => void toNote(p.key)} onDrop={() => upd(p.key, { bp: { ...p.bp!, fill: undefined } })} />}
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />

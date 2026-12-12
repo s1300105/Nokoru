@@ -5,7 +5,7 @@ import { Busy, Tip } from "./ui";
 /** チームに出す窓：出す先のプロジェクトを選び、個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いものを知らせる */
 
 interface Preview {
-  kind: "conv" | "note" | "bp";
+  kind: "conv" | "note";
   title: string;
   text: string;
   masked: number;
@@ -13,7 +13,7 @@ interface Preview {
 }
 interface Near {
   id: number;
-  kind: "conv" | "note" | "bp";
+  kind: "conv" | "note";
   by: string;
   title: string;
   noted: boolean;
@@ -24,7 +24,7 @@ interface Result {
   project: number;
 }
 
-export const KIND_LABEL = { conv: "聞いたこと", note: "ノート", bp: "設計図" } as const;
+export const KIND_LABEL = { conv: "聞いたこと", note: "ノート" } as const;
 
 export function ShareButton({ kind, id, small }: { kind: "conv" | "note"; id: number; small?: boolean }) {
   const [open, setOpen] = useState(false);

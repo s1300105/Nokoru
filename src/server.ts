@@ -3,7 +3,6 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
 import { nodeAnalysis } from "./analysis/nodeRel.js";
 import * as auth from "./auth.js";
 import { themeBrief, themeList } from "./analysis/themes.js";
@@ -17,10 +16,8 @@ import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import * as group from "./group.js";
-import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap, SimpleAsk } from "./blueprint.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
-import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
 import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
 import { cleanLink, createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type Link, type NoteIn } from "./notes.js";
@@ -467,18 +464,6 @@ export async function createApp(deps: AppDeps) {
     });
     res.json({ ok: true });
   });
-  app.get("/api/blueprints", (_req, res) => void res.json(listBlueprints(ctx())));
-  app.post("/api/blueprints", async (req, res) => {
-    try {
-      res.json(await makeBlueprint(ctx(), String(req.body?.question ?? ""), req.body?.force === true));
-    } catch (e) {
-      if (!(e instanceof SimpleAsk)) throw e;
-      res.json({ simple: true });
-    }
-  });
-  app.post("/api/blueprints/:id/fill", async (req, res) => void res.json(await fillFromConv(ctx(), num(req.params.id), num(req.body?.conv))));
-  app.post("/api/blueprints/:id/note", (req, res) => void res.json(noteFromGap(ctx(), num(req.params.id), String(req.body?.key ?? ""))));
-  app.post("/api/blueprints/:id/answer", async (req, res) => void res.json(await buildAnswer(ctx(), num(req.params.id))));
   app.get("/api/quiz", (_req, res) => void res.json(listQuiz(ctx())));
   app.post("/api/quiz", async (req, res) =>
     void res.json(req.body?.conv !== undefined ? await startConvQuiz(ctx(), num(req.body.conv)) : await startQuiz(ctx(), num(req.body?.theme))),
@@ -489,11 +474,10 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/notes/:id/save", async (req, res) => {
     const id = num(req.params.id);
     const r = await saveNote(ctx(), id);
-    const bp = backToBlueprint(ctx(), id);
     // チームのために書いたノートは、書き始めたときのプロジェクトに出す
     const tf = getNote(db, id)?.teamFor;
     const tp = tf ? group.projectOfTeamFor(tf) : 0;
-    res.json({ ...r, bp, team: tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null });
+    res.json({ ...r, team: tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null });
   });
   // ノートの画面を離れたとき：「書いて出す」などで作ったまま何も書いていなければ消す
   app.post("/api/notes/:id/leave", (req, res) => void res.json({ dropped: group.dropEmptyDraft(db, num(req.params.id)) }));
@@ -515,16 +499,6 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/kinds/restore", (req, res) => void res.json(restoreKind(db, req.body)));
 
   /* ───────── 分析 ───────── */
-  app.get("/api/compare/:id", (req, res) => void res.json(compareState(db, num(req.params.id))));
-  app.post("/api/compare/:id/react", (req, res) => {
-    reactCell(db, num(req.params.id), req.body?.item as CellItem, String(req.body?.reaction ?? ""));
-    res.json({ ok: true });
-  });
-  app.post("/api/compare/:id/:cell", async (req, res) => {
-    const cell = req.params.cell as Cell;
-    if (!["A", "B", "C", "D"].includes(cell)) throw new UserError("知らないマスです。");
-    res.json(await runCell(ctx(), num(req.params.id), cell));
-  });
   app.get("/api/themes", (_req, res) => void res.json(themeList(db)));
   app.get("/api/themes/:id/brief", async (req, res) => {
     const b = await themeBrief(db, num(req.params.id));
@@ -589,19 +563,8 @@ export async function createApp(deps: AppDeps) {
         .slice(0, 30),
     ),
   );
-  app.get("/api/group/gaps", async (_req, res) => void res.json(await group.teamGaps(gctx())));
-  app.post("/api/group/gaps/claim", async (req, res) => void res.json(await group.claimGap(gctx(), str(req.body?.ref, "？"), req.body?.on !== false)));
-  app.post("/api/group/gaps/write", async (req, res) => void res.json(await group.writeGap(gctx(), str(req.body?.ref, "？"))));
 
   app.get("/api/group/map", (_req, res) => void res.json(group.teamMap(gctx())));
-  app.post("/api/group/tests", async (req, res) => {
-    const ids = Array.isArray(req.body?.items) ? (req.body.items as unknown[]).map(num) : [];
-    res.json(await group.startTeamQuiz(gctx(), ids));
-  });
-  app.get("/api/group/tests/:id", (req, res) => void res.json(group.getTeamQuiz(gctx(), num(req.params.id))));
-  app.post("/api/group/tests/items/:id/answer", async (req, res) =>
-    void res.json(await group.answerTeamItem(gctx(), num(req.params.id), String(req.body?.answer ?? ""))),
-  );
 
   app.use("/api", (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
   app.get("/{*rest}", (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
