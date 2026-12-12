@@ -4,7 +4,7 @@
  *   npx tsx scripts/try-ai.ts --mock     （API を呼ばずに流れだけ確かめる）
  *
  * 材料は試し用の聞いたこと（public/samples/chatgpt-export.json）と、npm run demo と同じ作り話のノート。
- * ふだんのデータ（data/wakeline.sqlite）には触らない。
+ * ふだんのデータ（data/pg）には触らない。
  * 結果は data/try-ai/<日時>.md と .json に書く（data/ はコミットしない）。
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
