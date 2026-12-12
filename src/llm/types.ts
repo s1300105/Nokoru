@@ -12,6 +12,8 @@ export interface LlmRequest {
 export interface LlmResult {
   json: unknown;
   stop: "end" | "max_tokens" | "refusal" | "other";
+  /** 使ったトークン数（料金の確かめ用。mock や取れなかったときはない） */
+  usage?: { input: number; output: number };
 }
 
 export interface LlmProvider {

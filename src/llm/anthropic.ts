@@ -40,7 +40,7 @@ export class AnthropicProvider implements LlmProvider {
             : res.stop_reason === "refusal"
               ? "refusal"
               : "other";
-      return { json, stop };
+      return { json, stop, usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
     } catch (err) {
       throw toLlmError(err);
     }
