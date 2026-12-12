@@ -698,67 +698,6 @@ export const gradeAnswer: Task<GradeIn, GradeOut> = {
   },
 };
 
-/* ───────── グループ：AI の答えの食い違い ───────── */
-
-export interface ConflictIn {
-  /** 2 人がプロジェクトに出したもの（AI の答え・ノート。個人情報は伏せ済み） */
-  a: { title: string; text: string };
-  b: { title: string; text: string };
-}
-export interface ConflictOut {
-  conflict: boolean;
-  /** 何について食い違っているか */
-  point: string;
-  aQuote: string;
-  bQuote: string;
-}
-/**
- * 2 人が AI から得た答え（またはそれを元にしたノート）で、同じことについて結論が逆になっているところを探す。
- * 両方の文は一字一句そのまま抜き出させ、あとで本文にあるかを確かめる（ないものは捨てる）。どちらが正しいかは決めない。
- */
-export const findConflict: Task<ConflictIn, ConflictOut> = {
-  id: "find-conflict",
-  version: "find-conflict/1",
-  effort: "low",
-  maxTokens: 1500,
-  system: [
-    "同じプロジェクトの 2 人が、それぞれ AI に聞いて得た答え（またはそれを元に書いたノート）を出しました。同じことについて、2 つの結論が逆になっている（両方は成り立たない）ところがあるかを見ます。",
-    "- conflict: 逆になっているところがあれば true。言い方が違うだけ、条件が違うだけで両方成り立つ、片方にしか書いていない、なら false。",
-    "- point: 何について食い違っているかを短く（30字以内。例：円高のとき日経平均が下がるか）。なければ空。",
-    "- aQuote / bQuote: 食い違っている文を、A と B の本文からそれぞれ一字一句そのまま抜き出します（1〜2文、150字以内）。言い換えたり、離れた文をつなげたりしません。なければ空。",
-    "どちらが正しいかは書きません。",
-  ].join("\n"),
-  user: (i) => [`A「${i.a.title}」`, i.a.text, "", `B「${i.b.title}」`, i.b.text].join("\n"),
-  schema: obj({ conflict: bool(), point: str(), aQuote: str(), bQuote: str() }),
-  check(json) {
-    const j = json as ConflictOut;
-    if (!j || typeof j.conflict !== "boolean") throw new Error("bad");
-    return { conflict: j.conflict, point: short(String(j.point ?? ""), 40), aQuote: String(j.aQuote ?? "").trim(), bQuote: String(j.bQuote ?? "").trim() };
-  },
-  mock(i) {
-    // 同じ言葉（漢字・カタカナの続き）を含む文どうしで、片方が「上がる」もう片方が「下がる」、または片方だけが「とは限らない」なら逆とみなす
-    const sents = (t: string) =>
-      t
-        .split(/\n|(?<=[。！？])/)
-        .map((s) => s.replace(/^[^：]{1,20}：/, "").trim())
-        .filter((s) => s.length >= 6);
-    const words = (s: string) => new Set(s.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? []);
-    const neg = (s: string) => /とは限らない|わけではない|とは言えない/.test(s);
-    const dir = (s: string) => (/上が|増え|強く/.test(s) ? 1 : /下が|減|弱く/.test(s) ? -1 : 0);
-    for (const sa of sents(i.a.text))
-      for (const sb of sents(i.b.text)) {
-        const wb = words(sb);
-        const common = [...words(sa)].filter((w) => wb.has(w));
-        if (common.length < 2) continue;
-        const da = dir(sa);
-        const db = dir(sb);
-        if ((da && db && da !== db) || neg(sa) !== neg(sb))
-          return { conflict: true, point: `${common.slice(0, 2).join("と")}について`, aQuote: sa, bQuote: sb };
-      }
-    return { conflict: false, point: "", aQuote: "", bQuote: "" };
-  },
-};
-
 /* ───────── グループ：チームのノートでテスト（結果は本人だけ） ───────── */
 
 export interface TeamQuizIn {

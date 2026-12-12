@@ -302,6 +302,10 @@ export const MIGRATIONS: string[] = [
     result TEXT NOT NULL DEFAULT ''
   );
   `,
+  `
+  -- グループのテストは、プロジェクトごと（古いものはプロジェクト 1）
+  ALTER TABLE team_quizzes ADD COLUMN project INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 export function openDb(file: string): DB {

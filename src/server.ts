@@ -31,8 +31,10 @@ export interface AppDeps {
   llm: Llm;
   /** 今日の日付（試しのデータや試験で動かすため） */
   today?: () => string;
-  /** グループのデータ（なければ、個人のデータの横に作る） */
-  group?: group.GDB;
+  /** プロジェクトの一覧（なければ、個人のデータの横に作る） */
+  projects?: group.GDB;
+  /** プロジェクトごとのデータ（なければ、個人のデータの横に作る） */
+  group?: (project: number) => group.GDB;
   /** メンバーの個人のデータ（なければ、A さんは db、ほかの人は db の横に作る） */
   personal?: (member: string) => DB;
 }
@@ -76,9 +78,24 @@ export async function createApp(deps: AppDeps) {
       if (!d) opened.set(m, (d = openDb(besides(deps.db, m))));
       return d;
     });
-  const gdb = deps.group ?? group.openGroupDb(besides(deps.db, "group"));
+  // プロジェクト：一覧と、プロジェクトごとのデータ（プロジェクト 1 は前からの「-group」のファイル）
+  const pdb = deps.projects ?? group.openProjectsDb(besides(deps.db, "projects"));
+  group.ensureProject(pdb);
+  const gopened = new Map<number, group.GDB>();
+  const gdbOf =
+    deps.group ??
+    ((pid: number) => {
+      let g = gopened.get(pid);
+      if (!g) gopened.set(pid, (g = group.openGroupDb(besides(deps.db, pid === 1 ? "group" : `group-${pid}`))));
+      return g;
+    });
+  /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト */
+  const projectOf = (v: unknown) => {
+    const ps = group.listProjects(pdb);
+    return ps.find((p) => p.id === Number(v))?.id ?? ps[0]!.id;
+  };
   for (const m of group.MEMBERS) if (m.id !== "a") await syncEmbeddings(personal(m.id), () => {});
-  const als = new AsyncLocalStorage<{ member: string; db: DB }>();
+  const als = new AsyncLocalStorage<{ member: string; db: DB; project: number }>();
   const me = () => als.getStore()?.member ?? "a";
   const cur = () => als.getStore()?.db ?? deps.db;
   // ルートの中の db は、今のメンバーの個人のデータ
@@ -90,7 +107,7 @@ export async function createApp(deps: AppDeps) {
     },
   });
   const ctx = (): Ctx => ({ db: cur(), llm, today: day() });
-  const gctx = (): group.GCtx => ({ g: gdb, me: me(), llm, today: day(), personal });
+  const gctx = (project = als.getStore()?.project ?? projectOf(null)): group.GCtx => ({ g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal });
   const assets = await bundle();
   const app = express();
   app.disable("x-powered-by");
@@ -98,7 +115,7 @@ export async function createApp(deps: AppDeps) {
   app.use("/api", (req, _res, next) => {
     const h = req.get("x-member") ?? req.query.member;
     const member = group.isMember(h) ? h : "a";
-    als.run({ member, db: personal(member) }, next);
+    als.run({ member, db: personal(member), project: projectOf(req.get("x-project") ?? req.query.project) }, next);
   });
 
   app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
@@ -344,7 +361,9 @@ export async function createApp(deps: AppDeps) {
     const id = num(req.params.id);
     const r = await saveNote(ctx(), id);
     const bp = backToBlueprint(ctx(), id);
-    res.json({ ...r, bp, team: await group.shareTeamNote(gctx(), id) });
+    // チームのために書いたノートは、書き始めたときのプロジェクトに出す
+    const tf = getNote(db, id)?.teamFor;
+    res.json({ ...r, bp, team: await group.shareTeamNote(gctx(tf ? projectOf(group.projectOfTeamFor(tf)) : undefined), id) });
   });
   app.delete("/api/notes/:id", (req, res) => {
     deleteNote(db, num(req.params.id));
@@ -399,21 +418,27 @@ export async function createApp(deps: AppDeps) {
     return v;
   };
   app.get("/api/group/me", (_req, res) => void res.json(group.members(me())));
-  app.get("/api/group/preview", (req, res) => void res.json(group.previewShare(gctx(), kindOf(req.query.kind), num(req.query.id))));
-  app.post("/api/group/share", async (req, res) =>
-    void res.json(await group.share(gctx(), kindOf(req.body?.kind), num(req.body?.id), { memo: String(req.body?.memo ?? ""), unsure: req.body?.unsure === true })),
+  app.get("/api/projects", (_req, res) => void res.json({ current: gctx().pid, projects: group.listProjects(pdb) }));
+  app.post("/api/projects", (req, res) => void res.json(group.createProject(pdb, req.body?.name)));
+  // 出す先は、選んだプロジェクト（なければ今のプロジェクト）
+  app.get("/api/group/preview", (req, res) =>
+    void res.json(group.previewShare(gctx(req.query.to ? projectOf(req.query.to) : undefined), kindOf(req.query.kind), num(req.query.id))),
   );
-  app.get("/api/group/shelf", (_req, res) => void res.json(group.shelf(gctx())));
+  app.post("/api/group/share", async (req, res) =>
+    void res.json(
+      await group.share(gctx(req.body?.to ? projectOf(req.body.to) : undefined), kindOf(req.body?.kind), num(req.body?.id), {
+        memo: String(req.body?.memo ?? ""),
+        unsure: req.body?.unsure === true,
+      }),
+    ),
+  );
+  app.get("/api/group/shelf", async (_req, res) => void res.json(await group.shelf(gctx())));
   app.get("/api/group/items/:id", (req, res) => void res.json(group.itemDetail(gctx(), num(req.params.id))));
   app.post("/api/group/items/:id/take", (req, res) => void res.json(group.take(gctx(), num(req.params.id), req.body?.on !== false)));
   app.post("/api/group/items/:id/write", (req, res) => void res.json(group.writeFor(gctx(), num(req.params.id))));
   app.get("/api/group/gaps", async (_req, res) => void res.json(await group.teamGaps(gctx())));
   app.post("/api/group/gaps/claim", async (req, res) => void res.json(await group.claimGap(gctx(), str(req.body?.ref, "？"), req.body?.on !== false)));
   app.post("/api/group/gaps/write", async (req, res) => void res.json(await group.writeGap(gctx(), str(req.body?.ref, "？"))));
-  app.get("/api/group/conflicts", (_req, res) => void res.json(group.conflictList(gctx())));
-  app.post("/api/group/conflicts/:id", (req, res) =>
-    void res.json(group.judge(gctx(), num(req.params.id), String(req.body?.verdict ?? ""), String(req.body?.memo ?? ""))),
-  );
 
   app.get("/api/group/map", (_req, res) => void res.json(group.teamMap(gctx())));
   app.get("/api/group/decisions", (_req, res) => void res.json(group.decisionList(gctx())));

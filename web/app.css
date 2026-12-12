@@ -293,7 +293,7 @@ html,body{margin:0}
 .shr-k,.s-group .gk{flex:none;font-size:11px;font-weight:500;padding:1px 8px;border:1px solid #D6D0C2;border-radius:999px;color:#5E594F;white-space:nowrap}
 .shr .shr-p{margin:0;max-height:180px;overflow:auto;padding:10px 12px;border:1px solid #E4DFD3;border-radius:8px;background:#F6F3EC;font:inherit;font-size:13px;line-height:1.7;color:#4A4539;white-space:pre-wrap;overflow-wrap:anywhere}
 .shr-l{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#4A4539}
-.shr-l input{min-height:36px;font-size:14px}
+.shr-l input,.shr-l select{min-height:36px;font-size:14px}
 .shr .shr-c{display:flex;align-items:center;gap:8px;font-size:14px;color:#26231E}
 .shr .shr-r{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .shr .shr-n{margin:0;font-size:14px;font-weight:600;color:#1E1B17}
@@ -337,3 +337,15 @@ html,body{margin:0}
 .s-group .gnum>div{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid #E4DFD3;border-radius:10px;background:#FBF9F4}
 .s-group .gnum b{font-size:24px;font-weight:600;color:#1E1B17;font-variant-numeric:tabular-nums}
 .s-group .gnum span{font-size:12px;color:#6B665C}
+
+/* グループのホーム：プロジェクトの切り替え */
+.s-home .pj{position:absolute;top:16px;left:16px;z-index:6}
+.s-home .pjb{display:inline-flex;align-items:center;gap:8px;min-height:36px;max-width:min(70vw,360px);padding:0 14px;border:1px solid #DCD6C9;border-radius:999px;background:#FBF9F4;font:inherit;font-size:14px;font-weight:600;color:#1E1B17;cursor:pointer}
+.s-home .pjb:hover{background:#F3EFE6}
+.s-home .pjn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-home .pjm{top:calc(100% + 6px);left:0;transform:none;min-width:220px;max-width:min(86vw,360px)}
+.s-home .pjm button{white-space:normal;text-align:left}
+.s-home .pjm .on{background:rgba(38,35,30,.06);font-weight:700}
+.s-home .pjf{display:flex;gap:6px;padding:4px}
+.s-home .pjf input{flex:1;min-width:0;min-height:34px;padding:0 8px;font:inherit;font-size:14px;border:1px solid #DCD6C9;border-radius:6px;background:#fff}
+.s-home .pjf button{flex:none}

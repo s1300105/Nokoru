@@ -267,7 +267,7 @@ export function TeamTest({ route }: { route: Route }) {
 /* ───────── 今週のチーム ───────── */
 interface Week {
   start: string;
-  counts: Record<"conv" | "note" | "bp" | "answered" | "gaps" | "conflicts" | "judged" | "decisions", number>;
+  counts: Record<"conv" | "note" | "bp" | "answered" | "gaps" | "decisions", number>;
   items: (Ref & { kind: Kind; by: string; day: string })[];
   decisions: Decision[];
 }
@@ -277,8 +277,6 @@ const COUNTS: [keyof Week["counts"], string][] = [
   ["bp", "出された設計図"],
   ["answered", "まとめた聞いたこと"],
   ["gaps", "埋まった ？"],
-  ["conflicts", "見つかった食い違い"],
-  ["judged", "確かめた食い違い"],
   ["decisions", "決めたこと"],
 ];
 

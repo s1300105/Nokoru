@@ -5,11 +5,12 @@
  * 入るもの
  * - B・C さんの個人のデータ：聞いたこと（テーマつき）とノート
  * - 出したもの：聞いたこと・ノート・設計図。「まだよく分かっていない」や一言つき
- * - もう誰かが聞いています（近いもの）・食い違い（確かめたもの、まだのもの）
+ * - もう誰かが聞いています（近いもの）
  * - 共有の棚：まとめたもの・まとめ中のもの・まだ誰もまとめていないもの
  * - チームの ？：調べて埋まったもの・調べているもの・まだのもの
  * - 決めたこと：チームの ？ で埋まったもの、自分のノートで埋めたもの
  * - B さんのテスト（結果は B さんだけに見える）
+ * - 2つめのプロジェクト（家計簿アプリ）：お金の聞いたことと、家計簿アプリの設計図（seedProject2）
  */
 import { addDays, nowIso } from "../src/config.js";
 import { backToBlueprint, makeBlueprint, noteFromGap } from "../src/blueprint.js";
@@ -19,7 +20,7 @@ import { themeByName } from "../src/convs/store.js";
 import type { DB } from "../src/db.js";
 import * as group from "../src/group.js";
 import type { Llm } from "../src/llm/index.js";
-import { createNote, getNote, saveNote, updateNote, type PartIn } from "../src/notes.js";
+import { BLUEPRINT, createNote, getNote, saveNote, updateNote, type PartIn } from "../src/notes.js";
 
 type M = "a" | "b" | "c";
 /** [何日前, テーマ, 聞いたこと, AI の答え] */
@@ -66,7 +67,7 @@ export async function seedTeam(o: {
 }) {
   const { g, personal, llm, day0 } = o;
   const day = (d: number) => addDays(day0, -d);
-  const as = (me: M, d: number): group.GCtx => ({ g, me, llm, today: day(d), personal });
+  const as = (me: M, d: number): group.GCtx => ({ g, pid: 1, me, llm, today: day(d), personal });
   const mctx = (m: M, d: number): Ctx => ({ db: personal(m), llm, today: day(d) });
   const sumOf = async (m: M, d: number, id: number, sum: string) => {
     const n = getNote(personal(m), id)!;
@@ -98,7 +99,7 @@ export async function seedTeam(o: {
     group.share(as(m, d), "conv", m === "a" ? o.aConv.get(key)! : conv[m].get(key)!, opts);
   const shareNote = (m: M, d: number, title: string, opts: { memo?: string; unsure?: boolean } = {}) => group.share(as(m, d), "note", note[m].get(title)!, opts);
 
-  /* ───── 3 週間前〜：聞いたことを出す（近いもの・食い違いが見つかる） ───── */
+  /* ───── 3 週間前〜：聞いたことを出す（近いものが見つかる） ───── */
   const bAi = await shareConv("b", 24, "ai", { memo: "社内ルールを確かめたい" });
   await shareConv("c", 22, "ai", { memo: "Bさんのと違う？" });
   const aMeet = await shareConv("a", 21, "会議が長引く原因");
@@ -135,13 +136,6 @@ export async function seedTeam(o: {
   group.take(as("c", 1), bMin.id, true);
   await write("c", 1, group.writeFor(as("c", 1), bMin.id).id, "議事録は、決まったこと・やること・期限の3つだけ。会議の最後の1分で読み上げる。");
 
-  /* ───── 食い違いを確かめる ───── */
-  // 生成AIの聞いたことどうし・円高は確かめた。ほかはまだ
-  for (const c of group.conflictList(as("a", 0))) {
-    if (c.a.kind === "conv" && c.b.kind === "conv" && /学習/.test(c.a.quote)) group.judge(as("a", 9), c.id, "both", "プランと設定しだい。法人向けは学習に使わない設定がある");
-    else if (/円高/.test(c.a.quote)) group.judge(as("b", 5), c.id, "b", "円高でも上がった日がある");
-  }
-
   /* ───── 問いの設計図（同じような ？ がある） ───── */
   const bps = new Map<string, number>();
   for (const [m, d, q] of [
@@ -158,7 +152,7 @@ export async function seedTeam(o: {
   }
 
   /* ───── チームの ？：調べて埋める・調べている ───── */
-  const gaps = () => group.teamGaps(as("a", 0));
+  const gaps = async () => (await group.teamGaps(as("a", 0))).flatMap((c) => c.items);
   const gapOf = async (text: string) => (await gaps()).find((x) => x.text === text && x.count > 1 && !x.taker);
   // C さんが、勉強会の「何をいちばん大事にする？」を調べて決めた（決めたことに残る）
   const dec = await gapOf("何をいちばん大事にする？");
@@ -191,4 +185,17 @@ export async function seedTeam(o: {
   const q = await group.startTeamQuiz(as("b", 0), null);
   const first = group.getTeamQuiz(as("b", 0), q.id).items[0];
   if (first) await group.answerTeamItem(as("b", 0), first.id, "会議の前に、決めたいことを共有しておく");
+}
+
+/** 2つめのプロジェクト：お金の聞いたこと（A・B・C さんから2つずつまで）と、C さんの家計簿アプリの設計図 */
+export async function seedProject2(o: { g: group.GDB; pid: number; personal: (m: string) => DB; llm: Llm; day0: string }) {
+  const { g, pid, personal, llm, day0 } = o;
+  const as = (me: M, d: number): group.GCtx => ({ g, pid, me, llm, today: addDays(day0, -d), personal });
+  let d = 12;
+  for (const m of ["a", "b", "c"] as const) {
+    const rows = personal(m).prepare("SELECT id, title FROM convs WHERE merged_into IS NULL AND hidden = 0 AND source != 'wakeline' ORDER BY id").all() as { id: number; title: string }[];
+    for (const r of rows.filter((x) => /NISA|円高|円安|株|家計|貯金|投資|為替/.test(x.title)).slice(0, 2)) await group.share(as(m, (d -= 2)), "conv", r.id, {});
+  }
+  const bp = personal("c").prepare("SELECT id FROM notes WHERE template = ? AND title LIKE '%家計簿%'").get(BLUEPRINT) as { id: number } | undefined;
+  if (bp) await group.share(as("c", 1), "note", bp.id, { memo: "まずは機能を決めたい" });
 }

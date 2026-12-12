@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
-import { api, MEMBER, track } from "./api";
+import { api, MEMBER, PROJECT, setProject, track } from "./api";
 import { Brief } from "./screens/Brief";
 import { Compare } from "./screens/Compare";
 import { Home } from "./screens/Home";
@@ -14,7 +14,7 @@ import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
-import { Conflicts, Gaps, Item, Shelf } from "./screens/Group";
+import { Gaps, Item, Shelf } from "./screens/Group";
 import { Decisions, Path, TeamTest, TeamWeek } from "./screens/Group2";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
@@ -34,7 +34,6 @@ const NAV_G: [string, string, string][] = [
   ["g", "共有の地図", "#/g"],
   ["g/shelf", "共有の棚", "#/g/shelf"],
   ["g/gaps", "チームの？", "#/g/gaps"],
-  ["g/conflicts", "食い違い", "#/g/conflicts"],
   ["g/decisions", "決めたこと", "#/g/decisions"],
   ["g/path", "はじめての人へ", "#/g/path"],
   ["g/week", "今週", "#/g/week"],
@@ -108,7 +107,7 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
         <span class="logo" aria-hidden="true">
           W
         </span>
-        <span>{group ? "プロジェクト" : "Wakeline"}</span>
+        <span>Wakeline</span>
       </div>
       <Dev group={group} />
       <nav class="nav" aria-label="メインメニュー">
@@ -167,10 +166,15 @@ function App() {
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
   // グループのホームは共有の地図（個人の地図と同じ見た目）
-  const teamHome = at === "g" && !["item", "shelf", "gaps", "conflicts", "decisions", "path", "test", "week"].includes(route.path[1] ?? "");
+  const teamHome = at === "g" && !["item", "shelf", "gaps", "decisions", "path", "test", "week"].includes(route.path[1] ?? "");
   // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
   const [bpOpen, setBpOpen] = useState<number | null>(null);
   const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
+  // ほかのプロジェクトの中身へのリンク（?p=番号）で開いたら、そのプロジェクトに切り替える
+  const linkP = at === "g" ? (route.q.get("p") ?? "") : "";
+  useEffect(() => {
+    if (linkP && linkP !== PROJECT) setProject(Number(linkP));
+  }, [linkP]);
   useEffect(() => {
     track("view", at || "home");
     window.scrollTo(0, 0);
@@ -220,7 +224,6 @@ function App() {
         item: <Item route={route} />,
         shelf: <Shelf />,
         gaps: <Gaps />,
-        conflicts: <Conflicts />,
         decisions: <Decisions />,
         path: <Path />,
         test: <TeamTest route={route} />,

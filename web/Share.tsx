@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import { api } from "./api";
+import { api, itemHref, type Project } from "./api";
 import { Busy, Tip } from "./ui";
 
-/** チームに出す窓：個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いもの・食い違いを知らせる */
+/** チームに出す窓：出す先のプロジェクトを選び、個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いものを知らせる */
 
 interface Preview {
   kind: "conv" | "note" | "bp";
@@ -21,7 +21,7 @@ interface Near {
 interface Result {
   id: number;
   near: Near[];
-  conflicts: number[];
+  project: number;
 }
 
 export const KIND_LABEL = { conv: "聞いたこと", note: "ノート", bp: "設計図" } as const;
@@ -47,17 +47,30 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
   const [unsure, setUnsure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Result | null>(null);
+  const [ps, setPs] = useState<{ current: number; projects: Project[] } | null>(null);
+  const [to, setTo] = useState(0);
   useEffect(() => {
     api
-      .get<Preview>(`/api/group/preview?kind=${kind}&id=${id}`)
+      .get<{ current: number; projects: Project[] }>("/api/projects")
+      .then((r) => {
+        setPs(r);
+        setTo(r.current);
+      })
+      .catch((e: Error) => setErr(e.message));
+  }, []);
+  useEffect(() => {
+    if (!to) return;
+    setPv(null);
+    api
+      .get<Preview>(`/api/group/preview?kind=${kind}&id=${id}&to=${to}`)
       .then(setPv)
       .catch((e: Error) => setErr(e.message));
-  }, [kind, id]);
+  }, [kind, id, to]);
   const send = async () => {
     setBusy(true);
     setErr("");
     try {
-      setDone(await api.post<Result>("/api/group/share", { kind, id, memo, unsure }));
+      setDone(await api.post<Result>("/api/group/share", { kind, id, memo, unsure, to }));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -70,6 +83,18 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
         <h2 id="shr-h" class="h2">
           {done ? "チームに出しました" : "チームに出す"}
         </h2>
+        {ps && ps.projects.length > 1 && !done && (
+          <label class="shr-l">
+            <span>出す先</span>
+            <select value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}>
+              {ps.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!pv && !err && <Busy text="読み込んでいます" />}
         {pv && !done && (
           <>
@@ -99,7 +124,7 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
                 <ul>
                   {done.near.map((n) => (
                     <li key={n.id}>
-                      <a href={`#/g/item/${n.id}`} onClick={onClose}>
+                      <a href={itemHref(n.id, done.project)} onClick={onClose}>
                         {n.title}
                       </a>
                       <span class="sub">
@@ -113,18 +138,13 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
             ) : (
               <p class="sub">近いものは、まだありません</p>
             )}
-            {done.conflicts.length > 0 && (
-              <a class="btn" href="#/g/conflicts" onClick={onClose}>
-                食い違いが {done.conflicts.length} 件
-              </a>
-            )}
           </div>
         )}
         {err && <p class="err">{err}</p>}
         <div class="dlg-acts">
           {done ? (
             <>
-              <a class="btn q" href={`#/g/item/${done.id}`} onClick={onClose}>
+              <a class="btn q" href={itemHref(done.id, done.project)} onClick={onClose}>
                 棚で見る
               </a>
               <button class="btn pri" type="button" onClick={onClose}>

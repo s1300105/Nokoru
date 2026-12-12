@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template, headers } from "../api";
+import { api, BLUEPRINT, md, track, type Bp, type ConvDetail, type Link, type Note, type Part, type Template, headers, itemHref } from "../api";
 import { AskConv } from "../Importer";
 import { ShareButton } from "../Share";
 import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } from "../kinds";
@@ -160,7 +160,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
     withConv: boolean;
     warning: string;
     bp: { id: number; filled: boolean } | null;
-    team: { shared: boolean; item?: number } | null;
+    team: { shared: boolean; item?: number; project?: number } | null;
   } | null>(null);
   const [from, setFrom] = useState<Note["from"] | null>(null);
   const [err, setErr] = useState("");
@@ -506,7 +506,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         sources: number;
         warning: string;
         bp: { id: number; filled: boolean } | null;
-        team: { shared: boolean; item?: number } | null;
+        team: { shared: boolean; item?: number; project?: number } | null;
       }>(`/api/notes/${id}/save`);
       setStatus("saved");
       setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp, team: r.team });
@@ -987,7 +987,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             {savedInfo.team?.shared && (
-              <a class="btn pri" href={`#/g/item/${savedInfo.team.item}`}>
+              <a class="btn pri" href={itemHref(savedInfo.team.item!, savedInfo.team.project)}>
                 棚で見る
               </a>
             )}

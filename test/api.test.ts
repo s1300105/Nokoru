@@ -8,8 +8,9 @@ let server: Server;
 let base = "";
 const ctx = setup();
 
-const call = async <T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; json: T }> => {
-  const r = await fetch(base + url, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const call = async <T = any>(method: string, url: string, body?: unknown, project?: number): Promise<{ status: number; json: T }> => {
+  const headers: Record<string, string> = { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(project ? { "x-project": String(project) } : {}) };
+  const r = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, json: (await r.json()) as T };
 };
 
@@ -67,6 +68,21 @@ describe("API", () => {
     expect((await call("POST", "/api/data/delete-convs", { confirm: "すべて" })).json.deleted).toBe(1);
     await call("DELETE", `/api/notes/${n.id}`);
     expect((await call("GET", "/api/state")).json).toMatchObject({ convs: 0, notes: 0 });
+  });
+
+  it("プロジェクトごとに、出したものと地図が分かれる", async () => {
+    const ps = await call("GET", "/api/projects");
+    expect(ps.json.projects).toHaveLength(1);
+    expect((await call("POST", "/api/projects", { name: " " })).status).toBe(400);
+    const { json: p2 } = await call("POST", "/api/projects", { name: "家計簿アプリ" });
+    expect((await call("GET", "/api/projects", undefined, p2.id)).json.current).toBe(p2.id);
+    const c = await call("POST", "/api/convs/paste", { text: "あなた：家計簿アプリに要る機能は？\nChatGPT：入力の手軽さと、月ごとの集計です。" });
+    // 出す先を選ぶ（今のプロジェクトは 1 のまま）
+    const sh = await call("POST", "/api/group/share", { kind: "conv", id: c.json.id, to: p2.id });
+    expect(sh.json.project).toBe(p2.id);
+    expect((await call("GET", "/api/group/map", undefined, p2.id)).json.nodes).toHaveLength(1);
+    expect((await call("GET", "/api/group/map")).json.nodes).toHaveLength(0);
+    expect((await call("GET", "/api/group/shelf", undefined, p2.id)).json[0].items[0].title).toContain("家計簿");
   });
 
   it("おかしな入力には、日本語の理由を返す", async () => {

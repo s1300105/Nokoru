@@ -7,8 +7,32 @@ export const MEMBER = (() => {
     return "a";
   }
 })();
-/** サーバーに送る見出し（どのメンバーの個人のデータを使うか） */
-export const headers = (json: boolean): Record<string, string> => ({ "x-member": MEMBER, ...(json ? { "Content-Type": "application/json" } : {}) });
+/** 今のプロジェクトの番号（グループで使う。空ならサーバーが最初のプロジェクトにする） */
+export const PROJECT = (() => {
+  try {
+    return localStorage.getItem("project") ?? "";
+  } catch {
+    return "";
+  }
+})();
+/** プロジェクトを切り替える（画面を読み込み直す） */
+export function setProject(id: number, hash?: string) {
+  localStorage.setItem("project", String(id));
+  if (hash !== undefined) location.hash = hash;
+  location.reload();
+}
+export interface Project {
+  id: number;
+  name: string;
+}
+/** サーバーに送る見出し（どのメンバーの個人のデータと、どのプロジェクトを使うか） */
+export const headers = (json: boolean): Record<string, string> => ({
+  "x-member": MEMBER,
+  ...(PROJECT ? { "x-project": PROJECT } : {}),
+  ...(json ? { "Content-Type": "application/json" } : {}),
+});
+/** グループの中身へのリンク（今と違うプロジェクトなら、開いたときに切り替える） */
+export const itemHref = (id: number, project?: number) => `#/g/item/${id}${project && String(project) !== PROJECT ? `?p=${project}` : ""}`;
 
 /** サーバーとのやりとり。失敗したら、画面に出せる日本語の理由つきで投げる */
 async function call<T>(method: string, url: string, body?: unknown, raw?: Blob | ArrayBuffer): Promise<T> {

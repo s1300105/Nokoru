@@ -16,13 +16,13 @@ function team() {
     return dbs.get(m)!;
   };
   const g = group.openGroupDb(":memory:");
-  const as = (me: string): group.GCtx => ({ g, me, llm: base.llm, today: base.today, personal });
+  const as = (me: string): group.GCtx => ({ g, pid: 1, me, llm: base.llm, today: base.today, personal });
   const ctx = (me: string) => ({ db: personal(me), llm: base.llm, today: base.today });
   return { as, ctx, personal };
 }
 
 describe("グループ", () => {
-  it("出すと、ほかの人の近いもの・食い違いが見つかり、まとめる人のノートが答えになる", async () => {
+  it("出すと、ほかの人の近いものが見つかり、まとめる人のノートが答えになる", async () => {
     const t = team();
     const a = await importConv(t.ctx("a"), parsePaste("あなた：円高になると日経平均はどうなる？\nChatGPT：円高になると輸出企業の利益が減るので、日経平均は下がることが多いです。", "2026-12-01"));
     const b = await importConv(
@@ -38,19 +38,11 @@ describe("グループ", () => {
     expect(sa.near).toEqual([]);
     const sb = await group.share(t.as("b"), "conv", b.id, {});
     expect(sb.near.map((n) => n.by)).toEqual(["Aさん"]);
-    expect(sb.conflicts.length).toBe(1);
-    const [c] = group.conflictList(t.as("c"));
-    expect(c!.a.by).toBe("Aさん");
-    expect(c!.b.quote).toContain("限らない");
+    const flat = async (m: string) => (await group.shelf(t.as(m))).flatMap((c) => c.items);
 
     // 出し直しても増えない
     await group.share(t.as("a"), "conv", a.id, { memo: "合ってる？", unsure: true });
-    expect(group.shelf(t.as("c")).length).toBe(2);
-    expect(group.conflictList(t.as("c")).length).toBe(1);
-
-    // 確かめた結果
-    group.judge(t.as("c"), c!.id, "both", "条件しだい");
-    expect(group.conflictList(t.as("a"))[0]).toMatchObject({ verdict: "both", judgedBy: "Cさん" });
+    expect((await flat("c")).length).toBe(2);
 
     // C さんがまとめる → 自分のノートに下書き → 保存するとチームに出て、答えになる
     expect(() => group.writeFor(t.as("c"), sa.id)).toThrow();
@@ -58,18 +50,22 @@ describe("グループ", () => {
     expect(() => group.take(t.as("b"), sa.id, true)).toThrow(/Cさん/);
     const { id: nid } = group.writeFor(t.as("c"), sa.id);
     const n = getNote(t.personal("c"), nid)!;
-    expect(n.teamFor).toBe(`item:${sa.id}`);
+    expect(n.teamFor).toBe(`p1/item:${sa.id}`);
+    expect(group.projectOfTeamFor(n.teamFor!)).toBe(1);
     expect(n.parts.find((p) => p.kind === "none")!.label).toBe("Aさんが聞いたこと");
     // まとめが空のうちは出さない
-    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false });
+    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1 });
     updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "円高は輸出企業に逆風。でも日経平均は下がるとは限らない。" } : p)) });
     await saveNote(t.ctx("c"), nid);
     const r = await group.shareTeamNote(t.as("c"), nid);
     expect(r).toMatchObject({ shared: true });
-    const row = group.shelf(t.as("a")).find((x) => x.id === sa.id)!;
+    const row = (await flat("a")).find((x) => x.id === sa.id)!;
     expect(row).toMatchObject({ taker: "Cさん", answer: { by: "Cさん" } });
-    // まとまっていない聞いたことが上
-    expect(group.shelf(t.as("a"))[0]!.id).toBe(sb.id);
+    // 棚はカテゴリごと：近い3つは1つのカテゴリに、新しい順（まとめたノートが上）
+    const cats = await group.shelf(t.as("a"));
+    expect(cats.length).toBe(1);
+    expect(cats[0]!.items.map((x) => x.kind)).toEqual(["note", "conv", "conv"]);
+    expect(cats[0]!.items[1]!.id).toBe(sb.id);
   });
 
   it("チームの ？：近い ？ をまとめ、調べた人のノートで全員の設計図が埋まる", async () => {
@@ -78,8 +74,11 @@ describe("グループ", () => {
     const bb = await makeBlueprint(t.ctx("b"), "新しい家計簿アプリを作りたい", true);
     await group.share(t.as("a"), "note", ba.id);
     await group.share(t.as("b"), "note", bb.id);
-    expect(group.shelf(t.as("a")).map((x) => x.kind)).toEqual(["bp", "bp"]);
-    const gaps = await group.teamGaps(t.as("c"));
+    expect((await group.shelf(t.as("a"))).flatMap((c) => c.items.map((x) => x.kind))).toEqual(["bp", "bp"]);
+    const gcats = await group.teamGaps(t.as("c"));
+    // 設計図のカテゴリ（近い2つの設計図は1つ）
+    expect(gcats.length).toBe(1);
+    const gaps = gcats.flatMap((c) => c.items);
     expect(gaps.length).toBeGreaterThan(0);
     const g0 = gaps[0]!;
     expect(g0.count).toBe(2);
@@ -98,7 +97,7 @@ describe("グループ", () => {
       expect(filled.length).toBeGreaterThan(0);
       expect(filled[0]).toMatchObject({ kind: "sum", text: "調べた答え", bp: { state: "known", team: { by: "Cさん" } } });
     }
-    const after = await group.teamGaps(t.as("a"));
+    const after = (await group.teamGaps(t.as("a"))).flatMap((c) => c.items);
     expect(after.find((x) => x.ref === g0.ref)!.answer).toMatchObject({ by: "Cさん" });
   });
 });
@@ -110,7 +109,7 @@ describe("グループ：決めたこと・地図・はじめての人へ・テ�
     const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
     await group.share(t.as("a"), "note", ba.id);
     await group.share(t.as("b"), "note", bb.id);
-    const gaps = await group.teamGaps(t.as("c"));
+    const gaps = (await group.teamGaps(t.as("c"))).flatMap((c) => c.items);
     const dec = gaps.find((g) => g.kind === "decide" && g.count === 2)!;
     expect(dec).toBeTruthy();
     await group.claimGap(t.as("c"), dec.ref, true);
