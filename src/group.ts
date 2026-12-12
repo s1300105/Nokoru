@@ -423,9 +423,12 @@ export async function shareTeamNote(ctx: GCtx, noteId: number) {
   const n = getNote(ctx.personal(ctx.me), noteId);
   if (!n?.teamFor) return null;
   // 補足・反対・質問のノートは、元のものの写し（key "c"）のほかに何か書いてあれば出す。ほかは「まとめ」が要る
-  const ok = refOfTeamFor(n.teamFor).startsWith("rel:") ? n.parts.some((p) => p.key !== "c" && p.text.trim()) : n.parts.some((p) => p.kind === "sum" && p.text.trim());
-  if (!ok) return { shared: false, project: ctx.pid, need: refOfTeamFor(n.teamFor).startsWith("rel:") ? "中身" : "まとめ" };
-  const r = await share(ctx, "note", noteId, { forRef: refOfTeamFor(n.teamFor) });
+  // 「書いて出す」のノートは、何か書いてあれば出す
+  const ref = refOfTeamFor(n.teamFor);
+  const free = ref === "new" || ref.startsWith("rel:");
+  const ok = ref === "new" ? n.parts.some((p) => p.text.trim()) : free ? n.parts.some((p) => p.key !== "c" && p.text.trim()) : n.parts.some((p) => p.kind === "sum" && p.text.trim());
+  if (!ok) return { shared: false, project: ctx.pid, need: free ? "中身" : "まとめ" };
+  const r = await share(ctx, "note", noteId, ref === "new" ? {} : { forRef: ref });
   return { shared: true, item: r.id, project: ctx.pid };
 }
 
@@ -524,6 +527,14 @@ export function writeRel(ctx: GCtx, b: number, kind: unknown): { id: number } {
     links: [["c", "s", { dir: "<" }]],
   });
   db.prepare("UPDATE notes SET team_for = ? WHERE id = ?").run(`p${ctx.pid}/rel:${k}:${b}`, nid);
+  return { id: nid };
+}
+
+/** 「書いて出す」：自分の個人のデータに白紙のノートを作る（保存すると、このプロジェクトに出る） */
+export function writeNew(ctx: GCtx): { id: number } {
+  const db = ctx.personal(ctx.me);
+  const nid = createNote(db, ctx.today, { parts: [{ key: "s", kind: "sum", label: "", text: "", x: 40, y: 140, w: 340, fromConv: null }], links: [] });
+  db.prepare("UPDATE notes SET team_for = ? WHERE id = ?").run(`p${ctx.pid}/new`, nid);
   return { id: nid };
 }
 

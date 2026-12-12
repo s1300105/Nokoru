@@ -195,3 +195,20 @@ describe("グループ：補足・反対・質問と、個人とつなぐ", () =
     expect(() => group.relate(t.as("b"), sb.id, sa.id, "constructor")).toThrow();
   });
 });
+
+describe("グループ：書いて出す", () => {
+  it("白紙のノートを作り、何か書いて保存すると、そのプロジェクトに出る", async () => {
+    const t = team();
+    const { id } = group.writeNew(t.as("b"));
+    const n = getNote(t.personal("b"), id)!;
+    expect(n.teamFor).toBe("p1/new");
+    expect(await group.shareTeamNote(t.as("b"), id)).toEqual({ shared: false, project: 1, need: "中身" });
+    updateNote(t.personal("b"), id, { ...n, title: "勉強会のテーマ案", parts: n.parts.map((p) => ({ ...p, text: "次回は為替を取り上げたい。" })) });
+    const r = await group.shareTeamNote(t.as("b"), id);
+    expect(r).toMatchObject({ shared: true, project: 1 });
+    const d = group.itemDetail(t.as("a"), r!.item!);
+    expect(d).toMatchObject({ kind: "note", by: "Bさん", title: "勉強会のテーマ案", answers: null });
+    // 保存し直すと、同じ写しが新しくなる（二重に出ない）
+    expect((await group.shareTeamNote(t.as("b"), id))!.item).toBe(r!.item);
+  });
+});

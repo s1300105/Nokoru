@@ -484,6 +484,7 @@ export async function createApp(deps: AppDeps) {
   // 補足・反対・質問：出したものから選んでつなぐ・新しく書く・外す
   app.get("/api/group/items/:id/candidates", (req, res) => void res.json(group.relCandidates(gctx(), num(req.params.id))));
   app.post("/api/group/items/:id/rel", (req, res) => void res.json(group.relate(gctx(), num(req.body?.from), num(req.params.id), req.body?.kind)));
+  app.post("/api/group/write", (_req, res) => void res.json(group.writeNew(gctx())));
   app.post("/api/group/items/:id/rel/write", (req, res) => void res.json(group.writeRel(gctx(), num(req.params.id), req.body?.kind)));
   app.delete("/api/group/rels/:id", (req, res) => void res.json(group.unrelate(gctx(), num(req.params.id))));
   // 個人とつなぐ：どのプロジェクトのものも合わせる

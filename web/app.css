@@ -380,3 +380,4 @@ a.shd:hover{background:#ECE7DC}
 .dlg.ext .ext-l{margin:0;padding-left:1.4em;display:flex;flex-direction:column;gap:10px;line-height:1.7}
 .dlg.ext .ext-l li .tipw{display:inline-flex;margin-left:6px;vertical-align:middle}
 .dlg.ext code{padding:1px 5px;border-radius:4px;background:#EFEBE2;font-size:13px}
+.s-group .gtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

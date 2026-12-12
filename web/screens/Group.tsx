@@ -281,7 +281,14 @@ export function Shelf() {
       ))
     ),
     undefined,
-    data.length > 0 && tools,
+    <div class="gtools">
+      <Tip text="ノートを書く。保存すると、このプロジェクトに出る">
+        <button class="btn pri" type="button" onClick={() => run(async () => go(`#/page/${(await api.post<{ id: number }>("/api/group/write")).id}`))}>
+          書いて出す
+        </button>
+      </Tip>
+      {data.length > 0 && tools}
+    </div>,
   );
 }
 
