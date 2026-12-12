@@ -75,7 +75,7 @@ const MIGRATIONS = [
   );
   `,
   `
-  -- 決めたこと：設計図の「決めること」が埋まったとき、誰が・いつ・何を根拠に決めたか
+  -- 決めたこと（今は使っていない。前の版のデータのため表だけ残す）
   CREATE TABLE decisions (
     id INTEGER PRIMARY KEY,
     item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,  -- 設計図
@@ -314,7 +314,6 @@ export async function share(ctx: GCtx, kind: "conv" | "note", srcId: number, opt
     );
   }
   if (opts.forRef) await answerRef(ctx, opts.forRef, id);
-  if (s.kind === "bp") recordDecisions(ctx, id);
   const near = nearItems(g, id, emb!, (r) => r.by !== me);
   return { id, near, project: ctx.pid };
 }
@@ -723,7 +722,6 @@ async function fillGap(ctx: GCtx, ref: string, noteItem: number) {
     const parts = bp.parts.map((x) =>
       x.key === key ? { ...x, kind: "sum", label: "", text: sum, bp: { state: "known" as const, need, ...(p.bp!.kind ? { kind: p.bp!.kind } : {}), team: { by: nameOf(n.by), item: noteItem } } } : x,
     );
-    if (p.bp!.kind === "decide") saveDecision(g, { item: itemId, key, need, text: sum, by: ctx.me, day: ctx.today, basisItem: noteItem, basisTitle: n.title });
     // 点線（まだ）だった線を実線にする
     const links = bp.links.map((l) => {
       if (l[0] !== key || !l[2]?.dash) return l;
@@ -732,53 +730,6 @@ async function fillGap(ctx: GCtx, ref: string, noteItem: number) {
     });
     updateNote(db, bp.id, { title: bp.title, template: bp.template, sideConv: bp.sideConv, parts, links });
   }
-}
-
-/* ───────── 決めたこと ───────── */
-
-const idOfName = (name: string) => MEMBERS.find((m) => m.name === name)?.id;
-
-function saveDecision(g: GDB, d: { item: number; key: string; need: string; text: string; by: string; day: string; basisItem: number | null; basisTitle: string }) {
-  // 決めた日は、決めたことが変わったときだけ新しくする
-  g.prepare(
-    `INSERT INTO decisions(item, part_key, need, text, by, day, basis_item, basis_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(item, part_key) DO UPDATE SET day = CASE WHEN decisions.text != excluded.text THEN excluded.day ELSE decisions.day END,
-       need = excluded.need, text = excluded.text, by = excluded.by, basis_item = excluded.basis_item, basis_title = excluded.basis_title`,
-  ).run(d.item, d.key, d.need, d.text, d.by, d.day, d.basisItem, d.basisTitle);
-}
-
-/** 出された設計図の「決めること」のうち、使えるになっているものを記録する（自分のノートで埋めたもの・チームのノートで埋まったもの） */
-function recordDecisions(ctx: GCtx, id: number) {
-  const r = item(ctx.g, id)!;
-  for (const p of (JSON.parse(r.body) as NoteBody).parts) {
-    const b = p.bp;
-    if (!b || b.kind !== "decide" || b.state !== "known") continue;
-    const basis = b.team
-      ? { item: b.team.item, title: item(ctx.g, b.team.item)?.title ?? "", by: idOfName(b.team.by) ?? r.by }
-      : b.src
-        ? {
-            item: (ctx.g.prepare("SELECT id FROM items WHERE by = ? AND kind = 'note' AND src = ?").get(r.by, b.src.note) as { id: number } | undefined)?.id ?? null,
-            title: b.src.title,
-            by: r.by,
-          }
-        : { item: null, title: "", by: r.by };
-    saveDecision(ctx.g, { item: id, key: p.key, need: b.need, text: p.text, by: basis.by, day: ctx.today, basisItem: basis.item, basisTitle: basis.title });
-  }
-}
-
-export function decisionList(ctx: GCtx, since = "") {
-  const rows = ctx.g
-    .prepare("SELECT d.*, i.title q FROM decisions d JOIN items i ON i.id = d.item WHERE d.day >= ? ORDER BY d.day DESC, d.id DESC")
-    .all(since) as { id: number; item: number; q: string; need: string; text: string; by: string; day: string; basis_item: number | null; basis_title: string }[];
-  return rows.map((d) => ({
-    id: d.id,
-    bp: { id: d.item, title: d.q },
-    need: d.need,
-    text: d.text,
-    by: nameOf(d.by),
-    day: d.day,
-    basis: d.basis_item || d.basis_title ? { id: d.basis_item, title: d.basis_title } : null,
-  }));
 }
 
 /* ───────── 共有の地図 ───────── */
@@ -818,7 +769,7 @@ async function categories(rows: ItemRow[]) {
   return out;
 }
 
-/** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる（設計図は「チームの？」と「決めたこと」で見る） */
+/** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる（設計図は「チームの？」と共有の棚で見る） */
 export function teamMap(ctx: GCtx) {
   const rows = ctx.g.prepare("SELECT * FROM items WHERE kind != 'bp'").all() as ItemRow[];
   const ids = new Set(rows.map((r) => r.id));

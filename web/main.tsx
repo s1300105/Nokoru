@@ -16,7 +16,7 @@ import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
 import { Gaps, Item, Shelf } from "./screens/Group";
-import { Decisions, TeamTest } from "./screens/Group2";
+import { TeamTest } from "./screens/Group2";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -35,7 +35,6 @@ const NAV_G: [string, string, string][] = [
   ["g", "共有の地図", "#/g"],
   ["g/shelf", "共有の棚", "#/g/shelf"],
   ["g/gaps", "チームの？", "#/g/gaps"],
-  ["g/decisions", "決めたこと", "#/g/decisions"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
@@ -167,7 +166,7 @@ function App() {
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
   // グループのホームは共有の地図（個人の地図と同じ見た目）
-  const teamHome = at === "g" && !["item", "shelf", "gaps", "decisions", "test", "week"].includes(route.path[1] ?? "");
+  const teamHome = at === "g" && !["item", "shelf", "gaps", "test"].includes(route.path[1] ?? "");
   // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
   const [bpOpen, setBpOpen] = useState<number | null>(null);
   const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
@@ -228,7 +227,6 @@ function App() {
         item: <Item route={route} />,
         shelf: <Shelf />,
         gaps: <Gaps />,
-        decisions: <Decisions />,
         test: <TeamTest route={route} />,
       }[route.path[1] ?? ""] ?? <Home key="team" route={route} team />;
       break;

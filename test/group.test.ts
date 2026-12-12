@@ -102,8 +102,8 @@ describe("グループ", () => {
   });
 });
 
-describe("グループ：決めたこと・地図・テスト", () => {
-  it("決めることが埋まると記録され、地図・テストに出る", async () => {
+describe("グループ：決めること・地図・テスト", () => {
+  it("チームで決めることが埋まると、出した人の設計図に入る。地図・テスト", async () => {
     const t = team();
     const ba = await makeBlueprint(t.ctx("a"), "チームの勉強会の進め方を決めたい", true);
     const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
@@ -118,13 +118,11 @@ describe("グループ：決めたこと・地図・テスト", () => {
     updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "週1回、30分で回す。" } : p)) });
     await group.shareTeamNote(t.as("c"), nid);
 
-    // 決めたこと：2人の設計図それぞれに、C さんのノートを根拠に
-    const ds = group.decisionList(t.as("a"));
-    expect(ds.length).toBe(2);
-    expect(ds[0]).toMatchObject({ text: "週1回、30分で回す。", by: "Cさん", basis: { title: dec.text } });
-    // 埋まったあとも「決めること」の印が残る
-    const part = getNote(t.personal("a"), ba.id)!.parts.find((p) => p.bp?.team)!;
-    expect(part.bp!.kind).toBe("decide");
+    // 2人の設計図それぞれに C さんのまとめが入り、「決めること」の印が残る
+    for (const [m, id] of [["a", ba.id], ["b", bb.id]] as const) {
+      const part = getNote(t.personal(m), id)!.parts.find((p) => p.bp?.team)!;
+      expect(part).toMatchObject({ text: "週1回、30分で回す。", bp: { kind: "decide", state: "known", team: { by: "Cさん" } } });
+    }
 
     // 共有の地図：設計図は出さず、聞いたこととノートだけ
     const m = group.teamMap(t.as("a"));

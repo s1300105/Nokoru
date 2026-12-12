@@ -4,54 +4,11 @@ import { go, type Route } from "../route";
 import { Busy, Tip, toast } from "../ui";
 import { frame, run, useLoad } from "./Group";
 
-/** グループの画面（つづき）：決めたこと・チームのテスト */
+/** グループの画面（つづき）：チームのテスト */
 
 interface Ref {
   id: number;
   title: string;
-}
-
-/* ───────── 決めたこと ───────── */
-interface Decision {
-  id: number;
-  bp: Ref;
-  need: string;
-  text: string;
-  by: string;
-  day: string;
-  basis: { id: number | null; title: string } | null;
-}
-
-function DecisionList({ ds }: { ds: Decision[] }) {
-  return (
-    <ul class="gl">
-      {ds.map((d) => (
-        <li key={d.id}>
-          <div class="gt">
-            <span class="gm">
-              <a href={`#/g/item/${d.bp.id}`}>{d.bp.title}</a>・{d.need}
-            </span>
-            <span class="gtx">{d.text}</span>
-            <span class="gm">
-              {d.by}・{md(d.day)}
-              {d.basis && (
-                <>
-                  ・根拠 {d.basis.id ? <a href={`#/g/item/${d.basis.id}`}>{d.basis.title}</a> : d.basis.title}
-                </>
-              )}
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function Decisions() {
-  const { data, err } = useLoad<Decision[]>("/api/group/decisions");
-  if (err) return frame("決めたこと", <p class="err">{err}</p>);
-  if (!data) return frame("決めたこと", <Busy text="読み込んでいます" />);
-  return frame("決めたこと", data.length ? <DecisionList ds={data} /> : <p class="sub">設計図の「決めること」が埋まると、ここに残ります</p>);
 }
 
 /* ───────── チームのノートでテスト ───────── */

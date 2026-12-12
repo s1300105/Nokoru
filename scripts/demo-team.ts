@@ -8,7 +8,7 @@
  * - もう誰かが聞いています（近いもの）
  * - 共有の棚：まとめたもの・まとめ中のもの・まだ誰もまとめていないもの
  * - チームの ？：調べて埋まったもの・調べているもの・まだのもの
- * - 決めたこと：チームの ？ で埋まったもの、自分のノートで埋めたもの
+ * - 設計図の「決めること」：チームの ？ で埋まったもの、自分のノートで埋めたもの
  * - 2つめのプロジェクト（家計簿アプリ）：お金の聞いたことと、家計簿アプリの設計図（seedProject2）
  */
 import { addDays, nowIso } from "../src/config.js";
@@ -167,7 +167,7 @@ export async function seedTeam(o: {
   /* ───── チームの ？：調べて埋める・調べている ───── */
   const gaps = async () => (await group.teamGaps(as("a", 0))).flatMap((c) => c.items);
   const gapOf = async (text: string) => (await gaps()).find((x) => x.text === text && x.count > 1 && !x.taker);
-  // C さんが、勉強会の「何をいちばん大事にする？」を調べて決めた（決めたことに残る）
+  // C さんが、勉強会の「何をいちばん大事にする？」を調べて決めた
   const dec = await gapOf("何をいちばん大事にする？");
   if (dec) {
     await group.claimGap(as("c", 2), dec.ref, true);
@@ -183,7 +183,7 @@ export async function seedTeam(o: {
   const open = await gapOf("うまくいかないのはどんなとき？");
   if (open) await group.claimGap(as("a", 1), open.ref, true);
 
-  /* ───── 決めたこと：A さんが自分のノートで経費精算の「決めること」を埋め、設計図を出し直す ───── */
+  /* ───── 決めること：A さんが自分のノートで経費精算の「決めること」を埋め、設計図を出し直す ───── */
   const ex = bps.get("経費精算のツールを決めたい")!;
   const exKey = getNote(personal("a"), ex)!.parts.find((p) => p.bp?.kind === "decide" && p.bp.state !== "known")?.key;
   if (exKey) {

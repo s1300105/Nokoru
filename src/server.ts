@@ -501,7 +501,6 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/group/gaps/write", async (req, res) => void res.json(await group.writeGap(gctx(), str(req.body?.ref, "？"))));
 
   app.get("/api/group/map", (_req, res) => void res.json(group.teamMap(gctx())));
-  app.get("/api/group/decisions", (_req, res) => void res.json(group.decisionList(gctx())));
   app.post("/api/group/tests", async (req, res) => {
     const ids = Array.isArray(req.body?.items) ? (req.body.items as unknown[]).map(num) : [];
     res.json(await group.startTeamQuiz(gctx(), ids));

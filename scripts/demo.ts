@@ -150,7 +150,7 @@ await seedProject2({ g: gdbOf(p2), pid: p2, personal, llm, day0 });
 for (const pid of [p1, p2]) {
   const n = (await group.shelf(as("a", pid))).reduce((k, c) => k + c.items.length, 0);
   const gaps = (await group.teamGaps(as("a", pid))).reduce((k, c) => k + c.items.length, 0);
-  console.log(`  プロジェクト「${group.listProjects(pdb).find((p) => p.id === pid)!.name}」：出したもの ${n} 件、チームの？ ${gaps} か所、決めたこと ${group.decisionList(as("a", pid)).length} 件`);
+  console.log(`  プロジェクト「${group.listProjects(pdb).find((p) => p.id === pid)!.name}」：出したもの ${n} 件、チームの？ ${gaps} か所`);
 }
 
 const app = await createApp({ db, llm, today: () => day0, projects: pdb, group: gdbOf, personal });
