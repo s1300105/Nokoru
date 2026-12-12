@@ -1,7 +1,7 @@
 // ボタンを押したとき：開いているページから会話を読み取り、Wakeline に送る。
 // 文を選んでいれば、選んだ文だけを送る。
 
-const DEFAULTS = { base: "http://localhost:3000", member: "" };
+const DEFAULTS = { base: "http://localhost:3000", key: "" };
 
 // ページの中で動く。外の変数は使えない
 function extract() {
@@ -50,10 +50,10 @@ chrome.action.onClicked.addListener(async (tab) => {
       await chrome.action.setTitle({ tabId, title: "送るものが見つかりません。送りたい文を選んでから押してください。" });
       return;
     }
-    const { base, member } = await chrome.storage.sync.get(DEFAULTS);
+    const { base, key } = await chrome.storage.sync.get(DEFAULTS);
     const r = await fetch(`${base.replace(/\/+$/, "")}/api/convs/capture`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...(member ? { "x-member": member } : {}) },
+      headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify(got.turns.length ? { turns: got.turns, title: got.title, url: got.url, ai: got.ai } : { text: got.text, title: got.title }),
     });
     const body = await r.json().catch(() => ({}));
@@ -63,6 +63,6 @@ chrome.action.onClicked.addListener(async (tab) => {
     await chrome.action.setTitle({ tabId, title: `Wakeline：${msg}` });
   } catch (e) {
     await badge(tabId, "!", "#b3261e");
-    await chrome.action.setTitle({ tabId, title: `Wakeline：${e.message || e}（設定の送り先を確かめてください）` });
+    await chrome.action.setTitle({ tabId, title: `Wakeline：${e.message || e}（設定の送り先と鍵を確かめてください）` });
   }
 });

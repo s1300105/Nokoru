@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, setProject, type Project } from "./api";
+import { InviteDialog } from "./Login";
 import { Tip, toast } from "./ui";
 
 /** グループのホームに置く、プロジェクトの切り替え（と、新しいプロジェクトを作る） */
 export function ProjectSwitch() {
-  const [data, setData] = useState<{ current: number; projects: Project[] } | null>(null);
+  const [data, setData] = useState<{ current: number; projects: Project[]; auth?: boolean } | null>(null);
+  const [inv, setInv] = useState(false);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     api
-      .get<{ current: number; projects: Project[] }>("/api/projects")
+      .get<{ current: number; projects: Project[]; auth?: boolean }>("/api/projects")
       .then(setData)
       .catch((e: Error) => toast(e.message));
   }, []);
@@ -61,6 +63,19 @@ export function ProjectSwitch() {
               {p.name}
             </button>
           ))}
+          {data.auth && cur && (
+            <button
+              type="button"
+              role="menuitem"
+              class="an"
+              onClick={() => {
+                setOpen(false);
+                setInv(true);
+              }}
+            >
+              招待リンク
+            </button>
+          )}
           {adding ? (
             <form
               class="pjf"
@@ -81,6 +96,7 @@ export function ProjectSwitch() {
           )}
         </div>
       )}
+      {inv && cur && <InviteDialog project={cur.id} name={cur.name} onClose={() => setInv(false)} />}
     </div>
   );
 }

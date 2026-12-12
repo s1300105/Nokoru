@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { addDays, nowIso } from "./config.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -19,19 +20,21 @@ import { BLUEPRINT, createNote, deleteNote, getNote, kindName, updateNote, type 
  *   - 共有の棚：出されたもの。カテゴリ（地図の円と同じまとまり）ごとに、新しい順。「私がまとめる」
  *   - もう誰かが聞いています：出したとき、ほかの人が出した近いものを知らせる（埋め込みの近さだけ）
  *   - チームの ？：みんなの問いの設計図の ？ を集める。「私が調べる」と名乗った人のノートで、全員の ？ が埋まる
- * ログインとクラウドはまだない。開発用に、メンバー（A・B・C さん）を画面で切り替える。
+ * ログインして使う（src/auth.ts）。試しのデータ（npm run demo）では、メンバー（A・B・C さん）を画面で切り替える。
  */
 
 export type GDB = Database.Database;
 
-/** 開発用のメンバー（ログインができたら、本当のメンバーに置き換える） */
+/** ログインせずに使うときのメンバー（試しのデータ・試験用） */
 export const MEMBERS = [
   { id: "a", name: "Aさん" },
   { id: "b", name: "Bさん" },
   { id: "c", name: "Cさん" },
 ] as const;
 export const isMember = (v: unknown): v is string => MEMBERS.some((m) => m.id === v);
-const nameOf = (id: string | null | undefined) => MEMBERS.find((m) => m.id === id)?.name ?? "";
+/** ログインして使うとき：メンバーの名前の引き方（サーバーがリクエストごとに渡す） */
+export const names = new AsyncLocalStorage<(id: string) => string | undefined>();
+const nameOf = (id: string | null | undefined) => (id ? names.getStore()?.(id) : undefined) ?? MEMBERS.find((m) => m.id === id)?.name ?? "";
 
 const MIGRATIONS = [
   `
@@ -133,6 +136,42 @@ const PROJECT_MIGRATIONS = [
   CREATE TABLE projects (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
+  `
+  -- ログイン：使う人（member は個人のデータの名前。最初の人は "a"＝前からのデータ）
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    pass_hash TEXT NOT NULL,
+    member TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+  -- ログインしている印（クッキーの中身そのものは置かず、ハッシュだけ）
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires TEXT NOT NULL
+  );
+  -- プロジェクトに入っている人
+  CREATE TABLE project_members (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, user_id)
+  );
+  -- 招待リンク（プロジェクトごとに1つ。作り直すと前のリンクは使えなくなる）
+  CREATE TABLE invites (
+    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  -- ブラウザの拡張の鍵（1人1つ。ハッシュだけ置く）
+  CREATE TABLE api_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL
   );
   `,

@@ -1,12 +1,25 @@
-/** 開発用：今のメンバー（A・B・C さん）。ログインができたら置き換える */
+/** 今のメンバー（ログインした人の個人のデータの名前。試しのデータでは A・B・C さん） */
 export const MEMBER = (() => {
   try {
-    const m = localStorage.getItem("member");
-    return m === "b" || m === "c" ? m : "a";
+    const m = localStorage.getItem("member") ?? "";
+    return /^[a-z0-9]{1,20}$/.test(m) ? m : "a";
   } catch {
     return "a";
   }
 })();
+/** ログインしている人（ログインなしで使うときは null） */
+export interface Me {
+  auth: boolean;
+  user: { name: string; email: string } | null;
+  member: string;
+  projects: number;
+  extKey: boolean;
+}
+/** 起動したときに読んだ、ログインしている人 */
+export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false };
+export const setMe = (m: Me) => {
+  ME = m;
+};
 /** 今のプロジェクトの番号（グループで使う。空ならサーバーが最初のプロジェクトにする） */
 export const PROJECT = (() => {
   try {
@@ -47,6 +60,8 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob |
     throw new Error("Wakeline のサーバーにつながりません。起動しているか確かめてください。");
   }
   const data = await res.json().catch(() => null);
+  // ログインが切れたら、読み込み直してログインの画面へ
+  if (res.status === 401 && !url.startsWith("/api/auth/")) location.reload();
   if (!res.ok) throw new Error((data && (data as { error?: string }).error) || `うまくいきませんでした（${res.status}）`);
   return data as T;
 }

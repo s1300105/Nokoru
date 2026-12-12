@@ -1,0 +1,217 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { nowIso } from "./config.js";
+import type { GDB } from "./group.js";
+import { UserError } from "./map.js";
+
+/**
+ * ログイン：メールとパスワード。プロジェクトには招待リンクで入る。
+ *   - パスワードは scrypt でハッシュにして置く（N=2^17, r=8, p=1。OWASP の Password Storage Cheat Sheet の最小値）
+ *   - ログインの印はクッキー（httpOnly・SameSite=Lax）。データには印のハッシュだけを置く
+ *   - ブラウザの拡張は「拡張の鍵」で送る（Authorization: Bearer）
+ * データはプロジェクトの一覧と同じファイル（group.openProjectsDb）に置く。
+ */
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  member: string;
+}
+
+const COST = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 } satisfies ScryptOptions;
+const KEYLEN = 64;
+export const SESSION_DAYS = 30;
+export const COOKIE = "wl_session";
+
+const derive = (password: string, salt: Buffer, o: { N: number; r: number; p: number }) =>
+  new Promise<Buffer>((ok, ng) => scrypt(password.normalize("NFKC"), salt, KEYLEN, { ...o, maxmem: COST.maxmem }, (e, k) => (e ? ng(e) : ok(k))));
+
+/** "scrypt$N$r$p$salt$hash"（salt と hash は base64） */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const key = await derive(password, salt, COST);
+  return ["scrypt", COST.N, COST.r, COST.p, salt.toString("base64"), key.toString("base64")].join("$");
+}
+
+export async function checkPassword(password: string, stored: string): Promise<boolean> {
+  const [alg, n, r, p, salt, hash] = stored.split("$");
+  if (alg !== "scrypt" || !salt || !hash) return false;
+  const want = Buffer.from(hash, "base64");
+  const got = await derive(password, Buffer.from(salt, "base64"), { N: Number(n), r: Number(r), p: Number(p) });
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/** メールがない人でも同じだけ時間をかける（あるかないかを時間で見分けられないように） */
+let dummy: Promise<string> | null = null;
+
+const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+const token = () => randomBytes(32).toString("base64url");
+
+const userCols = "id, email, name, member";
+
+/* ───────── 登録・ログイン ───────── */
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function cleanEmail(v: unknown) {
+  const e = String(v ?? "").trim().toLowerCase();
+  if (!EMAIL.test(e) || e.length > 200) throw new UserError("メールアドレスを確かめてください。");
+  return e;
+}
+
+function cleanPassword(v: unknown) {
+  const p = String(v ?? "");
+  if (p.length < 8) throw new UserError("パスワードは8文字以上にしてください。");
+  if (p.length > 200) throw new UserError("パスワードは200文字までにしてください。");
+  return p;
+}
+
+export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }): Promise<User> {
+  const email = cleanEmail(input.email);
+  const name = String(input.name ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/さん$/, "");
+  if (!name) throw new UserError("名前を入れてください。");
+  if (name.length > 30) throw new UserError("名前は30文字までにしてください。");
+  const password = cleanPassword(input.password);
+  if (p.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+  const hash = await hashPassword(password);
+  return p.transaction(() => {
+    if (p.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+    const first = !p.prepare("SELECT 1 FROM users").get();
+    const id = Number(p.prepare("INSERT INTO users(email, name, pass_hash, member, created_at) VALUES (?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, nowIso()).lastInsertRowid);
+    // 最初の人は、前からのデータ（A さん）と、まだ誰もいないプロジェクトを引き継ぐ
+    const member = first ? "a" : `u${id}`;
+    p.prepare("UPDATE users SET member = ? WHERE id = ?").run(member, id);
+    if (first) p.prepare("INSERT INTO project_members(project_id, user_id) SELECT id, ? FROM projects WHERE id NOT IN (SELECT project_id FROM project_members)").run(id);
+    return { id, email, name, member };
+  })();
+}
+
+/** 間違いが続いたら、しばらく受け付けない（メールアドレスごと） */
+const fails = new Map<string, { n: number; until: number }>();
+const MAX_FAILS = 5;
+const LOCK_MS = 10 * 60 * 1000;
+
+export async function login(p: GDB, input: { email?: unknown; password?: unknown }): Promise<User> {
+  const email = String(input.email ?? "").trim().toLowerCase();
+  const password = String(input.password ?? "");
+  const f = fails.get(email);
+  if (f && f.n >= MAX_FAILS && f.until > Date.now()) throw new UserError("何度も間違えたので、10分ほどしてからお試しください。");
+  const row = p.prepare(`SELECT ${userCols}, pass_hash FROM users WHERE email = ?`).get(email) as (User & { pass_hash: string }) | undefined;
+  const ok = row ? await checkPassword(password, row.pass_hash) : (await checkPassword(password, await (dummy ??= hashPassword("dummy-password"))), false);
+  if (!row || !ok) {
+    const n = f && f.until > Date.now() ? f.n + 1 : 1;
+    if (fails.size > 10_000) for (const [k, v] of fails) if (v.until <= Date.now()) fails.delete(k);
+    fails.set(email, { n, until: Date.now() + LOCK_MS });
+    throw new UserError("メールアドレスかパスワードが違います。");
+  }
+  fails.delete(email);
+  const { pass_hash: _, ...user } = row;
+  return user;
+}
+
+/* ───────── ログインの印（セッション） ───────── */
+
+export function startSession(p: GDB, userId: number): { token: string; maxAge: number } {
+  const t = token();
+  const maxAge = SESSION_DAYS * 24 * 60 * 60 * 1000;
+  p.prepare("DELETE FROM sessions WHERE expires <= ?").run(nowIso());
+  p.prepare("INSERT INTO sessions(token_hash, user_id, expires) VALUES (?, ?, ?)").run(sha(t), userId, new Date(Date.now() + maxAge).toISOString());
+  return { token: t, maxAge };
+}
+
+export function endSession(p: GDB, t: string) {
+  p.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(t));
+}
+
+export function sessionUser(p: GDB, t: string): User | null {
+  if (!t) return null;
+  return (
+    (p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?`).get(sha(t), nowIso()) as
+      | User
+      | undefined) ?? null
+  );
+}
+
+/** クッキーの見出しから、1つの値を取り出す */
+export function readCookie(header: string | undefined, name: string): string {
+  for (const part of (header ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(i + 1).trim());
+      } catch {
+        return "";
+      }
+    }
+  }
+  return "";
+}
+
+/* ───────── 拡張の鍵 ───────── */
+
+/** 新しい鍵を作る（前の鍵は使えなくなる）。鍵そのものはこのときだけ返す */
+export function newApiToken(p: GDB, userId: number): string {
+  const t = `wl_${token()}`;
+  p.prepare("INSERT INTO api_tokens(token_hash, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at").run(
+    sha(t),
+    userId,
+    nowIso(),
+  );
+  return t;
+}
+
+export function tokenUser(p: GDB, t: string): User | null {
+  if (!t) return null;
+  return (p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM api_tokens k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?`).get(sha(t)) as User | undefined) ?? null;
+}
+
+export const hasApiToken = (p: GDB, userId: number) => !!p.prepare("SELECT 1 FROM api_tokens WHERE user_id = ?").get(userId);
+
+/* ───────── プロジェクトのメンバーと招待 ───────── */
+
+export function projectsOf(p: GDB, userId: number) {
+  return p.prepare("SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.id").all(userId) as { id: number; name: string }[];
+}
+
+export function addMember(p: GDB, projectId: number, userId: number) {
+  p.prepare("INSERT OR IGNORE INTO project_members(project_id, user_id) VALUES (?, ?)").run(projectId, userId);
+}
+
+export function projectMembers(p: GDB, projectId: number) {
+  return p.prepare("SELECT u.name FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY u.id").all(projectId) as { name: string }[];
+}
+
+/** 招待リンクの印。なければ作る。again なら作り直す（前のリンクは使えなくなる） */
+export function invite(p: GDB, projectId: number, userId: number, again = false): string {
+  const had = p.prepare("SELECT token FROM invites WHERE project_id = ?").get(projectId) as { token: string } | undefined;
+  if (had && !again) return had.token;
+  const t = token();
+  p.prepare("INSERT INTO invites(project_id, token, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET token = excluded.token, created_by = excluded.created_by, created_at = excluded.created_at").run(
+    projectId,
+    t,
+    userId,
+    nowIso(),
+  );
+  return t;
+}
+
+export function inviteOf(p: GDB, t: string) {
+  const r = p.prepare("SELECT p.id, p.name FROM invites i JOIN projects p ON p.id = i.project_id WHERE i.token = ?").get(String(t)) as { id: number; name: string } | undefined;
+  if (!r) throw new UserError("この招待リンクは使えません。新しいリンクをもらってください。");
+  return r;
+}
+
+/** ログインして使う人の、個人のデータの名前（起動したときに、続きの取り込みを再開するため） */
+export const allMembers = (p: GDB) => (p.prepare("SELECT member FROM users ORDER BY id").all() as { member: string }[]).map((r) => r.member);
+
+/** 名前の引き方（グループの「〜さん」） */
+export const nameResolver = (p: GDB) => {
+  const q = p.prepare("SELECT name FROM users WHERE member = ?");
+  return (member: string) => {
+    const r = q.get(member) as { name: string } | undefined;
+    return r ? `${r.name}さん` : undefined;
+  };
+};

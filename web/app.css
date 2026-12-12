@@ -381,3 +381,26 @@ a.shd:hover{background:#ECE7DC}
 .dlg.ext .ext-l li .tipw{display:inline-flex;margin-left:6px;vertical-align:middle}
 .dlg.ext code{padding:1px 5px;border-radius:4px;background:#EFEBE2;font-size:13px}
 .s-group .gtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* ログイン */
+.login{min-height:100vh;display:grid;place-items:center;padding:16px;box-sizing:border-box;background:#F6F3EC}
+.login-b{display:flex;flex-direction:column;gap:12px;width:min(360px,100%);padding:22px 20px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;box-sizing:border-box}
+.login-b .ws{margin:0 0 4px;padding:0}
+.login-b .sub{margin:0}
+.login-b input{min-height:40px;padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FFF;font:inherit;font-size:15px}
+.login-b .btn.pri{min-height:40px;justify-content:center}
+.login-t{display:flex;gap:2px;padding:3px;border-radius:999px;background:#EFEBE2}
+.login-t button{flex:1;min-height:32px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:14px;color:#5E594F;cursor:pointer}
+.login-t button[aria-pressed=true]{background:#26231E;color:#F6F3EC}
+.login-b .err{margin:0}
+/* 招待リンク・拡張の鍵 */
+.dlg.inv .inv-l,.dlg.ext .ext-k input{width:100%;min-height:36px;padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FFF;font:inherit;font-size:13px;box-sizing:border-box}
+.dlg.inv .sub,.dlg.inv .inv-m{margin:0}
+.dlg.inv .inv-m{font-size:13px;color:#5E594F}
+.dlg.inv .dlg-acts{flex-wrap:wrap}
+.dlg.ext .ext-k{display:flex;gap:6px;align-items:center;margin-top:4px}
+.dlg.ext .ext-k input{flex:1;min-width:0}
+/* サイドバーの下：ログインしている人 */
+.side .who{display:flex;align-items:center;gap:4px;margin-top:6px;padding-top:6px;border-top:1px solid #E4DFD3}
+.side .who-n{flex:1;min-width:0;padding:0 10px;font-size:13px;color:#5E594F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .who-o{width:auto;flex:none;font-size:13px}
+@media(max-width:720px){.side .who{margin:0;padding:0;border:0;flex:none}.side .who-n{display:none}}

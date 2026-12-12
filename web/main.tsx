@@ -2,7 +2,8 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
-import { api, MEMBER, PROJECT, setProject, track } from "./api";
+import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
+import { Join, Login, NoProject, Who } from "./Login";
 import { Brief } from "./screens/Brief";
 import { Compare } from "./screens/Compare";
 import { Home } from "./screens/Home";
@@ -38,7 +39,7 @@ const NAV_G: [string, string, string][] = [
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
-/** 開発用：個人とグループ、メンバー（A・B・C さん）をすぐ切り替える。ログインができたら外す */
+/** 個人とグループを切り替える。ログインせずに使うとき（試しのデータ）は、メンバー（A・B・C さん）も */
 function Dev({ group }: { group: boolean }) {
   return (
     <div class="dev" aria-label="切り替え（開発用）" role="group">
@@ -54,7 +55,7 @@ function Dev({ group }: { group: boolean }) {
           </button>
         </Tip>
       </div>
-      <div class="sg">
+      {!ME.auth && <div class="sg">
         {MEMBERS.map((m) => (
           <Tip key={m} text={`${m.toUpperCase()}さんとして使う（開発用）`} down>
             <button
@@ -71,7 +72,7 @@ function Dev({ group }: { group: boolean }) {
             </button>
           </Tip>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -87,6 +88,7 @@ const SKIN: Record<string, string> = {
   parts: "notes",
   convs: "inbox",
   share: "notes",
+  join: "notes",
   compare: "compare",
   themes: "brief",
   ask: "analysis",
@@ -124,6 +126,7 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
       <button class="si fb" type="button" onClick={onFeedback}>
         <span>ご意見を送る</span>
       </button>
+      <Who />
     </aside>
   );
 }
@@ -166,7 +169,7 @@ function App() {
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
   // グループのホームは共有の地図（個人の地図と同じ見た目）
-  const teamHome = at === "g" && !["item", "shelf", "gaps", "test"].includes(route.path[1] ?? "");
+  const teamHome = at === "g" && !(ME.auth && !ME.projects) && !["item", "shelf", "gaps", "test"].includes(route.path[1] ?? "");
   // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
   const [bpOpen, setBpOpen] = useState<number | null>(null);
   const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
@@ -222,8 +225,11 @@ function App() {
     case "share":
       screen = <Receive route={route} />;
       break;
+    case "join":
+      screen = <Join route={route} />;
+      break;
     case "g":
-      screen = {
+      screen = ME.auth && !ME.projects ? <NoProject /> : {
         item: <Item route={route} />,
         shelf: <Shelf />,
         gaps: <Gaps />,
@@ -234,7 +240,7 @@ function App() {
       screen = <Home route={route} />;
   }
   return (
-    <div class={`app s-${teamHome ? "home" : (SKIN[at] ?? "home")}`}>
+    <div class={`app s-${teamHome ? "home" : at === "g" && ME.auth && !ME.projects ? "notes" : (SKIN[at] ?? "home")}`}>
       <Side at={navAt} sub={route.path[1] ?? ""} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}
@@ -262,6 +268,19 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById("app")!);
+// ログインして使うとき：ログインしていなければ、ログインの画面だけ
+void api
+  .get<Me>("/api/auth/me")
+  .catch(() => ME)
+  .then((m) => {
+    setMe(m);
+    // 別の人でログインし直したら、その人のメンバーで読み込み直す（画面の覚えごとを分けるため）
+    if (m.auth && m.user && m.member !== MEMBER) {
+      localStorage.setItem("member", m.member);
+      location.reload();
+      return;
+    }
+    render(m.auth && !m.user ? <Login /> : <App />, document.getElementById("app")!);
+  });
 // スマホにインストールして「共有」から受け取れるように（中身はためない）
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

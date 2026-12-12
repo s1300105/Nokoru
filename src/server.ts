@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { compareState, reactCell, runCell, type CellItem } from "./analysis/compare.js";
 import { nodeAnalysis } from "./analysis/nodeRel.js";
+import * as auth from "./auth.js";
 import { themeBrief, themeList } from "./analysis/themes.js";
 import { config, md, ROOT, today } from "./config.js";
 import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
@@ -38,6 +39,8 @@ export interface AppDeps {
   group?: (project: number) => group.GDB;
   /** メンバーの個人のデータ（なければ、A さんは db、ほかの人は db の横に作る） */
   personal?: (member: string) => DB;
+  /** ログインして使う（npm start）。false なら、画面が送るメンバー（A・B・C さん）で使う（試しのデータ・試験） */
+  auth?: boolean;
 }
 
 /** 個人のデータのファイルの横に、ほかのメンバーとグループのファイルを置く（試験ではメモリに） */
@@ -70,7 +73,8 @@ export async function createApp(deps: AppDeps) {
   const { llm } = deps;
   const day = deps.today ?? today;
 
-  // 開発用のメンバー切り替え：画面が送る x-member で、使う個人のデータを変える（ログインができたら置き換える）
+  const authOn = deps.auth === true;
+  // メンバーごとの個人のデータ。ログインしていればその人の、していなければ画面が送る x-member（A・B・C さん）の
   const opened = new Map<string, DB>([["a", deps.db]]);
   const personal =
     deps.personal ??
@@ -90,13 +94,16 @@ export async function createApp(deps: AppDeps) {
       if (!g) gopened.set(pid, (g = group.openGroupDb(besides(deps.db, pid === 1 ? "group" : `group-${pid}`))));
       return g;
     });
-  /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト */
-  const projectOf = (v: unknown) => {
-    const ps = group.listProjects(pdb);
-    return ps.find((p) => p.id === Number(v))?.id ?? ps[0]!.id;
+  const memberIds = () => (authOn ? auth.allMembers(pdb) : group.MEMBERS.map((m) => m.id));
+  for (const m of memberIds()) if (m !== "a") await syncEmbeddings(personal(m), () => {});
+  const als = new AsyncLocalStorage<{ member: string; db: DB; project: number; user: auth.User | null }>();
+  /** 使えるプロジェクト：ログインしていれば、入っているものだけ */
+  const myProjects = (user = als.getStore()?.user) => (authOn ? (user ? auth.projectsOf(pdb, user.id) : []) : group.listProjects(pdb));
+  /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト。1つもなければ 0 */
+  const projectOf = (v: unknown, user?: auth.User | null) => {
+    const ps = myProjects(user);
+    return ps.find((p) => p.id === Number(v))?.id ?? ps[0]?.id ?? 0;
   };
-  for (const m of group.MEMBERS) if (m.id !== "a") await syncEmbeddings(personal(m.id), () => {});
-  const als = new AsyncLocalStorage<{ member: string; db: DB; project: number }>();
   const me = () => als.getStore()?.member ?? "a";
   const cur = () => als.getStore()?.db ?? deps.db;
   // ルートの中の db は、今のメンバーの個人のデータ
@@ -108,15 +115,92 @@ export async function createApp(deps: AppDeps) {
     },
   });
   const ctx = (): Ctx => ({ db: cur(), llm, today: day() });
-  const gctx = (project = als.getStore()?.project ?? projectOf(null)): group.GCtx => ({ g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal });
+  const gctx = (project = als.getStore()?.project ?? projectOf(null)): group.GCtx => {
+    if (!project) throw new UserError("まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。");
+    return { g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal };
+  };
   const assets = await bundle();
   const app = express();
   app.disable("x-powered-by");
   app.use("/api", express.json({ limit: "20mb" }));
-  app.use("/api", (req, _res, next) => {
-    const h = req.get("x-member") ?? req.query.member;
-    const member = group.isMember(h) ? h : "a";
-    als.run({ member, db: personal(member), project: projectOf(req.get("x-project") ?? req.query.project) }, next);
+  const names = auth.nameResolver(pdb);
+  app.use("/api", (req, res, next) => {
+    const project = (user: auth.User | null) => projectOf(req.get("x-project") ?? req.query.project, user);
+    if (!authOn) {
+      const h = req.get("x-member") ?? req.query.member;
+      const member = group.isMember(h) ? h : "a";
+      return als.run({ member, db: personal(member), project: project(null), user: null }, next);
+    }
+    // ログインの印（クッキー）。ブラウザの拡張は、会話を送るときだけ鍵で
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1] ?? "";
+    const user = bearer && req.path === "/convs/capture" ? auth.tokenUser(pdb, bearer) : auth.sessionUser(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
+    if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? "拡張の鍵が違います。Wakeline で作り直してください。" : "ログインしてください。" });
+    group.names.run(names, () =>
+      als.run({ member: user?.member ?? "", db: user ? personal(user.member) : deps.db, project: user ? project(user) : 0, user }, next),
+    );
+  });
+
+  /* ───────── ログイン ───────── */
+  const userNow = () => {
+    const u = als.getStore()?.user;
+    if (!u) throw new UserError("ログインしてください。");
+    return u;
+  };
+  const needAuth = () => {
+    if (!authOn) throw new UserError("ログインせずに使っています。");
+  };
+  const signIn = (req: Request, res: Response, user: auth.User) => {
+    const s = auth.startSession(pdb, user.id);
+    res.cookie(auth.COOKIE, s.token, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: s.maxAge, path: "/" });
+    res.json({ user: { name: user.name, email: user.email }, member: user.member });
+  };
+  app.get("/api/auth/me", (_req, res) => {
+    const u = als.getStore()?.user ?? null;
+    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? auth.hasApiToken(pdb, u.id) : false });
+  });
+  app.post("/api/auth/register", async (req, res) => {
+    needAuth();
+    signIn(req, res, await auth.register(pdb, req.body ?? {}));
+  });
+  app.post("/api/auth/login", async (req, res) => {
+    needAuth();
+    signIn(req, res, await auth.login(pdb, req.body ?? {}));
+  });
+  app.post("/api/auth/logout", (req, res) => {
+    needAuth();
+    auth.endSession(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
+    res.clearCookie(auth.COOKIE, { httpOnly: true, sameSite: "lax", secure: req.secure, path: "/" });
+    res.json({ ok: true });
+  });
+  // ブラウザの拡張の鍵を作る（作り直すと前の鍵は使えない）
+  app.post("/api/ext-key", (_req, res) => {
+    needAuth();
+    res.json({ key: auth.newApiToken(pdb, userNow().id) });
+  });
+  // 招待リンク：プロジェクトのメンバーが作る。開いた人は、ログインしてから入る
+  const memberOf = (pid: number) => {
+    if (!myProjects().some((p) => p.id === pid)) throw new UserError("このプロジェクトに入っていません。");
+    return pid;
+  };
+  app.get("/api/projects/:id/invite", (req, res) => {
+    needAuth();
+    const pid = memberOf(num(req.params.id));
+    res.json({ token: auth.invite(pdb, pid, userNow().id), members: auth.projectMembers(pdb, pid).map((m) => m.name) });
+  });
+  app.post("/api/projects/:id/invite", (req, res) => {
+    needAuth();
+    res.json({ token: auth.invite(pdb, memberOf(num(req.params.id)), userNow().id, true) });
+  });
+  app.get("/api/invites/:token", (req, res) => {
+    needAuth();
+    const p = auth.inviteOf(pdb, req.params.token);
+    res.json({ ...p, joined: myProjects().some((x) => x.id === p.id) });
+  });
+  app.post("/api/invites/:token", (req, res) => {
+    needAuth();
+    const p = auth.inviteOf(pdb, req.params.token);
+    auth.addMember(pdb, p.id, userNow().id);
+    res.json({ id: p.id });
   });
 
   app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
@@ -408,7 +492,8 @@ export async function createApp(deps: AppDeps) {
     const bp = backToBlueprint(ctx(), id);
     // チームのために書いたノートは、書き始めたときのプロジェクトに出す
     const tf = getNote(db, id)?.teamFor;
-    res.json({ ...r, bp, team: await group.shareTeamNote(gctx(tf ? projectOf(group.projectOfTeamFor(tf)) : undefined), id) });
+    const tp = tf ? group.projectOfTeamFor(tf) : 0;
+    res.json({ ...r, bp, team: tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null });
   });
   // ノートの画面を離れたとき：「書いて出す」などで作ったまま何も書いていなければ消す
   app.post("/api/notes/:id/leave", (req, res) => void res.json({ dropped: group.dropEmptyDraft(db, num(req.params.id)) }));
@@ -465,8 +550,13 @@ export async function createApp(deps: AppDeps) {
     return v;
   };
   app.get("/api/group/me", (_req, res) => void res.json(group.members(me())));
-  app.get("/api/projects", (_req, res) => void res.json({ current: gctx().pid, projects: group.listProjects(pdb) }));
-  app.post("/api/projects", (req, res) => void res.json(group.createProject(pdb, req.body?.name)));
+  app.get("/api/projects", (_req, res) => void res.json({ current: als.getStore()?.project ?? 0, projects: myProjects(), auth: authOn }));
+  // 作った人は、そのプロジェクトのメンバー
+  app.post("/api/projects", (req, res) => {
+    const r = group.createProject(pdb, req.body?.name);
+    if (authOn) auth.addMember(pdb, r.id, userNow().id);
+    res.json(r);
+  });
   // 出す先は、選んだプロジェクト（なければ今のプロジェクト）
   app.get("/api/group/preview", (req, res) =>
     void res.json(group.previewShare(gctx(req.query.to ? projectOf(req.query.to) : undefined), kindOf(req.query.kind), num(req.query.id))),
@@ -490,7 +580,7 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/group/items/:id/rel/write", (req, res) => void res.json(group.writeRel(gctx(), num(req.params.id), req.body?.kind)));
   app.delete("/api/group/rels/:id", (req, res) => void res.json(group.unrelate(gctx(), num(req.params.id))));
   // 個人とつなぐ：どのプロジェクトのものも合わせる
-  const allProjects = <T>(f: (c: group.GCtx, name: string) => T[]) => group.listProjects(pdb).flatMap((p) => f(gctx(p.id), p.name));
+  const allProjects = <T>(f: (c: group.GCtx, name: string) => T[]) => myProjects().flatMap((p) => f(gctx(p.id), p.name));
   app.get("/api/me/shares", (_req, res) => void res.json(allProjects(group.myShares)));
   app.get("/api/me/forme", (_req, res) =>
     void res.json(
@@ -530,7 +620,7 @@ export async function createApp(deps: AppDeps) {
     res.status(500).json({ error: "うまくいきませんでした。もう一度お試しください。" });
   });
 
-  for (const m of group.MEMBERS) resumeJobs({ db: personal(m.id), llm, today: day() });
+  for (const m of memberIds()) resumeJobs({ db: personal(m), llm, today: day() });
   return app;
 }
 
@@ -547,7 +637,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   await prepareEmbedder();
   await syncEmbeddings(db);
   const llm = createLlm();
-  const app = await createApp({ db, llm });
+  // ログインして使う。AUTH=off なら、ログインせずに1人で使う（前と同じ）
+  const app = await createApp({ db, llm, auth: process.env.AUTH !== "off" });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {

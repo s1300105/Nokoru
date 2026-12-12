@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, MEMBER, type MapData } from "./api";
+import { ExtKey } from "./Login";
 import { go } from "./route";
 import { Busy, Tip, toast } from "./ui";
 
@@ -88,6 +89,7 @@ export function ExtGuide({ onClose }: { onClose: () => void }) {
           </li>
           <li>右上の「デベロッパーモード」を入れる</li>
           <li>「パッケージ化されていない拡張機能を読み込む」で、Wakeline のフォルダの中の <code>extension</code> を選ぶ</li>
+          <ExtKey />
         </ol>
         <p class="sub">AI の会話のページで Wakeline のボタンを押すと入ります</p>
         <div class="dlg-acts">

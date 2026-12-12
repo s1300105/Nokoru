@@ -1,11 +1,11 @@
-const DEFAULTS = { base: "http://localhost:3000", member: "" };
+const DEFAULTS = { base: "http://localhost:3000", key: "" };
 const $ = (id) => document.getElementById(id);
 chrome.storage.sync.get(DEFAULTS).then((v) => {
   $("base").value = v.base;
-  $("member").value = v.member;
+  $("key").value = v.key;
 });
 $("save").addEventListener("click", async () => {
-  await chrome.storage.sync.set({ base: $("base").value.trim() || DEFAULTS.base, member: $("member").value.trim() });
+  await chrome.storage.sync.set({ base: $("base").value.trim() || DEFAULTS.base, key: $("key").value.trim() });
   $("ok").hidden = false;
   setTimeout(() => ($("ok").hidden = true), 2000);
 });
