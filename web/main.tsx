@@ -21,11 +21,11 @@ import { Asker, Tip, Toaster } from "./ui";
 
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
-  ["notes", "ノート一覧", "#/notes"],
-  ["convs", "AIに聞いたこと", "#/convs"],
-  ["quiz", "テスト", "#/quiz"],
   ["page", "ノート作成", "#/page/new"],
+  ["convs", "AIに聞いたこと", "#/convs"],
+  ["notes", "ノート一覧", "#/notes"],
   ["ask", "問いの設計図", "#/ask"],
+  ["quiz", "テスト", "#/quiz"],
   ["parts", "部品と雛形", "#/parts"],
 ];
 
@@ -34,8 +34,8 @@ const NAV_G: [string, string, string][] = [
   ["g", "共有の地図", "#/g"],
   ["g/shelf", "共有の棚", "#/g/shelf"],
   ["g/gaps", "チームの？", "#/g/gaps"],
-  ["g/decisions", "決めたこと", "#/g/decisions"],
   ["g/week", "今週", "#/g/week"],
+  ["g/decisions", "決めたこと", "#/g/decisions"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
