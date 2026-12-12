@@ -104,13 +104,13 @@ export async function seedTeam(o: {
   await shareConv("c", 22, "ai", { memo: "Bさんのと違う？" });
   const aMeet = await shareConv("a", 21, "会議が長引く原因");
   await shareConv("b", 20, "meet");
-  await shareNote("a", 19, "円高と株価のきほん", { memo: "合っているか自信がない", unsure: true });
-  await shareConv("b", 18, "yen", { memo: "Aさんのノートと違う？" });
+  const aYen = await shareNote("a", 19, "円高と株価のきほん", { memo: "合っているか自信がない", unsure: true });
+  const bYen = await shareConv("b", 18, "yen", { memo: "Aさんのノートと違う？" });
   await shareConv("c", 14, "est");
   await shareNote("c", 13, "見積もりは記録から");
-  await shareConv("a", 12, "優先順位の決め方", { memo: "チームでも同じやり方にしたい" });
+  const aPri = await shareConv("a", 12, "優先順位の決め方", { memo: "チームでも同じやり方にしたい" });
   await shareConv("b", 12, "nisa", { unsure: true });
-  await shareConv("a", 11, "作り置きの日持ち");
+  const aCook = await shareConv("a", 11, "作り置きの日持ち");
   await shareNote("c", 10, "作り置きの日持ち");
   await shareConv("b", 9, "est");
   await shareNote("b", 8, "見積もりの立て方");
@@ -135,6 +135,20 @@ export async function seedTeam(o: {
   // C さんが B さんの議事録の聞いたことをまとめた（今週）
   group.take(as("c", 1), bMin.id, true);
   await write("c", 1, group.writeFor(as("c", 1), bMin.id).id, "議事録は、決まったこと・やること・期限の3つだけ。会議の最後の1分で読み上げる。");
+
+  /* ───── 補足・反対・質問（A さんの「自分あて」にも出る） ───── */
+  // B さんが、出していた円高の聞いたことを、A さんのノートへの反対としてつないだ
+  group.relate(as("b", 17), bYen.id, aYen.id, "against");
+  // C さんが、A さんの優先順位の聞いたことに補足を書いた
+  await write("c", 5, group.writeRel(as("c", 5), aPri.id, "add").id, "うちのチームでは、締め切りが近いものより、ほかの人を待たせているものを先にしている。");
+  // B さんが、A さんの作り置きの聞いたことに質問した（今週）
+  {
+    const { id } = group.writeRel(as("b", 2), aCook.id, "ask");
+    const n = getNote(personal("b"), id)!;
+    updateNote(personal("b"), id, { ...n, parts: n.parts.map((p) => (p.key === "s" ? { ...p, text: "冷凍したら、どのくらい持つ？" } : p)) });
+    await saveNote(mctx("b", 2), id);
+    await group.shareTeamNote(as("b", 2), id);
+  }
 
   /* ───── 問いの設計図（同じような ？ がある） ───── */
   const bps = new Map<string, number>();

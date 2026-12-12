@@ -2,6 +2,8 @@ import { Fragment } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md } from "../api";
 import { monthLabel, weekLabel } from "../when";
+import { SharedMark, useMyShares } from "../Mine";
+import { itemHref } from "../api";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
 
@@ -31,6 +33,7 @@ export function Notes({ route }: { route: Route }) {
   const [open, setOpen] = useState<number | null>(null);
   const [today, setToday] = useState(new Date().toISOString().slice(0, 10));
   const [custom, setCustom] = useState<CustomKind[]>([]);
+  const shared = useMyShares();
   const [view, setView] = useState<View>(() => {
     const v = localStorage.getItem("notesView");
     return v === "week" || v === "month" ? v : "theme";
@@ -103,6 +106,7 @@ export function Notes({ route }: { route: Route }) {
                     <span class="ti serif">{r.title}</span>
                     {!on && r.sum && <span class="sm">{r.sum}</span>}
                   </span>
+                  <SharedMark ss={shared("note", r.id)} />
                   {view !== "theme" && <span class="c">{r.theme}</span>}
                 </button>
                 {on && (
@@ -135,6 +139,11 @@ export function Notes({ route }: { route: Route }) {
                       <a class="btn q" href={`#/compare/${r.id}`}>
                         過去と比べる
                       </a>
+                      {shared("note", r.id).map((s) => (
+                        <a key={s.project} class="btn q" href={itemHref(s.item, s.project)}>
+                          チームで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}
+                        </a>
+                      ))}
                     </div>
                   </div>
                 )}

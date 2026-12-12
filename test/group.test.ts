@@ -148,3 +148,47 @@ describe("グループ：決めたこと・地図・テスト・今週", () => {
     expect(w.counts).toMatchObject({ bp: 2, note: 1, gaps: 1, decisions: 2 });
   });
 });
+
+describe("グループ：補足・反対・質問と、個人とつなぐ", () => {
+  it("ほかの人が出したものにつなぐと、中身・棚・地図・自分あてに出る", async () => {
+    const t = team();
+    const a = await importConv(t.ctx("a"), parsePaste("あなた：円高になると日経平均はどうなる？\nChatGPT：円高になると輸出企業の利益が減るので、日経平均は下がることが多いです。", "2026-12-01"));
+    const b = await importConv(t.ctx("b"), parsePaste("あなた：円高でも株が上がるのはなぜ？\nChatGPT：金利や海外の景気など、ほかの理由で上がることがあります。", "2026-12-02"));
+    const sa = await group.share(t.as("a"), "conv", a.id, {});
+    const sb = await group.share(t.as("b"), "conv", b.id, {});
+
+    // 自分が出したものにはつけられない。出したものから選んでつなぐ
+    expect(() => group.relate(t.as("a"), sa.id, sa.id, "add")).toThrow();
+    expect(() => group.relate(t.as("b"), sb.id, sa.id, "nope")).toThrow();
+    expect(group.relCandidates(t.as("b"), sa.id).map((x) => x.id)).toEqual([sb.id]);
+    group.relate(t.as("b"), sb.id, sa.id, "against");
+    expect(group.relCandidates(t.as("b"), sa.id)).toEqual([]);
+    const d = group.itemDetail(t.as("a"), sa.id);
+    expect(d.links).toMatchObject([{ dir: "in", kind: "against", mine: false, item: { id: sb.id, by: "Bさん" } }]);
+    expect(d.rels).toEqual({ add: 0, against: 1, ask: 0 });
+    expect(group.itemDetail(t.as("b"), sb.id).links).toMatchObject([{ dir: "out", kind: "against", mine: true }]);
+    expect(group.teamMap(t.as("a")).rels).toContainEqual({ a: `g${sb.id}`, b: `g${sa.id}`, kind: "against" });
+
+    // 新しく書く：保存するとチームに出て、つながる
+    const { id: nid } = group.writeRel(t.as("c"), sa.id, "ask");
+    const n = getNote(t.personal("c"), nid)!;
+    expect(n.teamFor).toBe(`p1/rel:ask:${sa.id}`);
+    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1 });
+    updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.key === "s" ? { ...p, text: "どのくらいの円高で下がるの？" } : p)) });
+    expect(await group.shareTeamNote(t.as("c"), nid)).toMatchObject({ shared: true });
+    expect(group.itemDetail(t.as("a"), sa.id).rels).toEqual({ add: 0, against: 1, ask: 1 });
+
+    // 外せるのは、つないだ人だけ
+    const rel = group.itemDetail(t.as("a"), sa.id).links.find((l) => l.kind === "against")!;
+    expect(() => group.unrelate(t.as("a"), rel.id)).toThrow();
+
+    // 個人とつなぐ：出した印と、自分あて
+    group.take(t.as("c"), sa.id, true);
+    expect(group.myShares(t.as("a"), "P")).toMatchObject([{ kind: "conv", src: a.id, item: sa.id, project: 1, answeredBy: null, rels: { against: 1, ask: 1 } }]);
+    const ev = group.forMe(t.as("a"), "P").map((e) => `${e.who}${e.text}`);
+    expect(ev).toEqual(expect.arrayContaining([expect.stringContaining("Cさん「"), expect.stringContaining("反対をつけました"), expect.stringContaining("質問をつけました")]));
+    expect(group.forMe(t.as("b"), "P")).toEqual([]);
+    group.unrelate(t.as("b"), rel.id);
+    expect(group.itemDetail(t.as("a"), sa.id).rels.against).toBe(0);
+  });
+});

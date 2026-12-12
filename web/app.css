@@ -348,3 +348,24 @@ html,body{margin:0}
 .s-home .pjf input{flex:1;min-width:0;min-height:34px;padding:0 8px;font:inherit;font-size:14px;border:1px solid #DCD6C9;border-radius:6px;background:#fff}
 .s-home .pjf button{flex:none}
 .ghd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+/* 補足・反対・質問 */
+.s-group .gk.grel-add{border-color:#3E8A4C;color:#2F6E3B}
+.s-group .gk.grel-against{border-color:#B8432F;color:#9A3726}
+.s-group .gk.grel-ask{border-color:#2D6CB0;color:#245A94}
+.grd .vw{align-self:flex-start}
+.grd>.tipw{align-self:flex-start}
+.grd-l{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;max-height:260px;overflow:auto;border-top:1px solid #E4DFD3}
+.grd-l li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #E4DFD3}
+.grd-l .grd-t{flex:1;min-width:0;font-size:14px;color:#26231E;overflow-wrap:anywhere}
+/* 出したものの印・自分あて */
+.shd{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:1px 8px;border:1px solid #CFC8B8;border-radius:999px;color:#5E594F;white-space:nowrap;text-decoration:none;background:#F6F3EC}
+a.shd:hover{background:#ECE7DC}
+.shd b{font-weight:700;color:#B8432F}
+.s-home .fm{position:absolute;top:16px;right:16px;z-index:6}
+.s-home .fmn{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#B8432F;color:#FBF9F4;font-size:12px;font-weight:700;box-sizing:border-box}
+.s-home .fmm{top:calc(100% + 6px);right:0;left:auto;transform:none;width:min(86vw,360px);max-height:min(60vh,420px);overflow:auto}
+.s-home .fmm a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:0;white-space:normal;text-align:left;padding:8px 10px;border-radius:6px;color:#26231E;text-decoration:none;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.s-home .fmm a:hover{background:rgba(38,35,30,.06)}
+.s-home .fmm a.nw{font-weight:600}
+.s-home .fmm a.nw>span:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#B8432F;margin:0 6px 2px 0;vertical-align:middle}
+.s-home .fmd{font-size:12px;font-weight:400;color:#8E887C}

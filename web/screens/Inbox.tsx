@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md, MEMBER, track } from "../api";
 import { Importer } from "../Importer";
+import { SharedMark, useMyShares } from "../Mine";
 import { ShareButton } from "../Share";
 import { go, type Route } from "../route";
 import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
@@ -35,6 +36,7 @@ interface Placed {
 }
 
 export function Inbox({ route }: { route: Route }) {
+  const shared = useMyShares();
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<number | null>(null);
@@ -218,6 +220,7 @@ export function Inbox({ route }: { route: Route }) {
                     {r.title}
                   </a>
                   {!r.open && <span class="nt">ノートあり</span>}
+                  <SharedMark ss={shared("conv", r.id)} link />
                   <span class="dy">{md(r.day)}</span>
                   <ShareButton kind="conv" id={r.id} small />
                   <Tip text="削除" left>

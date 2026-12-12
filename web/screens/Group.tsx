@@ -29,6 +29,17 @@ interface Row {
   taker: string | null;
   takenByMe: boolean;
   answer: Ref | null;
+  rels: Record<RelKind, number>;
+}
+type RelKind = "add" | "against" | "ask";
+export const REL_LABEL: Record<RelKind, string> = { add: "補足", against: "反対", ask: "質問" };
+interface Link {
+  id: number;
+  dir: "in" | "out";
+  kind: RelKind;
+  day: string;
+  mine: boolean;
+  item: Ref & { kind: Kind };
 }
 interface Detail extends Row {
   body: {
@@ -43,6 +54,7 @@ interface Detail extends Row {
   };
   near: (Ref & { kind: Kind; day: string; noted: boolean })[];
   answers: Ref | null;
+  links: Link[];
 }
 /** カテゴリ（地図の円と同じまとまり）ごとの並び */
 interface Cat<T> {
@@ -178,7 +190,7 @@ function TakeActs({ r, reload }: { r: Row; reload: () => unknown }) {
         >
           ノートを書く
         </button>
-        <Tip text="まとめるのをやめる" left>
+        <Tip text="まとめるのをやめる">
           <button
             class="btn q"
             type="button"
@@ -223,6 +235,13 @@ function Badges({ r }: { r: Row }) {
   );
 }
 
+/** つけられた数（「・補足 1・反対 1」）。0 のものは出さない */
+const relText = (n: Record<RelKind, number>) =>
+  (Object.keys(REL_LABEL) as RelKind[])
+    .filter((k) => n[k])
+    .map((k) => `・${REL_LABEL[k]} ${n[k]}`)
+    .join("");
+
 /* ───────── 共有の棚 ───────── */
 export function Shelf() {
   const { data, err, load } = useLoad<Cat<Row>[]>("/api/group/shelf");
@@ -250,6 +269,7 @@ export function Shelf() {
                   <span class="gm">
                     {r.by}・{md(r.day)}
                     {r.memo && `・「${r.memo}」`}
+                    {relText(r.rels)}
                     {cat && `・${cat}`}
                   </span>
                 </div>
@@ -285,8 +305,9 @@ export function Item({ route }: { route: Route }) {
         </span>
         <span style="flex:1" />
         <TakeActs r={row} reload={load} />
+        {!d.mine && <RelButton id={d.id} onDone={load} />}
         {d.kind === "note" && !d.mine && (
-          <Tip text="このノートで、自分の理解を確かめる（結果は自分だけ）" left>
+          <Tip text="このノートで、自分の理解を確かめる（結果は自分だけ）">
             <button
               class="btn"
               type="button"
@@ -304,6 +325,17 @@ export function Item({ route }: { route: Route }) {
         )}
       </div>
       {d.memo && <p class="gmemo">「{d.memo}」</p>}
+      {d.links
+        .filter((l) => l.dir === "out")
+        .map((l) => (
+          <p key={l.id} class="sub">
+            <a href={`#/g/item/${l.item.id}`}>
+              {l.item.by}の「{l.item.title}」
+            </a>
+            への{REL_LABEL[l.kind]}
+            {l.mine && <Unlink id={l.id} onDone={load} />}
+          </p>
+        ))}
       {d.answers && (
         <p class="sub">
           <a href={`#/g/item/${d.answers.id}`}>
@@ -329,6 +361,29 @@ export function Item({ route }: { route: Route }) {
           </div>
         ))}
       </section>
+      {d.links.some((l) => l.dir === "in") && (
+        <section class="gsec" aria-label="つけられたもの">
+          <h2 class="h2">補足・反対・質問</h2>
+          <ul class="gl">
+            {d.links
+              .filter((l) => l.dir === "in")
+              .map((l) => (
+                <li key={l.id}>
+                  <div class="gt">
+                    <span class="gh">
+                      <span class={`gk grel-${l.kind}`}>{REL_LABEL[l.kind]}</span>
+                    </span>
+                    <a href={`#/g/item/${l.item.id}`}>{l.item.title}</a>
+                    <span class="gm">
+                      {l.item.by}・{KIND_LABEL[l.item.kind]}・{md(l.day)}
+                    </span>
+                  </div>
+                  {l.mine && <Unlink id={l.id} onDone={load} />}
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
       {d.near.length > 0 && (
         <section class="gsec" aria-label="近いもの">
           <h2 class="h2">近いもの</h2>
@@ -348,6 +403,112 @@ export function Item({ route }: { route: Route }) {
       )}
     </>,
     up,
+  );
+}
+
+/** つないだものを外す（つないだ人だけ） */
+function Unlink({ id, onDone }: { id: number; onDone: () => unknown }) {
+  return (
+    <Tip text="このつながりを外す">
+      <button class="btn q" type="button" aria-label="つながりを外す" onClick={() => run(() => api.del(`/api/group/rels/${id}`), onDone)}>
+        外す
+      </button>
+    </Tip>
+  );
+}
+
+/** 補足・反対・質問をつける：新しく書くか、自分が出したものから選ぶ */
+function RelButton({ id, onDone }: { id: number; onDone: () => unknown }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Tip text="補足・反対・質問をつける">
+        <button class="btn" type="button" onClick={() => setOpen(true)}>
+          つける
+        </button>
+      </Tip>
+      {open && (
+        <RelDialog
+          id={id}
+          onClose={() => setOpen(false)}
+          onDone={() => {
+            setOpen(false);
+            void onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+interface Cand {
+  id: number;
+  kind: Kind;
+  title: string;
+  day: string;
+}
+
+function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: () => void }) {
+  const [kind, setKind] = useState<RelKind>("add");
+  const [cands, setCands] = useState<Cand[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    api
+      .get<Cand[]>(`/api/group/items/${id}/candidates`)
+      .then(setCands)
+      .catch((e: Error) => setErr(e.message));
+  }, [id]);
+  const write = () => run(async () => go(`#/page/${(await api.post<{ id: number }>(`/api/group/items/${id}/rel/write`, { kind })).id}`));
+  const link = (from: number) =>
+    run(async () => {
+      await api.post(`/api/group/items/${id}/rel`, { from, kind });
+      toast(`${REL_LABEL[kind]}としてつなぎました`);
+      onDone();
+    });
+  return (
+    <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="dlg shr grd" role="dialog" aria-labelledby="grd-h">
+        <h2 id="grd-h" class="h2">
+          つける
+        </h2>
+        <div class="vw" role="group" aria-label="種類">
+          {(Object.keys(REL_LABEL) as RelKind[]).map((k) => (
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
+              {REL_LABEL[k]}
+            </button>
+          ))}
+        </div>
+        <Tip text={`${REL_LABEL[kind]}をノートに書く。保存するとチームに出て、つながる`}>
+          <button class="btn pri" type="button" onClick={write}>
+            新しく書く
+          </button>
+        </Tip>
+        <span class="gm">出したものから選ぶ</span>
+        {!cands && !err && <Busy text="読み込んでいます" />}
+        {cands && cands.length === 0 && <p class="sub">つなげるものがありません</p>}
+        {cands && cands.length > 0 && (
+          <ul class="grd-l">
+            {cands.map((c) => (
+              <li key={c.id}>
+                <span class="shr-k">{KIND_LABEL[c.kind]}</span>
+                <span class="grd-t">{c.title}</span>
+                <Tip text={`${REL_LABEL[kind]}としてつなぐ`}>
+                  <button class="btn q" type="button" aria-label={`「${c.title}」を${REL_LABEL[kind]}としてつなぐ`} onClick={() => link(c.id)}>
+                    つなぐ
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        )}
+        {err && <p class="err">{err}</p>}
+        <div class="dlg-acts">
+          <button class="btn q" type="button" onClick={onClose}>
+            やめる
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

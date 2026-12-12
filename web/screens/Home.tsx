@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, md, track, type MapData, type MapNode } from "../api";
 import { REL, REL_OF_KIND } from "../kinds";
 import { Importer } from "../Importer";
+import { ForMe } from "../Mine";
 import { ProjectSwitch } from "../Projects";
 import { go, type Route } from "../route";
 import { Busy, Tip, toast } from "../ui";
@@ -33,7 +34,7 @@ const ACCENT = "#A8432A";
 const FAINT = "#8E887C";
 
 /** 地図を動かさない場所（メニュー・分析・取り込み・知らせの帯） */
-const KEEP = ".menu,.panel,.imp,.bar2,.lg,.pj";
+const KEEP = ".menu,.panel,.imp,.bar2,.lg,.pj,.fm";
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
 /** 手で動かした円どうしに要るすきま（サーバーと同じ。縁が触れなければよい） */
 const GAP = 2;
@@ -92,6 +93,9 @@ const CLUE_DESC: Record<string, string> = {
 /** グループの地図の線（出したものどうし） */
 const TEAM_REL: Record<string, { label: string; d: string; c: string; dash?: string }> = {
   answer: { label: "まとめた", d: "一方をもとに、もう一方のノートを書きました", c: "#8E887C" },
+  add: { label: "補足", d: "一方に、もう一方が付け足しています", c: "#3E8A4C" },
+  against: { label: "反対", d: "一方に、もう一方が違う意見を出しています", c: "#B8432F" },
+  ask: { label: "質問", d: "一方に、もう一方が質問しています", c: "#2D6CB0", dash: "4 3" },
 };
 const KIND_NAME: Record<MapNode["kind"], string> = { conv: "聞いたこと", note: "ノート" };
 /** グループの地図のデータに、個人の地図にしかない項目を足す */
@@ -214,7 +218,8 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     // 縦長の画面では、下の凡例とボタンの分だけ下をあける
     const keep = portrait ? Math.min(0.3, 150 / size.h) : 0;
     // グループのホームでは、上のプロジェクトの切り替えの分だけ上をあける
-    const top = team ? Math.min(0.15, 60 / size.h) : 0;
+    // 上の端にプロジェクトの切り替え・自分あてを置くので、その分あける
+    const top = Math.min(0.15, 60 / size.h);
     const use = 1 - keep - top;
     let h = (y1 - y0) / use;
     const aspect = size.w / size.h;
@@ -1335,7 +1340,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       )}
 
       {/* グループ：プロジェクトの切り替え */}
-      {team && <ProjectSwitch />}
+      {team ? <ProjectSwitch /> : <ForMe />}
 
       {/* 会話の追加 */}
       {!team && <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />}

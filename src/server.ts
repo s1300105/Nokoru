@@ -436,6 +436,21 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/group/items/:id", (req, res) => void res.json(group.itemDetail(gctx(), num(req.params.id))));
   app.post("/api/group/items/:id/take", (req, res) => void res.json(group.take(gctx(), num(req.params.id), req.body?.on !== false)));
   app.post("/api/group/items/:id/write", (req, res) => void res.json(group.writeFor(gctx(), num(req.params.id))));
+  // 補足・反対・質問：出したものから選んでつなぐ・新しく書く・外す
+  app.get("/api/group/items/:id/candidates", (req, res) => void res.json(group.relCandidates(gctx(), num(req.params.id))));
+  app.post("/api/group/items/:id/rel", (req, res) => void res.json(group.relate(gctx(), num(req.body?.from), num(req.params.id), req.body?.kind)));
+  app.post("/api/group/items/:id/rel/write", (req, res) => void res.json(group.writeRel(gctx(), num(req.params.id), req.body?.kind)));
+  app.delete("/api/group/rels/:id", (req, res) => void res.json(group.unrelate(gctx(), num(req.params.id))));
+  // 個人とつなぐ：どのプロジェクトのものも合わせる
+  const allProjects = <T>(f: (c: group.GCtx, name: string) => T[]) => group.listProjects(pdb).flatMap((p) => f(gctx(p.id), p.name));
+  app.get("/api/me/shares", (_req, res) => void res.json(allProjects(group.myShares)));
+  app.get("/api/me/forme", (_req, res) =>
+    void res.json(
+      allProjects(group.forMe)
+        .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+        .slice(0, 30),
+    ),
+  );
   app.get("/api/group/gaps", async (_req, res) => void res.json(await group.teamGaps(gctx())));
   app.post("/api/group/gaps/claim", async (req, res) => void res.json(await group.claimGap(gctx(), str(req.body?.ref, "？"), req.body?.on !== false)));
   app.post("/api/group/gaps/write", async (req, res) => void res.json(await group.writeGap(gctx(), str(req.body?.ref, "？"))));
