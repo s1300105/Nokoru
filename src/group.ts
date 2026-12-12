@@ -10,7 +10,7 @@ import type { Llm } from "./llm/index.js";
 import { gradeTeamAnswer, makeTeamQuiz } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { packCircles, spread, UserError } from "./map.js";
-import { BLUEPRINT, createNote, getNote, kindName, updateNote, type Bp } from "./notes.js";
+import { BLUEPRINT, createNote, deleteNote, getNote, kindName, updateNote, type Bp } from "./notes.js";
 
 /**
  * グループ（プロジェクト）：メンバーが、自分の聞いたこと・ノート・問いの設計図から選んだものだけを「出す」。
@@ -517,6 +517,7 @@ export function writeRel(ctx: GCtx, b: number, kind: unknown): { id: number } {
       ? (body.turns.find((x) => x.role === "ai")?.text ?? "")
       : (body.parts.find((p) => p.kind === "sum" && p.text.trim()) ?? body.parts.find((p) => p.text.trim()))?.text ?? "";
   const db = ctx.personal(ctx.me);
+  dropEmptyDrafts(db);
   const nid = createNote(db, ctx.today, {
     title: `${t.title}への${REL_KINDS[k]}`,
     parts: [
@@ -530,9 +531,28 @@ export function writeRel(ctx: GCtx, b: number, kind: unknown): { id: number } {
   return { id: nid };
 }
 
+/**
+ * 「書いて出す」「新しく書く」で作ったまま、何も書かずに離れたノートを消す（空の下書きを残さない）。
+ * 元のものの写し（key "c"）と、はじめから入れてある題は、書いたうちに数えない。保存したものは消さない。
+ */
+export function dropEmptyDraft(db: DB, id: number): boolean {
+  const n = getNote(db, id);
+  if (!n || n.status === "saved" || !n.teamFor) return false;
+  const ref = refOfTeamFor(n.teamFor);
+  if (ref !== "new" && !ref.startsWith("rel:")) return false;
+  if (n.parts.some((p) => p.key !== "c" && p.text.trim())) return false;
+  if (ref === "new" && n.title.trim()) return false;
+  deleteNote(db, id);
+  return true;
+}
+const dropEmptyDrafts = (db: DB) => {
+  for (const r of db.prepare("SELECT id FROM notes WHERE status != 'saved' AND team_for != ''").all() as { id: number }[]) dropEmptyDraft(db, r.id);
+};
+
 /** 「書いて出す」：自分の個人のデータに白紙のノートを作る（保存すると、このプロジェクトに出る） */
 export function writeNew(ctx: GCtx): { id: number } {
   const db = ctx.personal(ctx.me);
+  dropEmptyDrafts(db);
   const nid = createNote(db, ctx.today, { parts: [{ key: "s", kind: "sum", label: "", text: "", x: 40, y: 140, w: 340, fromConv: null }], links: [] });
   db.prepare("UPDATE notes SET team_for = ? WHERE id = ?").run(`p${ctx.pid}/new`, nid);
   return { id: nid };

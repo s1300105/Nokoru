@@ -211,4 +211,27 @@ describe("グループ：書いて出す", () => {
     // 保存し直すと、同じ写しが新しくなる（二重に出ない）
     expect((await group.shareTeamNote(t.as("b"), id))!.item).toBe(r!.item);
   });
+
+  it("何も書かずに離れた下書きは消える（書いたもの・保存したものは消えない）", async () => {
+    const t = team();
+    const db = t.personal("b");
+    const drafts = () => (db.prepare("SELECT COUNT(*) n FROM notes WHERE team_for != ''").get() as { n: number }).n;
+    const { id: a } = group.writeNew(t.as("b"));
+    expect(group.dropEmptyDraft(db, a)).toBe(true);
+    expect(getNote(db, a)).toBeNull();
+    // 閉じたまま残ったものは、次に作るときに消える
+    group.writeNew(t.as("b"));
+    group.writeNew(t.as("b"));
+    expect(drafts()).toBe(1);
+    // 書いてあれば残す
+    const { id: c } = group.writeNew(t.as("b"));
+    const n = getNote(db, c)!;
+    updateNote(db, c, { ...n, parts: n.parts.map((p) => ({ ...p, text: "メモ" })) });
+    expect(group.dropEmptyDraft(db, c)).toBe(false);
+    // 補足・反対・質問の「新しく書く」も、写しと題だけなら消える
+    const conv = await importConv(t.ctx("a"), parsePaste("あなた：円安で物価は上がる？\nChatGPT：輸入品が値上がりしやすくなります。", "2026-12-01"));
+    const sa = await group.share(t.as("a"), "conv", conv.id, {});
+    const { id: r } = group.writeRel(t.as("b"), sa.id, "add");
+    expect(group.dropEmptyDraft(db, r)).toBe(true);
+  });
 });

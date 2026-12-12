@@ -392,16 +392,22 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
   useEffect(
     () => () => {
       alive.current = false;
-      if (timer.current && idRef.current) {
+      const id = idRef.current;
+      if (!id) return;
+      // 書き残してから、何も書いていない「書いて出す」などの下書きなら消してもらう
+      const leave = () => void fetch(`/api/notes/${id}/leave`, { method: "POST", headers: headers(true), body: "{}", keepalive: true }).catch(() => {});
+      if (timer.current) {
         clearTimeout(timer.current);
         const l = latest.current;
-        void fetch(`/api/notes/${idRef.current}`, {
+        void fetch(`/api/notes/${id}`, {
           method: "PUT",
           headers: headers(true),
           body: JSON.stringify({ title: l.title, template: l.tpl, sideConv: l.sideConv, parts: l.parts, links: l.links }),
           keepalive: true,
-        });
-      }
+        })
+          .then(leave)
+          .catch(() => {});
+      } else leave();
     },
     [],
   );

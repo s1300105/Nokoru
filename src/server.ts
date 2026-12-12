@@ -410,6 +410,8 @@ export async function createApp(deps: AppDeps) {
     const tf = getNote(db, id)?.teamFor;
     res.json({ ...r, bp, team: await group.shareTeamNote(gctx(tf ? projectOf(group.projectOfTeamFor(tf)) : undefined), id) });
   });
+  // ノートの画面を離れたとき：「書いて出す」などで作ったまま何も書いていなければ消す
+  app.post("/api/notes/:id/leave", (req, res) => void res.json({ dropped: group.dropEmptyDraft(db, num(req.params.id)) }));
   app.delete("/api/notes/:id", (req, res) => {
     deleteNote(db, num(req.params.id));
     res.json({ ok: true });
