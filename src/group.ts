@@ -615,7 +615,7 @@ export function decisionList(ctx: GCtx, since = "") {
   }));
 }
 
-/* ───────── 共有の地図・はじめての人へ ───────── */
+/* ───────── 共有の地図 ───────── */
 
 /** 出されたものを、近いものどうしまとめる（古いものから。まとまりの最初のものと近ければ入る） */
 function topics(rows: ItemRow[]) {
@@ -686,21 +686,6 @@ export function teamMap(ctx: GCtx) {
   };
 }
 
-/** はじめての人へ：チームのノートを読む順番（近いものどうしのまとまりごとに、古いものから。人が多く出しているまとまりが先） */
-export function newcomerPath(ctx: GCtx) {
-  const rows = ctx.g.prepare("SELECT * FROM items WHERE kind = 'note'").all() as ItemRow[];
-  const answered = new Map(
-    (ctx.g.prepare("SELECT id, title, answer FROM items WHERE answer IS NOT NULL").all() as { id: number; title: string; answer: number }[]).map((r) => [r.answer, r.title]),
-  );
-  let n = 0;
-  return topics(rows)
-    .sort((a, b) => new Set(b.map((r) => r.by)).size - new Set(a.map((r) => r.by)).size || b.length - a.length)
-    .map((t) => ({
-      name: t[0]!.title,
-      notes: t.map((r) => ({ no: ++n, id: r.id, title: r.title, by: nameOf(r.by), day: r.day, about: answered.get(r.id) ?? null })),
-    }));
-}
-
 /* ───────── チームのノートでテスト（結果は本人の個人のデータにだけ置く） ───────── */
 
 type Verdict = "ok" | "part" | "no";
@@ -710,10 +695,9 @@ interface TPoint {
   item: { id: number; title: string; by: string };
 }
 
-/** ノート（共有の番号）から問いを作る。ids がなければ「はじめての人へ」の順の初めのノート */
-export async function startTeamQuiz(ctx: GCtx, ids: number[] | null): Promise<{ id: number }> {
-  const list = ids?.length ? ids : newcomerPath(ctx).flatMap((t) => t.notes.map((n) => n.id));
-  const notes = list
+/** ノート（共有の番号）から問いを作る */
+export async function startTeamQuiz(ctx: GCtx, ids: number[]): Promise<{ id: number }> {
+  const notes = ids
     .map((id) => item(ctx.g, id))
     .filter((r): r is ItemRow => !!r && r.kind === "note")
     .slice(0, 8);
@@ -723,7 +707,7 @@ export async function startTeamQuiz(ctx: GCtx, ids: number[] | null): Promise<{ 
   const qs = items.map((q) => ({ ...q, notes: q.notes.filter((n) => ok.has(n)) })).filter((q) => q.notes.length);
   if (!qs.length) throw new UserError("問いを作れませんでした。もう一度お試しください。");
   const db = ctx.personal(ctx.me);
-  const title = ids?.length === 1 ? notes[0]!.title : "はじめての人へ";
+  const title = notes[0]!.title;
   return {
     id: db.transaction(() => {
       const qid = Number(db.prepare("INSERT INTO team_quizzes(title, day, created_at, project) VALUES (?, ?, ?, ?)").run(title, ctx.today, nowIso(), ctx.pid).lastInsertRowid);
@@ -754,15 +738,6 @@ function tScore(db: DB, quizId: number) {
   const rows = db.prepare("SELECT verdict FROM team_quiz_items WHERE quiz_id = ? AND answer IS NOT NULL").all(quizId) as { verdict: Verdict }[];
   const total = (db.prepare("SELECT COUNT(*) n FROM team_quiz_items WHERE quiz_id = ?").get(quizId) as { n: number }).n;
   return { ok: rows.filter((r) => r.verdict === "ok").length, done: rows.length, total };
-}
-
-/** 自分のテスト（本人だけ。今のプロジェクトのもの） */
-export function myTeamQuizzes(ctx: GCtx) {
-  const db = ctx.personal(ctx.me);
-  return (db.prepare("SELECT id, title, day FROM team_quizzes WHERE project = ? ORDER BY id DESC LIMIT 20").all(ctx.pid) as { id: number; title: string; day: string }[]).map((q) => ({
-    ...q,
-    ...tScore(db, q.id),
-  }));
 }
 
 export function getTeamQuiz(ctx: GCtx, id: number) {

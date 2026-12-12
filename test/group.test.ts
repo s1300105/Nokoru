@@ -102,8 +102,8 @@ describe("グループ", () => {
   });
 });
 
-describe("グループ：決めたこと・地図・はじめての人へ・テスト・今週", () => {
-  it("決めることが埋まると記録され、地図・道すじ・テスト・今週に出る", async () => {
+describe("グループ：決めたこと・地図・テスト・今週", () => {
+  it("決めることが埋まると記録され、地図・テスト・今週に出る", async () => {
     const t = team();
     const ba = await makeBlueprint(t.ctx("a"), "チームの勉強会の進め方を決めたい", true);
     const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
@@ -135,18 +135,12 @@ describe("グループ：決めたこと・地図・はじめての人へ・テ�
       expect(Math.hypot(n.x - c.cx, n.y - c.cy)).toBeLessThanOrEqual(c.r);
     }
 
-    // はじめての人へ：ノートだけを番号つきで
-    const path = group.newcomerPath(t.as("b"));
-    expect(path.flatMap((x) => x.notes).map((x) => x.no)).toEqual([1]);
-
     // テスト：結果は本人の個人のデータにだけ入る
-    const q = await group.startTeamQuiz(t.as("b"), null);
+    const q = await group.startTeamQuiz(t.as("b"), [Number(m.nodes[0]!.ref.slice(1))]);
     const quiz = group.getTeamQuiz(t.as("b"), q.id);
     expect(quiz.items.length).toBe(1);
     const r = await group.answerTeamItem(t.as("b"), quiz.items[0]!.id, "週1回、30分");
     expect(r.verdict).not.toBeNull();
-    expect(group.myTeamQuizzes(t.as("b")).length).toBe(1);
-    expect(group.myTeamQuizzes(t.as("a")).length).toBe(0);
     expect(() => group.getTeamQuiz(t.as("a"), q.id)).toThrow();
 
     // 今週：数と一覧

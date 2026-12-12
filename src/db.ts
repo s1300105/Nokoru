@@ -287,7 +287,7 @@ export const MIGRATIONS: string[] = [
   -- グループ：チームのノートでのテスト。結果は本人だけのもの（グループのデータには入れない）
   CREATE TABLE team_quizzes (
     id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,               -- 何のテストか（「はじめての人へ」や、ノートの題）
+    title TEXT NOT NULL,               -- 何のテストか（ノートの題）
     day TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
