@@ -606,7 +606,8 @@ async function gapClusters(g: GDB) {
   for (const r of g.prepare("SELECT * FROM items WHERE kind = 'bp' ORDER BY id").all() as ItemRow[]) {
     const body = JSON.parse(r.body) as NoteBody;
     for (const p of body.parts)
-      if (p.bp && p.bp.state !== "known")
+      // まだの ？ と、チームのノートで埋まった ？（チームの？ に「埋まった」として残す）
+      if (p.bp && (p.bp.state !== "known" || p.bp.team))
         refs.push({ ref: `${r.id}:${p.key}`, item: r.id, by: r.by, bpTitle: r.title, text: p.bp.need || p.text, label: p.kind === "gap" && p.name !== "？" ? p.name : "", kind: p.bp.kind, day: r.day });
   }
   const v = await embAll(refs.flatMap((r) => [r.text, r.bpTitle]));
@@ -729,6 +730,11 @@ async function fillGap(ctx: GCtx, ref: string, noteItem: number) {
       return (Object.keys(st).length ? [l[0], l[1], st] : [l[0], l[1]]) as typeof l;
     });
     updateNote(db, bp.id, { title: bp.title, template: bp.template, sideConv: bp.sideConv, parts, links });
+    // 出してある写しの同じ部品にも、埋まった中身を入れる（共有の棚から開いた設計図に出る）。部品の名前（決めること など）と、ほかの部品は出したときのまま
+    const shared = JSON.parse(bpItem.body) as NoteBody;
+    const team = { by: nameOf(n.by), item: noteItem };
+    shared.parts = shared.parts.map((x) => (x.key === key && x.bp ? { ...x, text: sum, bp: { ...x.bp, state: "known" as const, team } } : x));
+    g.prepare("UPDATE items SET body = ? WHERE id = ?").run(JSON.stringify(shared), itemId);
   }
 }
 

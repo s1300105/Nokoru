@@ -123,6 +123,9 @@ describe("グループ：決めること・地図・テスト", () => {
       const part = getNote(t.personal(m), id)!.parts.find((p) => p.bp?.team)!;
       expect(part).toMatchObject({ text: "週1回、30分で回す。", bp: { kind: "decide", state: "known", team: { by: "Cさん" } } });
     }
+    // 共有の棚から開く写しにも、埋まった中身が出る
+    const shared = group.itemDetail(t.as("c"), Number(dec.ref.split(":")[0])).body as { parts: { text: string; bp?: { state: string } }[] };
+    expect(shared.parts.find((p) => p.text === "週1回、30分で回す。")?.bp?.state).toBe("known");
 
     // 共有の地図：設計図は出さず、聞いたこととノートだけ
     const m = group.teamMap(t.as("a"));

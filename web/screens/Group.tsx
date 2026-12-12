@@ -49,7 +49,7 @@ interface Detail extends Row {
       key: string;
       name: string;
       text: string;
-      bp?: { state: string };
+      bp?: { state: string; team?: { by: string; item: number } };
     }[];
   };
   near: (Ref & { kind: Kind; day: string; noted: boolean })[];
@@ -355,7 +355,12 @@ export function Item({ route }: { route: Route }) {
           <div key={p.key} class="gq-a">
             <span class="gm">
               {p.name}
-              {p.bp && p.bp.state !== "known" ? "・まだ分からない" : ""}
+              {p.bp && p.bp.state !== "known" && p.name !== "まだ分からない" ? "・まだ分からない" : ""}
+              {p.bp?.team && (
+                <>
+                  ・<a href={`#/g/item/${p.bp.team.item}`}>{p.bp.team.by}のノート</a>
+                </>
+              )}
             </span>
             <p>{p.text}</p>
           </div>
