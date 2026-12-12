@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "functions": {
+    "src/server.ts": {
+      "maxDuration": 60,
+      "includeFiles": "public/index.html",
+      "excludeFiles": "{node_modules/@huggingface/**,node_modules/onnxruntime-node/**,node_modules/onnxruntime-web/**,node_modules/onnxruntime-common/**,node_modules/sharp/**,node_modules/@img/**,node_modules/esbuild/**,node_modules/@esbuild/**,node_modules/@fontsource/**,data/**,test/**}"
+    }
+  }
+}

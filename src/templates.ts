@@ -118,8 +118,8 @@ export const BUILTIN: Template[] = [
   },
 ];
 
-export function listTemplates(db: DB): Template[] {
-  const mine = (db.prepare("SELECT id, name, body FROM templates ORDER BY id").all() as { id: number; name: string; body: string }[]).map((r) => ({
+export async function listTemplates(db: DB): Promise<Template[]> {
+  const mine = ((await db.prepare("SELECT id, name, body FROM templates ORDER BY id").all()) as { id: number; name: string; body: string }[]).map((r) => ({
     id: `u-${r.id}`,
     name: r.name,
     builtin: false,
@@ -135,50 +135,50 @@ const tplBody = (items: TItem[], links: unknown[]) =>
     links: links.map((l) => cleanLink(l, Number)).filter((l) => !!l),
   });
 
-export function saveTemplate(db: DB, name: string, items: TItem[], links: Link<number>[]): Template {
+export async function saveTemplate(db: DB, name: string, items: TItem[], links: Link<number>[]): Promise<Template> {
   const n = name.trim().slice(0, 30) || "自分の雛形";
-  const id = db.prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)").run(n, tplBody(items, links), nowIso()).lastInsertRowid;
-  return listTemplates(db).find((t) => t.id === `u-${id}`)!;
+  const id = (await db.prepare("INSERT INTO templates(name, body, created_at) VALUES (?, ?, ?)").run(n, tplBody(items, links), nowIso())).lastInsertRowid;
+  return (await listTemplates(db)).find((t) => t.id === `u-${id}`)!;
 }
 
 /** 自分の雛形の id（"u-3"）から行の番号を出す。最初からある雛形は直せない */
-function mineId(db: DB, id: string): number {
+async function mineId(db: DB, id: string): Promise<number> {
   const m = /^u-(\d+)$/.exec(id);
   const n = m ? Number(m[1]) : 0;
-  if (!n || !db.prepare("SELECT 1 FROM templates WHERE id = ?").get(n)) throw new UserError("この雛形は直せません。");
+  if (!n || !(await db.prepare("SELECT 1 FROM templates WHERE id = ?").get(n))) throw new UserError("この雛形は直せません。");
   return n;
 }
 
 /** 名前と、部品の並び（渡したときだけ）を直す。直しても、その雛形から書いたノートは変わらない */
-export function updateTemplate(db: DB, id: string, name: string, items?: TItem[], links?: Link<number>[]): Template {
+export async function updateTemplate(db: DB, id: string, name: string, items?: TItem[], links?: Link<number>[]): Promise<Template> {
   const n = name.trim().slice(0, 30);
   if (!n) throw new UserError("雛形の名前を入れてください。");
-  const row = mineId(db, id);
+  const row = await mineId(db, id);
   if (items) {
     if (!items.length) throw new UserError("部品を1つ以上置いてください。");
-    db.prepare("UPDATE templates SET name = ?, body = ? WHERE id = ?").run(n, tplBody(items, links ?? []), row);
-  } else db.prepare("UPDATE templates SET name = ? WHERE id = ?").run(n, row);
-  return listTemplates(db).find((t) => t.id === id)!;
+    await db.prepare("UPDATE templates SET name = ?, body = ? WHERE id = ?").run(n, tplBody(items, links ?? []), row);
+  } else (await db.prepare("UPDATE templates SET name = ? WHERE id = ?").run(n, row));
+  return (await listTemplates(db)).find((t) => t.id === id)!;
 }
 
 /** 削除しても、その雛形から書いたノートはそのまま残る。削除した雛形を返す（元に戻すため） */
-export function deleteTemplate(db: DB, id: string): Template {
-  const t = listTemplates(db).find((x) => x.id === id && !x.builtin);
-  db.prepare("DELETE FROM templates WHERE id = ?").run(mineId(db, id));
+export async function deleteTemplate(db: DB, id: string): Promise<Template> {
+  const t = (await listTemplates(db)).find((x) => x.id === id && !x.builtin);
+  await db.prepare("DELETE FROM templates WHERE id = ?").run(await mineId(db, id));
   return t!;
 }
 
 /** 削除した雛形を、同じ番号で戻す */
-export function restoreTemplate(db: DB, t: Template): Template {
+export async function restoreTemplate(db: DB, t: Template): Promise<Template> {
   const m = /^u-(\d+)$/.exec(String(t?.id ?? ""));
   if (!m || !Array.isArray(t.items)) throw new UserError("戻せませんでした。");
-  db.prepare("INSERT OR IGNORE INTO templates(id, name, body, created_at) VALUES (?, ?, ?, ?)").run(
+  await db.prepare("INSERT OR IGNORE INTO templates(id, name, body, created_at) VALUES (?, ?, ?, ?)").run(
     Number(m[1]),
     String(t.name).slice(0, 30),
     tplBody(t.items, t.links ?? []),
     nowIso(),
   );
-  return listTemplates(db).find((x) => x.id === t.id)!;
+  return (await listTemplates(db)).find((x) => x.id === t.id)!;
 }
 
 export const SWATCHES = ["pink", "brown", "yellow", "gray"] as const;
@@ -187,8 +187,8 @@ export const SHAPES = ["rect", "round", "pill", "ellipse", "bubble", "sticky", "
 
 export type Kind = { id: number; name: string; swatch: string; shape: string };
 
-export function listKinds(db: DB): Kind[] {
-  return db.prepare("SELECT id, name, swatch, shape FROM custom_kinds ORDER BY id").all() as Kind[];
+export async function listKinds(db: DB): Promise<Kind[]> {
+  return (await db.prepare("SELECT id, name, swatch, shape FROM custom_kinds ORDER BY id").all()) as Kind[];
 }
 
 /** 名前・色・形をそろえる（色と形は知らないものなら、いちばんふつうのものにする） */
@@ -200,36 +200,37 @@ function clean(name: string, swatch: string, shape: string) {
   return [n, s, h] as const;
 }
 
-export function addKind(db: DB, name: string, swatch: string, shape = "rect"): Kind {
+export async function addKind(db: DB, name: string, swatch: string, shape = "rect"): Promise<Kind> {
   const [n, s, h] = clean(name, swatch, shape);
-  const id = Number(db.prepare("INSERT INTO custom_kinds(name, swatch, shape) VALUES (?, ?, ?)").run(n, s, h).lastInsertRowid);
+  const id = Number((await db.prepare("INSERT INTO custom_kinds(name, swatch, shape) VALUES (?, ?, ?)").run(n, s, h)).lastInsertRowid);
   return { id, name: n, swatch: s, shape: h };
 }
 
-function kindRow(db: DB, id: number): number {
-  if (!db.prepare("SELECT 1 FROM custom_kinds WHERE id = ?").get(id)) throw new UserError("この部品は見つかりません。");
+async function kindRow(db: DB, id: number): Promise<number> {
+  if (!(await db.prepare("SELECT 1 FROM custom_kinds WHERE id = ?").get(id))) throw new UserError("この部品は見つかりません。");
   return id;
 }
 
 /** 名前・色・形を直す。すでにノートに置いた部品は、見出しはそのまま、色と形は新しいものになる */
-export function updateKind(db: DB, id: number, name: string, swatch: string, shape = "rect"): Kind {
+export async function updateKind(db: DB, id: number, name: string, swatch: string, shape = "rect"): Promise<Kind> {
   const [n, s, h] = clean(name, swatch, shape);
-  db.prepare("UPDATE custom_kinds SET name = ?, swatch = ?, shape = ? WHERE id = ?").run(n, s, h, kindRow(db, id));
-  return listKinds(db).find((k) => k.id === id)!;
+  await db.prepare("UPDATE custom_kinds SET name = ?, swatch = ?, shape = ? WHERE id = ?").run(n, s, h, await kindRow(db, id));
+  return (await listKinds(db)).find((k) => k.id === id)!;
 }
 
 /** 削除しても、すでにノートに置いた部品は見出しと中身を残し、色は「メモ」になる。削除した部品を返す（元に戻すため） */
-export function deleteKind(db: DB, id: number) {
-  const k = listKinds(db).find((x) => x.id === kindRow(db, id))!;
-  db.prepare("DELETE FROM custom_kinds WHERE id = ?").run(id);
+export async function deleteKind(db: DB, id: number) {
+  const row = await kindRow(db, id);
+  const k = (await listKinds(db)).find((x) => x.id === row)!;
+  await db.prepare("DELETE FROM custom_kinds WHERE id = ?").run(id);
   return k;
 }
 
 /** 削除した部品を、同じ番号で戻す（ノートに置いた部品の色と形も戻る） */
-export function restoreKind(db: DB, k: Kind) {
+export async function restoreKind(db: DB, k: Kind) {
   const id = Number(k?.id);
   if (!Number.isInteger(id) || id <= 0) throw new UserError("戻せませんでした。");
   const [n, s, h] = clean(k.name, k.swatch, k.shape);
-  db.prepare("INSERT OR IGNORE INTO custom_kinds(id, name, swatch, shape) VALUES (?, ?, ?, ?)").run(id, n, s, h);
-  return listKinds(db).find((x) => x.id === id)!;
+  await db.prepare("INSERT OR IGNORE INTO custom_kinds(id, name, swatch, shape) VALUES (?, ?, ?, ?)").run(id, n, s, h);
+  return (await listKinds(db)).find((x) => x.id === id)!;
 }

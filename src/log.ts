@@ -16,24 +16,22 @@ export interface Reaction {
   userText?: string;
 }
 
-export function logReaction(db: DB, r: Reaction): void {
-  db.prepare(
+export async function logReaction(db: DB, r: Reaction): Promise<void> {
+  await db.prepare(
     "INSERT INTO reactions(stype, target, method, score, model, prompt_version, reaction, user_text, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(r.stype, r.target, r.method ?? "", r.score ?? null, r.model ?? "", r.promptVersion ?? "", r.reaction, r.userText ?? "", nowIso());
 }
 
 /** その対象への最後の反応（「戻す」で消したものは除く） */
-export function lastReaction(db: DB, stype: string, target: string): string {
-  const r = db.prepare("SELECT reaction FROM reactions WHERE stype = ? AND target = ? ORDER BY id DESC LIMIT 1").get(stype, target) as
-    | { reaction: string }
-    | undefined;
+export async function lastReaction(db: DB, stype: string, target: string): Promise<string> {
+  const r = await db.prepare("SELECT reaction FROM reactions WHERE stype = ? AND target = ? ORDER BY id DESC LIMIT 1").get<{ reaction: string }>(stype, target);
   return r && r.reaction !== "reset" ? r.reaction : "";
 }
 
-export function logEvent(db: DB, name: string, data = ""): void {
-  db.prepare("INSERT INTO events(name, data, at) VALUES (?, ?, ?)").run(name.slice(0, 60), data.slice(0, 500), nowIso());
+export async function logEvent(db: DB, name: string, data = ""): Promise<void> {
+  await db.prepare("INSERT INTO events(name, data, at) VALUES (?, ?, ?)").run(name.slice(0, 60), data.slice(0, 500), nowIso());
 }
 
-export function saveFeedback(db: DB, text: string, screen: string): void {
-  db.prepare("INSERT INTO feedback(text, screen, at) VALUES (?, ?, ?)").run(text.slice(0, 4000), screen.slice(0, 60), nowIso());
+export async function saveFeedback(db: DB, text: string, screen: string): Promise<void> {
+  await db.prepare("INSERT INTO feedback(text, screen, at) VALUES (?, ?, ?)").run(text.slice(0, 4000), screen.slice(0, 60), nowIso());
 }

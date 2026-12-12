@@ -3,7 +3,8 @@ import type { DB } from "../db.js";
 import { dot, embedder, fromBlob, toBlob } from "../embed.js";
 import { LlmError, type Llm } from "../llm/index.js";
 import { nameConv, type NameConvOut } from "../llm/tasks.js";
-import { fingerprint, type RawConv } from "./parse.js";
+import { fingerprint } from "./fingerprint.js";
+import type { RawConv } from "./parse.js";
 import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName } from "./store.js";
 import { seal } from "../secret.js";
 
@@ -45,8 +46,8 @@ export async function importConv(
   const fp = fingerprint(raw.turns);
   const dup = (
     raw.extId
-      ? db.prepare("SELECT id FROM convs WHERE source = ? AND ext_id = ?").get(raw.source, raw.extId)
-      : db.prepare("SELECT id FROM convs WHERE fingerprint = ?").get(fp)
+      ? (await db.prepare("SELECT id FROM convs WHERE source = ? AND ext_id = ?").get(raw.source, raw.extId))
+      : (await db.prepare("SELECT id FROM convs WHERE fingerprint = ?").get(fp))
   ) as { id: number } | undefined;
   const hidden = raw.turns.filter((t) => t.hide).length;
   if (dup) return { status: "duplicate", id: dup.id, ref: ref("c", dup.id), masked: 0, hidden };
@@ -56,18 +57,19 @@ export async function importConv(
   const [convEmb, ...userEmbs] = await e.embed([convEmbedText(raw), ...userIdx.map(({ t }) => t.text)]);
   const embs = new Map(userIdx.map(({ i }, k) => [i, userEmbs[k]!]));
 
-  const near = opts.themeId ? null : nearestTheme(db, convEmb!);
-  const notes = (
-    db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND emb IS NOT NULL").all() as { id: number; title: string; emb: Buffer }[]
+  const near = opts.themeId ? null : await nearestTheme(db, convEmb!);
+  const notes: { id: number; title: string; s: number; text: string }[] = [];
+  for (const n of (
+    (await db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND emb IS NOT NULL").all()) as { id: number; title: string; emb: Buffer }[]
   )
     .map((n) => ({ ...n, s: dot(fromBlob(n.emb)!, convEmb!) }))
     .filter((n) => n.s >= e.th.related)
     .sort((a, b) => b.s - a.s)
-    .slice(0, 5)
-    .map((n) => ({ id: n.id, title: n.title, s: n.s, text: noteText(db, n.id) }));
+    .slice(0, 5))
+    notes.push({ id: n.id, title: n.title, s: n.s, text: await noteText(db, n.id) });
 
   const { text, masked } = convForAi(raw.turns, raw.ai, opts.mask);
-  const themes = (db.prepare("SELECT name FROM themes ORDER BY id").all() as { name: string }[]).map((t) => t.name);
+  const themes = ((await db.prepare("SELECT name FROM themes ORDER BY id").all()) as { name: string }[]).map((t) => t.name);
   let out: NameConvOut;
   let warning: string | undefined;
   let namedBy = llm.modelFor(nameConv as never);
@@ -82,25 +84,25 @@ export async function importConv(
   if (raw.title && raw.source !== "paste" && !namedBy) out.title = raw.title;
 
   const now = nowIso();
-  return db.transaction(() => {
+  return db.tx(async () => {
     // 埋め込みで近いテーマがはっきりしていればそこへ。そうでなければ AI が選んだ（または付けた）テーマへ
-    const themeId = opts.themeId ?? (near && near.sim >= e.th.near ? near.id : themeByName(db, out.theme, now));
-    const pos = placeIn(db, themeId, convEmb!);
+    const themeId = opts.themeId ?? (near && near.sim >= e.th.near ? near.id : await themeByName(db, out.theme, now));
+    const pos = await placeIn(db, themeId, convEmb!);
     const id = Number(
-      db
+      (await db
         .prepare(
           `INSERT INTO convs(source, ai, ext_id, fingerprint, title, summary, theme_id, day, imported_at, x, y, emb, named_by, prompt_version)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(raw.source, raw.ai, raw.extId ?? null, fp, out.title, out.summary, themeId, raw.day, now, pos.x, pos.y, toBlob(convEmb!), namedBy, nameConv.version)
+        .run(raw.source, raw.ai, raw.extId ?? null, fp, out.title, out.summary, themeId, raw.day, now, pos.x, pos.y, toBlob(convEmb!), namedBy, nameConv.version))
         .lastInsertRowid,
     );
-    insertTurns(db, id, raw.turns, embs);
+    await insertTurns(db, id, raw.turns, embs);
     const known = new Map(notes.map((n) => [n.id, n.s]));
     let parent: string | null = null;
     for (const c of out.clues) {
       if (!known.has(c.note)) continue;
-      db.prepare("INSERT OR IGNORE INTO clues(conv_id, note_id, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+      await db.prepare("INSERT OR IGNORE INTO clues(conv_id, note_id, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
         id,
         c.note,
         c.kind,
@@ -112,13 +114,13 @@ export async function importConv(
       // 前提になるノートがあれば、そのノートを親にする
       if (c.kind === "前提" && !parent) parent = ref("n", c.note);
     }
-    if (parent) db.prepare("UPDATE convs SET parent = ? WHERE id = ?").run(parent, id);
+    if (parent) (await db.prepare("UPDATE convs SET parent = ? WHERE id = ?").run(parent, id));
     return { status: "saved" as const, id, ref: ref("c", id), masked, hidden, warning };
-  })();
+  });
 }
 
-export function noteText(db: DB, noteId: number): string {
-  const parts = db.prepare("SELECT kind, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(noteId) as { kind: string; text: string }[];
+export async function noteText(db: DB, noteId: number): Promise<string> {
+  const parts = (await db.prepare("SELECT kind, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(noteId)) as { kind: string; text: string }[];
   return parts.map((p) => p.text).join(" ／ ");
 }
 
@@ -128,19 +130,19 @@ export function noteText(db: DB, noteId: number): string {
  */
 export async function extendConv(ctx: Ctx, id: number, raw: RawConv): Promise<number> {
   const { db } = ctx;
-  const n = (db.prepare("SELECT COUNT(*) n FROM turns WHERE conv_id = ?").get(id) as { n: number }).n;
+  const n = ((await db.prepare("SELECT COUNT(*) n FROM turns WHERE conv_id = ?").get(id)) as { n: number }).n;
   if (raw.turns.length <= n) return 0;
   const add = raw.turns.slice(n);
   const userIdx = add.map((t, i) => ({ t, i })).filter(({ t }) => t.role === "user" && !t.hide);
   const [convEmb, ...userEmbs] = await embedder().embed([convEmbedText(raw), ...userIdx.map(({ t }) => t.text)]);
   const embs = new Map(userIdx.map(({ i }, k) => [i, userEmbs[k]!]));
-  db.transaction(() => {
+  await db.tx(async () => {
     const ins = db.prepare("INSERT INTO turns(conv_id, idx, role, body, hide, emb) VALUES (?, ?, ?, ?, ?, ?)");
-    add.forEach((t, i) => {
+    for (const [i, t] of add.entries()) {
       const e = embs.get(i);
-      ins.run(id, n + i, t.role, seal(t.text), t.hide ?? null, e ? toBlob(e) : null);
-    });
-    db.prepare("UPDATE convs SET fingerprint = ?, emb = ? WHERE id = ?").run(fingerprint(raw.turns), toBlob(convEmb!), id);
-  })();
+      await ins.run(id, n + i, t.role, seal(t.text), t.hide ?? null, e ? toBlob(e) : null);
+    }
+    await db.prepare("UPDATE convs SET fingerprint = ?, emb = ? WHERE id = ?").run(fingerprint(raw.turns), toBlob(convEmb!), id);
+  });
   return add.length;
 }

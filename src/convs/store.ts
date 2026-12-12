@@ -32,20 +32,20 @@ export interface Turn {
   hide: HideReason | null;
 }
 
-export function insertTurns(db: DB, convId: number, turns: RawTurn[], userEmbs: Map<number, Float32Array>): void {
+export async function insertTurns(db: DB, convId: number, turns: RawTurn[], userEmbs: Map<number, Float32Array>): Promise<void> {
   const ins = db.prepare("INSERT INTO turns(conv_id, idx, role, body, hide, emb) VALUES (?, ?, ?, ?, ?, ?)");
-  turns.forEach((t, i) => {
+  for (const [i, t] of turns.entries()) {
     const e = userEmbs.get(i);
-    ins.run(convId, i, t.role, seal(t.text), t.hide ?? null, e ? toBlob(e) : null);
-  });
+    await ins.run(convId, i, t.role, seal(t.text), t.hide ?? null, e ? toBlob(e) : null);
+  }
 }
 
 /** まとめた会話も含めて、発言を日付順に読む */
-export function readTurns(db: DB, convId: number): Turn[] {
-  const ids = [convId, ...(db.prepare("SELECT id FROM convs WHERE merged_into = ? ORDER BY day, id").all(convId) as { id: number }[]).map((r) => r.id)];
+export async function readTurns(db: DB, convId: number): Promise<Turn[]> {
+  const ids = [convId, ...((await db.prepare("SELECT id FROM convs WHERE merged_into = ? ORDER BY day, id").all(convId)) as { id: number }[]).map((r) => r.id)];
   const out: Turn[] = [];
   for (const id of ids) {
-    const rows = db.prepare("SELECT id, conv_id, idx, role, body, hide FROM turns WHERE conv_id = ? ORDER BY idx").all(id) as {
+    const rows = (await db.prepare("SELECT id, conv_id, idx, role, body, hide FROM turns WHERE conv_id = ? ORDER BY idx").all(id)) as {
       id: number;
       conv_id: number;
       idx: number;
@@ -58,8 +58,8 @@ export function readTurns(db: DB, convId: number): Turn[] {
   return out;
 }
 
-export function turnText(db: DB, turnId: number): string {
-  const r = db.prepare("SELECT body FROM turns WHERE id = ?").get(turnId) as { body: Buffer } | undefined;
+export async function turnText(db: DB, turnId: number): Promise<string> {
+  const r = (await db.prepare("SELECT body FROM turns WHERE id = ?").get(turnId)) as { body: Buffer } | undefined;
   return r ? unseal(r.body) : "";
 }
 
@@ -100,8 +100,8 @@ export function parseRef(r: string): { kind: "c" | "n"; id: number } | null {
 }
 
 /** 地図に出ている ○（隠した・まとめた会話は除く） */
-export function visibleConvs(db: DB): ConvRow[] {
-  return db.prepare("SELECT * FROM convs WHERE hidden = 0 AND merged_into IS NULL ORDER BY day, id").all() as ConvRow[];
+export async function visibleConvs(db: DB): Promise<ConvRow[]> {
+  return (await db.prepare("SELECT * FROM convs WHERE hidden = 0 AND merged_into IS NULL ORDER BY day, id").all()) as ConvRow[];
 }
 
 export interface ThemeCentroid {
@@ -111,12 +111,18 @@ export interface ThemeCentroid {
   n: number;
 }
 
-export function themeCentroids(db: DB): ThemeCentroid[] {
-  const themes = db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[];
-  return themes.map((t) => {
+export async function themeCentroids(db: DB): Promise<ThemeCentroid[]> {
+  const themes = (await db.prepare("SELECT id, name FROM themes ORDER BY id").all()) as { id: number; name: string }[];
+  const out: ThemeCentroid[] = [];
+  for (const t of themes) out.push(await centroidOf(db, t));
+  return out;
+}
+
+async function centroidOf(db: DB, t: { id: number; name: string }): Promise<ThemeCentroid> {
+  {
     const embs = [
-      ...(db.prepare("SELECT emb FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND emb IS NOT NULL").all(t.id) as { emb: Buffer }[]),
-      ...(db.prepare("SELECT emb FROM notes WHERE theme_id = ? AND status = 'saved' AND emb IS NOT NULL").all(t.id) as { emb: Buffer }[]),
+      ...((await db.prepare("SELECT emb FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL AND emb IS NOT NULL").all(t.id)) as { emb: Buffer }[]),
+      ...((await db.prepare("SELECT emb FROM notes WHERE theme_id = ? AND status = 'saved' AND emb IS NOT NULL").all(t.id)) as { emb: Buffer }[]),
     ].map((r) => fromBlob(r.emb)!);
     if (!embs.length) return { id: t.id, name: t.name, c: null, n: 0 };
     const c = new Float32Array(embs[0]!.length);
@@ -126,12 +132,12 @@ export function themeCentroids(db: DB): ThemeCentroid[] {
     norm = Math.sqrt(norm) || 1;
     for (let i = 0; i < c.length; i++) c[i]! /= norm;
     return { id: t.id, name: t.name, c, n: embs.length };
-  });
+  }
 }
 
-export function nearestTheme(db: DB, emb: Float32Array): { id: number; name: string; sim: number } | null {
+export async function nearestTheme(db: DB, emb: Float32Array): Promise<{ id: number; name: string; sim: number } | null> {
   let best: { id: number; name: string; sim: number } | null = null;
-  for (const t of themeCentroids(db)) {
+  for (const t of await themeCentroids(db)) {
     if (!t.c) continue;
     const s = dot(t.c, emb);
     if (!best || s > best.sim) best = { id: t.id, name: t.name, sim: s };
@@ -142,25 +148,25 @@ export function nearestTheme(db: DB, emb: Float32Array): { id: number; name: str
 /** テーマを決めていない点の入り先 */
 export const OTHER = "その他";
 
-export function themeByName(db: DB, name: string, now: string): number {
+export async function themeByName(db: DB, name: string, now: string): Promise<number> {
   const n = name.trim() || OTHER;
-  const hit = db.prepare("SELECT id FROM themes WHERE name = ?").get(n) as { id: number } | undefined;
+  const hit = (await db.prepare("SELECT id FROM themes WHERE name = ?").get(n)) as { id: number } | undefined;
   if (hit) return hit.id;
-  return Number(db.prepare("INSERT INTO themes(name, created_at) VALUES (?, ?)").run(n, now).lastInsertRowid);
+  return Number((await db.prepare("INSERT INTO themes(name, created_at) VALUES (?, ?)").run(n, now)).lastInsertRowid);
 }
 
 /**
  * テーマの円の中で、似た点の近くに置く。ほかの点と重ならないよう少し押し出す。
  * 返す位置は円の中心からの相対（半径 1）。
  */
-export function placeIn(db: DB, themeId: number, emb: Float32Array | null, near?: { x: number; y: number }): { x: number; y: number } {
+export async function placeIn(db: DB, themeId: number, emb: Float32Array | null, near?: { x: number; y: number }): Promise<{ x: number; y: number }> {
   const members = [
-    ...(db.prepare("SELECT x, y, emb FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL").all(themeId) as {
+    ...((await db.prepare("SELECT x, y, emb FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL").all(themeId)) as {
       x: number;
       y: number;
       emb: Buffer | null;
     }[]),
-    ...(db.prepare("SELECT x, y, emb FROM notes WHERE theme_id = ? AND status = 'saved'").all(themeId) as { x: number; y: number; emb: Buffer | null }[]),
+    ...((await db.prepare("SELECT x, y, emb FROM notes WHERE theme_id = ? AND status = 'saved'").all(themeId)) as { x: number; y: number; emb: Buffer | null }[]),
   ];
   const k = members.length;
   const golden = 2.39996;
@@ -216,26 +222,25 @@ function round(v: number): number {
 }
 
 /** 会話を消す。ノートは残し、「元の会話は削除済み」と出す */
-export function deleteConvs(db: DB, ids: number[]): number {
-  const tx = db.transaction(() => {
+export async function deleteConvs(db: DB, ids: number[]): Promise<number> {
+  return db.tx(async () => {
     let n = 0;
     for (const id of ids) {
-      const kids = (db.prepare("SELECT id FROM convs WHERE merged_into = ?").all(id) as { id: number }[]).map((r) => r.id);
+      const kids = ((await db.prepare("SELECT id FROM convs WHERE merged_into = ?").all(id)) as { id: number }[]).map((r) => r.id);
       for (const cid of [id, ...kids]) {
-        db.prepare("DELETE FROM turns WHERE conv_id = ?").run(cid);
-        db.prepare("DELETE FROM clues WHERE conv_id = ?").run(cid);
-        db.prepare("UPDATE convs SET parent = NULL WHERE parent = ?").run(ref("c", cid));
-        db.prepare("UPDATE notes SET parent = NULL WHERE parent = ?").run(ref("c", cid));
-        db.prepare("UPDATE notes SET side_conv = NULL WHERE side_conv = ?").run(cid);
-        db.prepare("UPDATE explains SET conv_id = NULL WHERE conv_id = ?").run(cid);
-        n += db.prepare("DELETE FROM convs WHERE id = ?").run(cid).changes;
+        await db.prepare("DELETE FROM turns WHERE conv_id = ?").run(cid);
+        await db.prepare("DELETE FROM clues WHERE conv_id = ?").run(cid);
+        await db.prepare("UPDATE convs SET parent = NULL WHERE parent = ?").run(ref("c", cid));
+        await db.prepare("UPDATE notes SET parent = NULL WHERE parent = ?").run(ref("c", cid));
+        await db.prepare("UPDATE notes SET side_conv = NULL WHERE side_conv = ?").run(cid);
+        await db.prepare("UPDATE explains SET conv_id = NULL WHERE conv_id = ?").run(cid);
+        n += (await db.prepare("DELETE FROM convs WHERE id = ?").run(cid)).changes;
       }
     }
     // 中身がなくなったテーマを片付ける
-    db.prepare(
+    await db.prepare(
       "DELETE FROM themes WHERE id NOT IN (SELECT theme_id FROM convs WHERE theme_id IS NOT NULL) AND id NOT IN (SELECT theme_id FROM notes WHERE theme_id IS NOT NULL)",
     ).run();
     return n;
   });
-  return tx();
 }

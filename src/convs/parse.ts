@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 import { markFiller, type HideReason } from "./filler.js";
 
@@ -21,15 +20,6 @@ export interface RawConv {
 export function localDay(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-export function fingerprint(turns: RawTurn[]): string {
-  const s = turns
-    .filter((t) => t.role === "user")
-    .map((t) => t.text.replace(/\s+/g, ""))
-    .join("|")
-    .slice(0, 4000);
-  return createHash("sha1").update(s).digest("hex");
 }
 
 /* ───────── 貼り付け ───────── */

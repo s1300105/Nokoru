@@ -1,4 +1,3 @@
-import { build } from "esbuild";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
@@ -7,13 +6,15 @@ import { nodeAnalysis } from "./analysis/nodeRel.js";
 import * as auth from "./auth.js";
 import { themeBrief, themeList } from "./analysis/themes.js";
 import { config, md, ROOT, today } from "./config.js";
-import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
+import { advance, cleanConv, jobView, stage, start, upload } from "./convs/bulk.js";
 import { hiddenStub } from "./convs/filler.js";
 import { extendConv, importConv, type Ctx } from "./convs/importer.js";
 import { parseFile, parsePaste, parseShared, type RawConv, type RawTurn } from "./convs/parse.js";
 import { markFiller } from "./convs/filler.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
-import { openDb, type DB } from "./db.js";
+import { coreDb, DB, groupDb, personalDb } from "./db.js";
+export { coreDb, groupDb, personalDb };
+import { backendFrom, type Backend } from "./sql.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import * as group from "./group.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
@@ -25,30 +26,22 @@ import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
 import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
 
+/** Vercel の上で動いているか */
+const ON_VERCEL = !!process.env.VERCEL;
+
 export interface AppDeps {
-  db: DB;
+  /** データベース（本番は Postgres、手元と試験は PGlite） */
+  backend: Backend;
   llm: Llm;
   /** 今日の日付（試しのデータや試験で動かすため） */
   today?: () => string;
-  /** プロジェクトの一覧（なければ、個人のデータの横に作る） */
-  projects?: group.GDB;
-  /** プロジェクトごとのデータ（なければ、個人のデータの横に作る） */
-  group?: (project: number) => group.GDB;
-  /** メンバーの個人のデータ（なければ、A さんは db、ほかの人は db の横に作る） */
-  personal?: (member: string) => DB;
-  /** ログインして使う（npm start）。false なら、画面が送るメンバー（A・B・C さん）で使う（試しのデータ・試験） */
+  /** ログインして使う。false なら、画面が送るメンバー（A・B・C さん）で使う（試しのデータ・試験） */
   auth?: boolean;
-}
-
-/** 個人のデータのファイルの横に、ほかのメンバーとグループのファイルを置く（試験ではメモリに） */
-function besides(db: DB, suffix: string): string {
-  if (db.memory || db.name === ":memory:") return ":memory:";
-  const ext = path.extname(db.name);
-  return `${db.name.slice(0, db.name.length - ext.length)}-${suffix}${ext || ".sqlite"}`;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
 async function bundle(): Promise<{ js: string; css: string }> {
+  const { build } = await import("esbuild");
   const r = await build({
     entryPoints: [path.join(ROOT, "web", "main.tsx")],
     bundle: true,
@@ -67,44 +60,36 @@ async function bundle(): Promise<{ js: string; css: string }> {
 }
 
 export async function createApp(deps: AppDeps) {
-  const { llm } = deps;
+  const { llm, backend } = deps;
   const day = deps.today ?? today;
 
   const authOn = deps.auth === true;
   // メンバーごとの個人のデータ。ログインしていればその人の、していなければ画面が送る x-member（A・B・C さん）の
-  const opened = new Map<string, DB>([["a", deps.db]]);
-  const personal =
-    deps.personal ??
-    ((m: string) => {
-      let d = opened.get(m);
-      if (!d) opened.set(m, (d = openDb(besides(deps.db, m))));
-      return d;
-    });
-  // プロジェクト：一覧と、プロジェクトごとのデータ（プロジェクト 1 は前からの「-group」のファイル）
-  const pdb = deps.projects ?? group.openProjectsDb(besides(deps.db, "projects"));
-  group.ensureProject(pdb);
-  const gopened = new Map<number, group.GDB>();
-  const gdbOf =
-    deps.group ??
-    ((pid: number) => {
-      let g = gopened.get(pid);
-      if (!g) gopened.set(pid, (g = group.openGroupDb(besides(deps.db, pid === 1 ? "group" : `group-${pid}`))));
-      return g;
-    });
-  const memberIds = () => (authOn ? auth.allMembers(pdb) : group.MEMBERS.map((m) => m.id));
-  for (const m of memberIds()) if (m !== "a") await syncEmbeddings(personal(m), () => {});
-  const als = new AsyncLocalStorage<{ member: string; db: DB; project: number; user: auth.User | null }>();
-  /** 使えるプロジェクト：ログインしていれば、入っているものだけ */
-  const myProjects = (user = als.getStore()?.user) => (authOn ? (user ? auth.projectsOf(pdb, user.id) : []) : group.listProjects(pdb));
-  /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト。1つもなければ 0 */
-  const projectOf = (v: unknown, user?: auth.User | null) => {
-    const ps = myProjects(user);
-    return ps.find((p) => p.id === Number(v))?.id ?? ps[0]?.id ?? 0;
+  const opened = new Map<string, DB>();
+  const personal = (m: string) => {
+    let d = opened.get(m);
+    if (!d) opened.set(m, (d = personalDb(backend, m)));
+    return d;
   };
+  // プロジェクト：一覧と、プロジェクトごとのデータ
+  const pdb = coreDb(backend);
+  await group.ensureProject(pdb);
+  const gopened = new Map<number, group.GDB>();
+  const gdbOf = (pid: number) => {
+    let g = gopened.get(pid);
+    if (!g) gopened.set(pid, (g = groupDb(backend, pid)));
+    return g;
+  };
+  const als = new AsyncLocalStorage<{ member: string; db: DB; project: number; user: auth.User | null; projects: { id: number; name: string }[] }>();
+  /** 使えるプロジェクト：ログインしていれば、入っているものだけ（リクエストのはじめに読んだもの） */
+  const loadProjects = async (user: auth.User | null) => (authOn ? (user ? await auth.projectsOf(pdb, user.id) : []) : await group.listProjects(pdb));
+  const myProjects = () => als.getStore()?.projects ?? [];
+  /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト。1つもなければ 0 */
+  const projectOf = (v: unknown, ps = myProjects()) => ps.find((p) => p.id === Number(v))?.id ?? ps[0]?.id ?? 0;
   const me = () => als.getStore()?.member ?? "a";
-  const cur = () => als.getStore()?.db ?? deps.db;
+  const cur = () => als.getStore()?.db ?? personal("a");
   // ルートの中の db は、今のメンバーの個人のデータ
-  const db = new Proxy(deps.db, {
+  const db = new Proxy(personal("a"), {
     get(_t, k) {
       const real = cur();
       const v = Reflect.get(real, k, real);
@@ -116,25 +101,34 @@ export async function createApp(deps: AppDeps) {
     if (!project) throw new UserError("まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。");
     return { g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal };
   };
-  const assets = await bundle();
+  // Vercel では npm run build で public/ に組み立ててあり、そこから配られる
+  const assets = ON_VERCEL ? null : await bundle();
   const app = express();
   app.disable("x-powered-by");
+  // Vercel では前に中継があるので、https かどうかを中継の見出しから読む（ログインのクッキーに Secure を付けるため）
+  if (ON_VERCEL) app.set("trust proxy", true);
   app.use("/api", express.json({ limit: "20mb" }));
-  const names = auth.nameResolver(pdb);
-  app.use("/api", (req, res, next) => {
-    const project = (user: auth.User | null) => projectOf(req.get("x-project") ?? req.query.project, user);
-    if (!authOn) {
-      const h = req.get("x-member") ?? req.query.member;
-      const member = group.isMember(h) ? h : "a";
-      return als.run({ member, db: personal(member), project: project(null), user: null }, next);
+  app.use("/api", async (req, res, next) => {
+    try {
+      const want = req.get("x-project") ?? req.query.project;
+      if (!authOn) {
+        const h = req.get("x-member") ?? req.query.member;
+        const member = group.isMember(h) ? h : "a";
+        const projects = await loadProjects(null);
+        return als.run({ member, db: personal(member), project: projectOf(want, projects), user: null, projects }, next);
+      }
+      // ログインの印（クッキー）。ブラウザの拡張は、会話を送るときだけ鍵で
+      const bearer = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1] ?? "";
+      const user = bearer && req.path === "/convs/capture" ? await auth.tokenUser(pdb, bearer) : await auth.sessionUser(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
+      if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? "拡張の鍵が違います。Wakeline で作り直してください。" : "ログインしてください。" });
+      const projects = await loadProjects(user);
+      const names = user ? await auth.nameResolver(pdb) : () => undefined;
+      group.names.run(names, () =>
+        als.run({ member: user?.member ?? "", db: user ? personal(user.member) : personal("a"), project: user ? projectOf(want, projects) : 0, user, projects }, next),
+      );
+    } catch (err) {
+      next(err);
     }
-    // ログインの印（クッキー）。ブラウザの拡張は、会話を送るときだけ鍵で
-    const bearer = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1] ?? "";
-    const user = bearer && req.path === "/convs/capture" ? auth.tokenUser(pdb, bearer) : auth.sessionUser(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
-    if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? "拡張の鍵が違います。Wakeline で作り直してください。" : "ログインしてください。" });
-    group.names.run(names, () =>
-      als.run({ member: user?.member ?? "", db: user ? personal(user.member) : deps.db, project: user ? project(user) : 0, user }, next),
-    );
   });
 
   /* ───────── ログイン ───────── */
@@ -146,68 +140,70 @@ export async function createApp(deps: AppDeps) {
   const needAuth = () => {
     if (!authOn) throw new UserError("ログインせずに使っています。");
   };
-  const signIn = (req: Request, res: Response, user: auth.User) => {
-    const s = auth.startSession(pdb, user.id);
+  const signIn = async (req: Request, res: Response, user: auth.User) => {
+    const s = await auth.startSession(pdb, user.id);
     res.cookie(auth.COOKIE, s.token, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: s.maxAge, path: "/" });
     res.json({ user: { name: user.name, email: user.email }, member: user.member });
   };
-  app.get("/api/auth/me", (_req, res) => {
+  app.get("/api/auth/me", async (_req, res) => {
     const u = als.getStore()?.user ?? null;
-    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? auth.hasApiToken(pdb, u.id) : false });
+    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false });
   });
   app.post("/api/auth/register", async (req, res) => {
     needAuth();
-    signIn(req, res, await auth.register(pdb, req.body ?? {}));
+    await signIn(req, res, await auth.register(pdb, req.body ?? {}));
   });
   app.post("/api/auth/login", async (req, res) => {
     needAuth();
-    signIn(req, res, await auth.login(pdb, req.body ?? {}));
+    await signIn(req, res, await auth.login(pdb, req.body ?? {}));
   });
-  app.post("/api/auth/logout", (req, res) => {
+  app.post("/api/auth/logout", async (req, res) => {
     needAuth();
-    auth.endSession(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
+    await auth.endSession(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
     res.clearCookie(auth.COOKIE, { httpOnly: true, sameSite: "lax", secure: req.secure, path: "/" });
     res.json({ ok: true });
   });
   // ブラウザの拡張の鍵を作る（作り直すと前の鍵は使えない）
-  app.post("/api/ext-key", (_req, res) => {
+  app.post("/api/ext-key", async (_req, res) => {
     needAuth();
-    res.json({ key: auth.newApiToken(pdb, userNow().id) });
+    res.json({ key: await auth.newApiToken(pdb, userNow().id) });
   });
   // 招待リンク：プロジェクトのメンバーが作る。開いた人は、ログインしてから入る
   const memberOf = (pid: number) => {
     if (!myProjects().some((p) => p.id === pid)) throw new UserError("このプロジェクトに入っていません。");
     return pid;
   };
-  app.get("/api/projects/:id/invite", (req, res) => {
+  app.get("/api/projects/:id/invite", async (req, res) => {
     needAuth();
     const pid = memberOf(num(req.params.id));
-    res.json({ token: auth.invite(pdb, pid, userNow().id), members: auth.projectMembers(pdb, pid).map((m) => m.name) });
+    res.json({ token: await auth.invite(pdb, pid, userNow().id), members: (await auth.projectMembers(pdb, pid)).map((m) => m.name) });
   });
-  app.post("/api/projects/:id/invite", (req, res) => {
+  app.post("/api/projects/:id/invite", async (req, res) => {
     needAuth();
-    res.json({ token: auth.invite(pdb, memberOf(num(req.params.id)), userNow().id, true) });
+    res.json({ token: await auth.invite(pdb, memberOf(num(req.params.id)), userNow().id, true) });
   });
-  app.get("/api/invites/:token", (req, res) => {
+  app.get("/api/invites/:token", async (req, res) => {
     needAuth();
-    const p = auth.inviteOf(pdb, req.params.token);
+    const p = await auth.inviteOf(pdb, req.params.token);
     res.json({ ...p, joined: myProjects().some((x) => x.id === p.id) });
   });
-  app.post("/api/invites/:token", (req, res) => {
+  app.post("/api/invites/:token", async (req, res) => {
     needAuth();
-    const p = auth.inviteOf(pdb, req.params.token);
-    auth.addMember(pdb, p.id, userNow().id);
+    const p = await auth.inviteOf(pdb, req.params.token);
+    await auth.addMember(pdb, p.id, userNow().id);
     res.json({ id: p.id });
   });
 
-  app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
-  app.get("/app.css", (_req, res) => void res.type("css").send(assets.css));
+  if (assets) {
+    app.get("/app.js", async (_req, res) => void res.type("js").send(assets.js));
+    app.get("/app.css", async (_req, res) => void res.type("css").send(assets.css));
+  }
   // スマホの「共有」の受け口（manifest の share_target）。画面の「共有されたもの」へ渡す
-  app.get("/share", (req, res) => {
+  app.get("/share", async (req, res) => {
     const qs = req.originalUrl.split("?")[1] ?? "";
     res.redirect(303, `/#/share${qs ? `?${qs}` : ""}`);
   });
-  for (const f of ["inter", "noto-sans-jp", "noto-serif-jp"]) app.use(`/fonts/${f}`, express.static(path.join(ROOT, "node_modules", "@fontsource", f), { maxAge: "30d" }));
+  if (!ON_VERCEL) for (const f of ["inter", "noto-sans-jp", "noto-serif-jp"]) app.use(`/fonts/${f}`, express.static(path.join(ROOT, "node_modules", "@fontsource", f), { maxAge: "30d" }));
   app.use(express.static(path.join(ROOT, "public")));
 
   const num = (v: unknown) => {
@@ -221,27 +217,27 @@ export async function createApp(deps: AppDeps) {
   };
 
   /* ───────── 全体 ───────── */
-  app.get("/api/state", (_req, res) => {
-    const n = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+  app.get("/api/state", async (_req, res) => {
+    const n = async (sql: string) => ((await db.prepare(sql).get()) as { n: number }).n;
     res.json({
       llmMode: llm.mode,
       model: llm.mode === "mock" ? "mock" : config.model,
       embedder: embedder().name,
       today: day(),
-      convs: n("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'"),
-      notes: n("SELECT COUNT(*) n FROM notes WHERE status = 'saved'"),
-      running: (db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined)?.id ?? null,
+      convs: await n("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'"),
+      notes: await n("SELECT COUNT(*) n FROM notes WHERE status = 'saved'"),
+      running: ((await db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get()) as { id: number } | undefined)?.id ?? null,
     });
   });
 
   /* ───────── 地図 ───────── */
-  app.get("/api/map", (_req, res) => void res.json(mapView(db)));
+  app.get("/api/map", async (_req, res) => void res.json(await mapView(db)));
   app.post("/api/convs/paste", async (req, res) => {
     const text = str(req.body?.text, "聞いたこと").trim();
     if (!text) throw new UserError("貼り付ける聞いたことが空です。");
     const r = await importConv(ctx(), parsePaste(text, day()), { mask: req.body?.mask !== false });
-    const op = r.status === "saved" ? recordImport(db, r.ref) : null;
-    logEvent(db, "import-paste", r.status);
+    const op = r.status === "saved" ? await recordImport(db, r.ref) : null;
+    await logEvent(db, "import-paste", r.status);
     res.json({ ...r, op });
   });
   /**
@@ -269,79 +265,81 @@ export async function createApp(deps: AppDeps) {
       raw = parseShared(text.slice(0, 200000), title, day());
     }
     if (extId) {
-      const had = db.prepare("SELECT id FROM convs WHERE source = 'capture' AND ext_id = ?").get(extId) as { id: number } | undefined;
+      const had = (await db.prepare("SELECT id FROM convs WHERE source = 'capture' AND ext_id = ?").get(extId)) as { id: number } | undefined;
       if (had) {
         const added = await extendConv(ctx(), had.id, raw);
-        logEvent(db, "import-capture", added ? "extended" : "duplicate");
+        await logEvent(db, "import-capture", added ? "extended" : "duplicate");
         return void res.json({ status: added ? "extended" : "duplicate", id: had.id, added });
       }
     }
     const r = await importConv(ctx(), raw, { mask: true });
-    const op = r.status === "saved" ? recordImport(db, r.ref) : null;
-    logEvent(db, "import-capture", r.status);
+    const op = r.status === "saved" ? await recordImport(db, r.ref) : null;
+    await logEvent(db, "import-capture", r.status);
     res.json({ ...r, op });
   });
-  app.post("/api/convs/file", express.raw({ type: "*/*", limit: "600mb" }), async (req, res) => {
-    // 地図にファイルを落としたとき：1件ならそのまま置き、たくさんなら「はじめての取り込み」へ
-    const name = String(req.query.name ?? "");
-    const parsed = parseFile(name, new Uint8Array(req.body as Buffer), day());
-    if (parsed.convs.length === 1) {
-      const r = await importConv(ctx(), parsed.convs[0]!, { mask: true });
-      const op = r.status === "saved" ? recordImport(db, r.ref) : null;
-      res.json({ kind: "one", ...r, op });
-      return;
-    }
-    const job = await stage(ctx(), name, new Uint8Array(req.body as Buffer));
-    res.json({ kind: "many", job: job!.id });
+  // 地図にファイルを落としたとき：画面がファイルを読み、会話が1件ならここへ送る（たくさんなら「はじめての取り込み」へ）
+  app.post("/api/convs/one", async (req, res) => {
+    const conv = cleanConv(req.body?.conv);
+    if (!conv) throw new UserError("送られた会話の形が違います。");
+    const r = await importConv(ctx(), conv, { mask: true });
+    const op = r.status === "saved" ? await recordImport(db, r.ref) : null;
+    res.json({ ...r, op });
   });
-  app.post("/api/map/merge", (req, res) => void res.json({ op: merge(db, str(req.body?.from, "聞いたこと"), str(req.body?.to, "聞いたこと")) }));
-  app.post("/api/map/hide", (req, res) => void res.json({ op: hide(db, str(req.body?.ref, "聞いたこと")) }));
-  app.post("/api/map/parent", (req, res) => void res.json({ op: chooseParent(db, str(req.body?.ref, "ノード"), req.body?.parent ? str(req.body.parent, "親") : null) }));
-  app.post("/api/map/move", (req, res) => {
-    moveNode(db, str(req.body?.ref, "ノード"), Number(req.body?.x), Number(req.body?.y));
+  app.post("/api/map/merge", async (req, res) => void res.json({ op: await merge(db, str(req.body?.from, "聞いたこと"), str(req.body?.to, "聞いたこと")) }));
+  app.post("/api/map/hide", async (req, res) => void res.json({ op: await hide(db, str(req.body?.ref, "聞いたこと")) }));
+  app.post("/api/map/parent", async (req, res) => void res.json({ op: await chooseParent(db, str(req.body?.ref, "ノード"), req.body?.parent ? str(req.body.parent, "親") : null) }));
+  app.post("/api/map/move", async (req, res) => {
+    await moveNode(db, str(req.body?.ref, "ノード"), Number(req.body?.x), Number(req.body?.y));
     res.json({ ok: true });
   });
-  app.post("/api/map/theme-pos", (req, res) => {
-    moveTheme(db, num(req.body?.theme), Number(req.body?.cx), Number(req.body?.cy));
+  app.post("/api/map/theme-pos", async (req, res) => {
+    await moveTheme(db, num(req.body?.theme), Number(req.body?.cx), Number(req.body?.cy));
     res.json({ ok: true });
   });
-  app.post("/api/map/theme", (req, res) =>
-    void res.json({ op: moveToTheme(db, str(req.body?.ref, "ノード"), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
+  app.post("/api/map/theme", async (req, res) =>
+    void res.json({ op: await moveToTheme(db, str(req.body?.ref, "ノード"), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
   );
-  app.post("/api/map/fold", (req, res) => {
-    fold(db, str(req.body?.ref, "ノード"), !!req.body?.folded);
+  app.post("/api/map/fold", async (req, res) => {
+    await fold(db, str(req.body?.ref, "ノード"), !!req.body?.folded);
     res.json({ ok: true });
   });
-  app.post("/api/ops/:id/undo", (req, res) => {
-    undo(db, num(req.params.id));
+  app.post("/api/ops/:id/undo", async (req, res) => {
+    await undo(db, num(req.params.id));
     res.json({ ok: true });
   });
   app.get("/api/map/analysis/:ref", async (req, res) => void res.json({ lines: await nodeAnalysis(ctx(), req.params.ref) }));
 
   /* ───────── はじめての取り込み ───────── */
-  app.post("/api/import/stage", express.raw({ type: "*/*", limit: "600mb" }), async (req, res) => {
-    res.json(await stage(ctx(), String(req.query.name ?? ""), new Uint8Array(req.body as Buffer)));
+  // 画面が読んだファイルの会話を、何回かに分けて受け取る（サーバーは一度に大きなものを受け取れないため）
+  app.post("/api/import/upload", async (req, res) => {
+    res.json(await upload(db, req.body?.job ? num(req.body.job) : null, req.body?.source, req.body?.convs));
   });
-  app.post("/api/import/:id/start", (req, res) => {
+  app.post("/api/import/:id/stage", async (req, res) => {
+    res.json(await stage(ctx(), num(req.params.id)));
+  });
+  app.post("/api/import/:id/start", async (req, res) => {
     const keys = Array.isArray(req.body?.keys) ? (req.body.keys as unknown[]).map(String) : [];
     if (!keys.length) throw new UserError("追加するテーマを1つ以上選んでください。");
-    res.json(start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
+    res.json(await start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
   });
-  app.get("/api/import/latest", (_req, res) => {
-    const j = db.prepare("SELECT id FROM jobs WHERE status != 'staged' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;
-    res.json(j ? jobView(db, j.id) : null);
+  app.get("/api/import/latest", async (_req, res) => {
+    const j = (await db.prepare("SELECT id FROM jobs WHERE status NOT IN ('uploading', 'staged') ORDER BY id DESC LIMIT 1").get()) as { id: number } | undefined;
+    if (j) await advance(ctx(), j.id);
+    res.json(j ? await jobView(db, j.id) : null);
   });
-  app.get("/api/import/:id", (req, res) => {
-    const v = jobView(db, num(req.params.id));
+  app.get("/api/import/:id", async (req, res) => {
+    // 画面が様子を聞きに来るたびに、少し進める（サーバーは返事のあとに処理を続けられないため）
+    await advance(ctx(), num(req.params.id));
+    const v = await jobView(db, num(req.params.id));
     if (!v) throw new UserError("追加の処理が見つかりません。");
     res.json(v);
   });
 
   /* ───────── 取り込んだ会話 ───────── */
-  app.get("/api/convs", (_req, res) => {
-    const noted = new Set((db.prepare("SELECT nc.conv_id FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE n.status = 'saved'").all() as { conv_id: number }[]).map((r) => r.conv_id));
+  app.get("/api/convs", async (_req, res) => {
+    const noted = new Set(((await db.prepare("SELECT nc.conv_id FROM note_convs nc JOIN notes n ON n.id = nc.note_id WHERE n.status = 'saved'").all()) as { conv_id: number }[]).map((r) => r.conv_id));
     const convs = (
-      db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'wakeline' ORDER BY day DESC, id DESC").all() as {
+      (await db.prepare("SELECT id, title, ai, source, day, theme_id FROM convs WHERE hidden = 0 AND merged_into IS NULL AND source != 'wakeline' ORDER BY day DESC, id DESC").all()) as {
         id: number;
         title: string;
         ai: string;
@@ -350,7 +348,7 @@ export async function createApp(deps: AppDeps) {
         theme_id: number | null;
       }[]
     ).map((c) => ({ id: c.id, title: c.title, ai: c.ai, source: c.source, day: c.day, theme: c.theme_id, open: !noted.has(c.id) }));
-    const themes = (db.prepare("SELECT id, name FROM themes ORDER BY id").all() as { id: number; name: string }[])
+    const themes = ((await db.prepare("SELECT id, name FROM themes ORDER BY id").all()) as { id: number; name: string }[])
       .map((t) => {
         return { id: t.id, name: t.name, conv: convs.filter((c) => c.theme === t.id).length };
       })
@@ -358,32 +356,32 @@ export async function createApp(deps: AppDeps) {
       .sort((a, b) => b.conv - a.conv);
     res.json({ themes, convs });
   });
-  app.get("/api/convs/:id", (req, res) => {
+  app.get("/api/convs/:id", async (req, res) => {
     const id = num(req.params.id);
-    const c = db.prepare("SELECT id, title, summary, ai, source, day, theme_id FROM convs WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    const c = (await db.prepare("SELECT id, title, summary, ai, source, day, theme_id FROM convs WHERE id = ?").get(id)) as Record<string, unknown> | undefined;
     if (!c) throw new UserError("聞いたことが見つかりません。");
-    const turns = readTurns(db, id).map((t) => ({ id: t.id, role: t.role, text: t.hide ? hiddenStub(t.hide, t.text) : t.text, hide: t.hide }));
+    const turns = (await readTurns(db, id)).map((t) => ({ id: t.id, role: t.role, text: t.hide ? hiddenStub(t.hide, t.text) : t.text, hide: t.hide }));
     res.json({ ...c, turns });
   });
   app.get("/api/convs/:id/past", async (req, res) => {
     // 前に自分で書いたことを探す：この会話の自分の発言に近い、過去のノートの記述
     const id = num(req.params.id);
-    const c = db.prepare("SELECT day FROM convs WHERE id = ?").get(id) as { day: string } | undefined;
+    const c = (await db.prepare("SELECT day FROM convs WHERE id = ?").get(id)) as { day: string } | undefined;
     if (!c) throw new UserError("聞いたことが見つかりません。");
     const { ensurePartEmbs } = await import("./notes.js");
     await ensurePartEmbs(db);
     const parts = (
-      db
+      (await db
         .prepare(
           `SELECT p.kind, p.label, p.text, p.emb, n.id AS nid, n.title, n.day FROM parts p JOIN notes n ON n.id = p.note_id
            WHERE n.status = 'saved' AND n.day <= ? AND p.emb IS NOT NULL AND p.text != '' AND p.kind NOT IN ('tl', 'goal')
            AND n.id NOT IN (SELECT note_id FROM note_convs WHERE conv_id = ?)`,
         )
-        .all(c.day, id) as { kind: string; label: string; text: string; emb: Buffer; nid: number; title: string; day: string }[]
+        .all(c.day, id)) as { kind: string; label: string; text: string; emb: Buffer; nid: number; title: string; day: string }[]
     ).map((p) => ({ ...p, v: fromBlob(p.emb)! }));
     const th = embedder().th.near;
     const out: unknown[] = [];
-    for (const t of db.prepare("SELECT id, emb FROM turns WHERE conv_id = ? AND role = 'user' AND hide IS NULL AND emb IS NOT NULL").all(id) as { id: number; emb: Buffer }[]) {
+    for (const t of (await db.prepare("SELECT id, emb FROM turns WHERE conv_id = ? AND role = 'user' AND hide IS NULL AND emb IS NOT NULL").all(id)) as { id: number; emb: Buffer }[]) {
       const v = fromBlob(t.emb)!;
       let best: (typeof parts)[number] | null = null;
       let bs = th;
@@ -391,60 +389,61 @@ export async function createApp(deps: AppDeps) {
         const s = dot(p.v, v);
         if (s >= bs) [bs, best] = [s, p];
       }
-      if (best) out.push({ turnId: t.id, noteId: best.nid, noteTitle: best.title, day: md(best.day), kind: kindName(db, best.kind, best.label), text: best.text });
+      if (best) out.push({ turnId: t.id, noteId: best.nid, noteTitle: best.title, day: md(best.day), kind: await kindName(db, best.kind, best.label), text: best.text });
     }
     res.json(out);
   });
-  app.delete("/api/convs/:id", (req, res) => void res.json({ deleted: deleteConvs(db, [num(req.params.id)]) }));
-  app.delete("/api/themes/:id/convs", (req, res) => {
-    const ids = (db.prepare("SELECT id FROM convs WHERE theme_id = ? AND merged_into IS NULL").all(num(req.params.id)) as { id: number }[]).map((r) => r.id);
-    res.json({ deleted: deleteConvs(db, ids) });
+  app.delete("/api/convs/:id", async (req, res) => void res.json({ deleted: await deleteConvs(db, [num(req.params.id)]) }));
+  app.delete("/api/themes/:id/convs", async (req, res) => {
+    const ids = ((await db.prepare("SELECT id FROM convs WHERE theme_id = ? AND merged_into IS NULL").all(num(req.params.id))) as { id: number }[]).map((r) => r.id);
+    res.json({ deleted: await deleteConvs(db, ids) });
   });
-  app.post("/api/data/delete-convs", (req, res) => {
+  app.post("/api/data/delete-convs", async (req, res) => {
     if (req.body?.confirm !== "すべて") throw new UserError("確認の言葉が違います。");
-    const ids = (db.prepare("SELECT id FROM convs WHERE merged_into IS NULL").all() as { id: number }[]).map((r) => r.id);
-    res.json({ deleted: deleteConvs(db, ids) });
+    const ids = ((await db.prepare("SELECT id FROM convs WHERE merged_into IS NULL").all()) as { id: number }[]).map((r) => r.id);
+    res.json({ deleted: await deleteConvs(db, ids) });
   });
-  app.get("/api/export", (_req, res) => {
-    const convs = (db.prepare("SELECT id, source, ai, title, summary, theme_id, day, hidden, merged_into, parent FROM convs ORDER BY id").all() as { id: number }[]).map((c) => ({
-      ...c,
-      turns: readTurns(db, c.id)
-        .filter((t) => t.convId === c.id)
-        .map((t) => ({ role: t.role, text: t.text, hide: t.hide })),
-    }));
-    const notes = (db.prepare("SELECT id FROM notes ORDER BY id").all() as { id: number }[]).map((n) => getNote(db, n.id));
+  app.get("/api/export", async (_req, res) => {
+    const convs = [];
+    for (const c of (await db.prepare("SELECT id, source, ai, title, summary, theme_id, day, hidden, merged_into, parent FROM convs ORDER BY id").all()) as { id: number }[])
+      convs.push({
+        ...c,
+        turns: (await readTurns(db, c.id)).filter((t) => t.convId === c.id).map((t) => ({ role: t.role, text: t.text, hide: t.hide })),
+      });
+    const notes = [];
+    for (const n of (await db.prepare("SELECT id FROM notes ORDER BY id").all()) as { id: number }[]) notes.push(await getNote(db, n.id));
     const all = (sql: string) => db.prepare(sql).all();
     res.setHeader("Content-Disposition", `attachment; filename="wakeline-${day()}.json"`);
     res.json({
       exportedAt: new Date().toISOString(),
-      themes: all("SELECT id, name FROM themes"),
+      themes: await all("SELECT id, name FROM themes"),
       convs,
       notes,
-      noteRelations: all("SELECT a, b, kind FROM note_rels"),
-      clues: all("SELECT conv_id, note_id, kind FROM clues"),
-      templates: all("SELECT name, body FROM templates"),
-      customParts: all("SELECT name, swatch, shape FROM custom_kinds"),
-      explanations: all("SELECT question, cause, said, why, form, paras, made_day, wrong FROM explains"),
-      reactions: all("SELECT * FROM reactions"),
-      usage: all("SELECT name, data, at FROM events"),
-      feedback: all("SELECT text, screen, at FROM feedback"),
+      noteRelations: await all("SELECT a, b, kind FROM note_rels"),
+      clues: await all("SELECT conv_id, note_id, kind FROM clues"),
+      templates: await all("SELECT name, body FROM templates"),
+      customParts: await all("SELECT name, swatch, shape FROM custom_kinds"),
+      explanations: await all("SELECT question, cause, said, why, form, paras, made_day, wrong FROM explains"),
+      reactions: await all("SELECT * FROM reactions"),
+      usage: await all("SELECT name, data, at FROM events"),
+      feedback: await all("SELECT text, screen, at FROM feedback"),
     });
   });
 
   /* ───────── ノート ───────── */
-  app.get("/api/notes", (req, res) => void res.json(listNotes(db, String(req.query.q ?? ""))));
-  app.post("/api/notes", (req, res) => {
-    const id = createNote(db, day(), { template: String(req.body?.template ?? ""), sideConv: req.body?.sideConv ? num(req.body.sideConv) : null });
+  app.get("/api/notes", async (req, res) => void res.json(await listNotes(db, String(req.query.q ?? ""))));
+  app.post("/api/notes", async (req, res) => {
+    const id = await createNote(db, day(), { template: String(req.body?.template ?? ""), sideConv: req.body?.sideConv ? num(req.body.sideConv) : null });
     res.json({ id });
   });
-  app.get("/api/notes/:id", (req, res) => {
-    const n = getNote(db, num(req.params.id));
+  app.get("/api/notes/:id", async (req, res) => {
+    const n = await getNote(db, num(req.params.id));
     if (!n) throw new UserError("ノートが見つかりません。");
     res.json(n);
   });
-  app.put("/api/notes/:id", (req, res) => {
+  app.put("/api/notes/:id", async (req, res) => {
     const b = req.body as NoteIn;
-    updateNote(db, num(req.params.id), {
+    await updateNote(db, num(req.params.id), {
       title: String(b?.title ?? ""),
       template: String(b?.template ?? ""),
       sideConv: b?.sideConv ? num(b.sideConv) : null,
@@ -464,42 +463,42 @@ export async function createApp(deps: AppDeps) {
     });
     res.json({ ok: true });
   });
-  app.get("/api/quiz", (_req, res) => void res.json(listQuiz(ctx())));
+  app.get("/api/quiz", async (_req, res) => void res.json(await listQuiz(ctx())));
   app.post("/api/quiz", async (req, res) =>
     void res.json(req.body?.conv !== undefined ? await startConvQuiz(ctx(), num(req.body.conv)) : await startQuiz(ctx(), num(req.body?.theme))),
   );
-  app.get("/api/quiz/:id", (req, res) => void res.json(getQuiz(ctx(), num(req.params.id))));
+  app.get("/api/quiz/:id", async (req, res) => void res.json(await getQuiz(ctx(), num(req.params.id))));
   app.post("/api/quiz/items/:id/answer", async (req, res) => void res.json(await answerItem(ctx(), num(req.params.id), String(req.body?.answer ?? ""))));
-  app.post("/api/quiz/items/:id/note", (req, res) => void res.json(noteFromItem(ctx(), num(req.params.id))));
+  app.post("/api/quiz/items/:id/note", async (req, res) => void res.json(await noteFromItem(ctx(), num(req.params.id))));
   app.post("/api/notes/:id/save", async (req, res) => {
     const id = num(req.params.id);
     const r = await saveNote(ctx(), id);
     // チームのために書いたノートは、書き始めたときのプロジェクトに出す
-    const tf = getNote(db, id)?.teamFor;
+    const tf = (await getNote(db, id))?.teamFor;
     const tp = tf ? group.projectOfTeamFor(tf) : 0;
     res.json({ ...r, team: tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null });
   });
   // ノートの画面を離れたとき：「書いて出す」などで作ったまま何も書いていなければ消す
-  app.post("/api/notes/:id/leave", (req, res) => void res.json({ dropped: group.dropEmptyDraft(db, num(req.params.id)) }));
-  app.delete("/api/notes/:id", (req, res) => {
-    deleteNote(db, num(req.params.id));
+  app.post("/api/notes/:id/leave", async (req, res) => void res.json({ dropped: await group.dropEmptyDraft(db, num(req.params.id)) }));
+  app.delete("/api/notes/:id", async (req, res) => {
+    await deleteNote(db, num(req.params.id));
     res.json({ ok: true });
   });
-  app.get("/api/templates", (_req, res) => void res.json(listTemplates(db)));
-  app.post("/api/templates", (req, res) => void res.json(saveTemplate(db, String(req.body?.name ?? ""), req.body?.items ?? [], req.body?.links ?? [])));
-  app.get("/api/kinds", (_req, res) => void res.json(listKinds(db)));
-  app.post("/api/kinds", (req, res) => void res.json(addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
-  app.put("/api/templates/:id", (req, res) =>
-    void res.json(updateTemplate(db, String(req.params.id), String(req.body?.name ?? ""), req.body?.items ?? undefined, req.body?.links ?? undefined)),
+  app.get("/api/templates", async (_req, res) => void res.json(await listTemplates(db)));
+  app.post("/api/templates", async (req, res) => void res.json(await saveTemplate(db, String(req.body?.name ?? ""), req.body?.items ?? [], req.body?.links ?? [])));
+  app.get("/api/kinds", async (_req, res) => void res.json(await listKinds(db)));
+  app.post("/api/kinds", async (req, res) => void res.json(await addKind(db, String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
+  app.put("/api/templates/:id", async (req, res) =>
+    void res.json(await updateTemplate(db, String(req.params.id), String(req.body?.name ?? ""), req.body?.items ?? undefined, req.body?.links ?? undefined)),
   );
-  app.delete("/api/templates/:id", (req, res) => void res.json(deleteTemplate(db, String(req.params.id))));
-  app.post("/api/templates/restore", (req, res) => void res.json(restoreTemplate(db, req.body)));
-  app.put("/api/kinds/:id", (req, res) => void res.json(updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
-  app.delete("/api/kinds/:id", (req, res) => void res.json(deleteKind(db, num(req.params.id))));
-  app.post("/api/kinds/restore", (req, res) => void res.json(restoreKind(db, req.body)));
+  app.delete("/api/templates/:id", async (req, res) => void res.json(await deleteTemplate(db, String(req.params.id))));
+  app.post("/api/templates/restore", async (req, res) => void res.json(await restoreTemplate(db, req.body)));
+  app.put("/api/kinds/:id", async (req, res) => void res.json(await updateKind(db, num(req.params.id), String(req.body?.name ?? ""), String(req.body?.swatch ?? ""), String(req.body?.shape ?? ""))));
+  app.delete("/api/kinds/:id", async (req, res) => void res.json(await deleteKind(db, num(req.params.id))));
+  app.post("/api/kinds/restore", async (req, res) => void res.json(await restoreKind(db, req.body)));
 
   /* ───────── 分析 ───────── */
-  app.get("/api/themes", (_req, res) => void res.json(themeList(db)));
+  app.get("/api/themes", async (_req, res) => void res.json(await themeList(db)));
   app.get("/api/themes/:id/brief", async (req, res) => {
     const b = await themeBrief(db, num(req.params.id));
     if (!b) throw new UserError("テーマが見つかりません。");
@@ -507,14 +506,14 @@ export async function createApp(deps: AppDeps) {
   });
 
   /* ───────── 使われ方・ご意見 ───────── */
-  app.post("/api/events", (req, res) => {
-    logEvent(db, String(req.body?.name ?? ""), String(req.body?.data ?? ""));
+  app.post("/api/events", async (req, res) => {
+    await logEvent(db, String(req.body?.name ?? ""), String(req.body?.data ?? ""));
     res.json({ ok: true });
   });
-  app.post("/api/feedback", (req, res) => {
+  app.post("/api/feedback", async (req, res) => {
     const text = String(req.body?.text ?? "").trim();
     if (!text) throw new UserError("ご意見を書いてください。");
-    saveFeedback(db, text, String(req.body?.screen ?? ""));
+    await saveFeedback(db, text, String(req.body?.screen ?? ""));
     res.json({ ok: true });
   });
 
@@ -523,17 +522,17 @@ export async function createApp(deps: AppDeps) {
     if (v !== "conv" && v !== "note") throw new UserError("出せるのは、聞いたこととノートです。");
     return v;
   };
-  app.get("/api/group/me", (_req, res) => void res.json(group.members(me())));
-  app.get("/api/projects", (_req, res) => void res.json({ current: als.getStore()?.project ?? 0, projects: myProjects(), auth: authOn }));
+  app.get("/api/group/me", async (_req, res) => void res.json(group.members(me())));
+  app.get("/api/projects", async (_req, res) => void res.json({ current: als.getStore()?.project ?? 0, projects: myProjects(), auth: authOn }));
   // 作った人は、そのプロジェクトのメンバー
-  app.post("/api/projects", (req, res) => {
-    const r = group.createProject(pdb, req.body?.name);
-    if (authOn) auth.addMember(pdb, r.id, userNow().id);
+  app.post("/api/projects", async (req, res) => {
+    const r = await group.createProject(pdb, req.body?.name);
+    if (authOn) await auth.addMember(pdb, r.id, userNow().id);
     res.json(r);
   });
   // 出す先は、選んだプロジェクト（なければ今のプロジェクト）
-  app.get("/api/group/preview", (req, res) =>
-    void res.json(group.previewShare(gctx(req.query.to ? projectOf(req.query.to) : undefined), kindOf(req.query.kind), num(req.query.id))),
+  app.get("/api/group/preview", async (req, res) =>
+    void res.json(await group.previewShare(gctx(req.query.to ? projectOf(req.query.to) : undefined), kindOf(req.query.kind), num(req.query.id))),
   );
   app.post("/api/group/share", async (req, res) =>
     void res.json(
@@ -544,30 +543,30 @@ export async function createApp(deps: AppDeps) {
     ),
   );
   app.get("/api/group/shelf", async (_req, res) => void res.json(await group.shelf(gctx())));
-  app.get("/api/group/items/:id", (req, res) => void res.json(group.itemDetail(gctx(), num(req.params.id))));
-  app.post("/api/group/items/:id/take", (req, res) => void res.json(group.take(gctx(), num(req.params.id), req.body?.on !== false)));
-  app.post("/api/group/items/:id/write", (req, res) => void res.json(group.writeFor(gctx(), num(req.params.id))));
+  app.get("/api/group/items/:id", async (req, res) => void res.json(await group.itemDetail(gctx(), num(req.params.id))));
+  app.post("/api/group/items/:id/take", async (req, res) => void res.json(await group.take(gctx(), num(req.params.id), req.body?.on !== false)));
+  app.post("/api/group/items/:id/write", async (req, res) => void res.json(await group.writeFor(gctx(), num(req.params.id))));
   // 補足・反対・質問：出したものから選んでつなぐ・新しく書く・外す
-  app.get("/api/group/items/:id/candidates", (req, res) => void res.json(group.relCandidates(gctx(), num(req.params.id))));
-  app.post("/api/group/items/:id/rel", (req, res) => void res.json(group.relate(gctx(), num(req.body?.from), num(req.params.id), req.body?.kind)));
-  app.post("/api/group/write", (_req, res) => void res.json(group.writeNew(gctx())));
-  app.post("/api/group/items/:id/rel/write", (req, res) => void res.json(group.writeRel(gctx(), num(req.params.id), req.body?.kind)));
-  app.delete("/api/group/rels/:id", (req, res) => void res.json(group.unrelate(gctx(), num(req.params.id))));
+  app.get("/api/group/items/:id/candidates", async (req, res) => void res.json(await group.relCandidates(gctx(), num(req.params.id))));
+  app.post("/api/group/items/:id/rel", async (req, res) => void res.json(await group.relate(gctx(), num(req.body?.from), num(req.params.id), req.body?.kind)));
+  app.post("/api/group/write", async (_req, res) => void res.json(await group.writeNew(gctx())));
+  app.post("/api/group/items/:id/rel/write", async (req, res) => void res.json(await group.writeRel(gctx(), num(req.params.id), req.body?.kind)));
+  app.delete("/api/group/rels/:id", async (req, res) => void res.json(await group.unrelate(gctx(), num(req.params.id))));
   // 個人とつなぐ：どのプロジェクトのものも合わせる
-  const allProjects = <T>(f: (c: group.GCtx, name: string) => T[]) => myProjects().flatMap((p) => f(gctx(p.id), p.name));
-  app.get("/api/me/shares", (_req, res) => void res.json(allProjects(group.myShares)));
-  app.get("/api/me/forme", (_req, res) =>
+  const allProjects = async <T>(f: (c: group.GCtx, name: string) => Promise<T[]>) => (await Promise.all(myProjects().map((p) => f(gctx(p.id), p.name)))).flat();
+  app.get("/api/me/shares", async (_req, res) => void res.json(await allProjects(group.myShares)));
+  app.get("/api/me/forme", async (_req, res) =>
     void res.json(
-      allProjects(group.forMe)
+      (await allProjects(group.forMe))
         .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
         .slice(0, 30),
     ),
   );
 
-  app.get("/api/group/map", (_req, res) => void res.json(group.teamMap(gctx())));
+  app.get("/api/group/map", async (_req, res) => void res.json(await group.teamMap(gctx())));
 
-  app.use("/api", (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
-  app.get("/{*rest}", (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
+  app.use("/api", async (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
+  app.get("/{*rest}", async (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof UserError || err instanceof LlmError) {
@@ -583,9 +582,38 @@ export async function createApp(deps: AppDeps) {
     res.status(500).json({ error: "うまくいきませんでした。もう一度お試しください。" });
   });
 
-  for (const m of memberIds()) resumeJobs({ db: personal(m), llm, today: day() });
   return app;
 }
+
+/* ───────── Vercel で動かすとき ───────── */
+
+/**
+ * Vercel は、この既定の書き出し（Express）を呼ぶ。準備（データベース・鍵）は最初のリクエストで一度だけ行う。
+ * 環境変数：DATABASE_URL（Supabase の Postgres）・WAKELINE_DATA_KEY（本文の暗号化の鍵）・ANTHROPIC_API_KEY
+ */
+let booted: Promise<express.Express> | null = null;
+async function boot(): Promise<express.Express> {
+  if (!config.databaseUrl) throw new Error("DATABASE_URL が設定されていません。");
+  if (!process.env.WAKELINE_DATA_KEY?.trim()) throw new Error("WAKELINE_DATA_KEY が設定されていません。");
+  ensureDataKey();
+  await prepareEmbedder();
+  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: process.env.AUTH !== "off" });
+}
+const vercel = express();
+vercel.disable("x-powered-by");
+vercel.use((req, res, next) => {
+  (booted ??= boot().catch((err: unknown) => {
+    booted = null;
+    throw err;
+  })).then(
+    (app) => app(req, res, next),
+    (err: unknown) => {
+      console.error(err);
+      res.status(500).json({ error: "サーバーの準備ができていません。しばらくしてからお試しください。" });
+    },
+  );
+});
+export default vercel;
 
 /* ───────── 直接起動したとき（npm start） ───────── */
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -596,12 +624,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   console.log("Wakeline を起動しています…");
   ensureDataKey();
-  const db = openDb(config.dbPath);
+  const backend = await backendFrom(config.databaseUrl, config.pgDir);
   await prepareEmbedder();
-  await syncEmbeddings(db);
+  // 埋め込みのモデルを変えていたら、作り直す
+  const authOn = process.env.AUTH !== "off";
+  const members = authOn ? await auth.allMembers(coreDb(backend)) : group.MEMBERS.map((m) => m.id);
+  for (const m of members) await syncEmbeddings(personalDb(backend, m), m === members[0] ? undefined : () => {});
   const llm = createLlm();
   // ログインして使う。AUTH=off なら、ログインせずに1人で使う（前と同じ）
-  const app = await createApp({ db, llm, auth: process.env.AUTH !== "off" });
+  const app = await createApp({ backend, llm, auth: authOn });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {

@@ -22,22 +22,25 @@ export interface RepeatGroup {
   latestDay: string;
 }
 
-let memo: { stamp: string; groups: RepeatGroup[] } | null = null;
-let memoDb: DB | null = null;
+// 最後に計算した結果（データベースとスキーマごと）。発言が増えたり隠したりしたら計算し直す
+const memos = new WeakMap<object, Map<string, { stamp: string; groups: RepeatGroup[] }>>();
 
-export function repeatGroups(db: DB): RepeatGroup[] {
+export async function repeatGroups(db: DB): Promise<RepeatGroup[]> {
   const stamp = JSON.stringify(
-    db.prepare("SELECT COUNT(*) n, MAX(t.id) m, (SELECT COUNT(*) FROM convs WHERE hidden = 1 OR merged_into IS NOT NULL) h FROM turns t").get(),
+    (await db.prepare("SELECT COUNT(*) n, MAX(t.id) m, (SELECT COUNT(*) FROM convs WHERE hidden = 1 OR merged_into IS NOT NULL) h FROM turns t").get()),
   );
-  if (memo && memoDb === db && memo.stamp === stamp) return memo.groups;
-  const rows = db
+  const byBackend = memos.get(db.backend) ?? new Map<string, { stamp: string; groups: RepeatGroup[] }>();
+  memos.set(db.backend, byBackend);
+  const memo = byBackend.get(db.schema);
+  if (memo && memo.stamp === stamp) return memo.groups;
+  const rows = (await db
     .prepare(
       `SELECT t.id, t.emb, COALESCE(c.merged_into, c.id) AS conv_id, c.day, c.ai, c.theme_id
        FROM turns t JOIN convs c ON c.id = t.conv_id
        WHERE t.role = 'user' AND t.hide IS NULL AND t.emb IS NOT NULL AND c.hidden = 0 AND c.source != 'wakeline'
        ORDER BY c.day, t.id`,
     )
-    .all() as { id: number; emb: Buffer; conv_id: number; day: string; ai: string; theme_id: number | null }[];
+    .all()) as { id: number; emb: Buffer; conv_id: number; day: string; ai: string; theme_id: number | null }[];
   const vecs = rows.map((r) => fromBlob(r.emb)!);
   const parent = rows.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -54,7 +57,7 @@ export function repeatGroups(db: DB): RepeatGroup[] {
     byRoot.set(r, [...(byRoot.get(r) ?? []), i]);
   });
   const titles = new Map(
-    (db.prepare("SELECT id, title, theme_id FROM convs").all() as { id: number; title: string; theme_id: number | null }[]).map((c) => [c.id, c]),
+    ((await db.prepare("SELECT id, title, theme_id FROM convs").all()) as { id: number; title: string; theme_id: number | null }[]).map((c) => [c.id, c]),
   );
   const groups: RepeatGroup[] = [];
   for (const idx of byRoot.values()) {
@@ -79,7 +82,6 @@ export function repeatGroups(db: DB): RepeatGroup[] {
     groups.push({ key: Math.min(...idx.map((i) => rows[i]!.id)), items, convIds, themeId, latestDay: items[items.length - 1]!.day });
   }
   groups.sort((a, b) => b.items.length - a.items.length || (a.latestDay < b.latestDay ? 1 : -1));
-  memo = { stamp, groups };
-  memoDb = db;
+  byBackend.set(db.schema, { stamp, groups });
   return groups;
 }

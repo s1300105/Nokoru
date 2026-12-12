@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, md, track } from "../api";
+import { readConvFile, sendConvs } from "../convFile";
 import { go, type Route } from "../route";
 import { Busy } from "../ui";
 
@@ -97,10 +98,12 @@ export function Start({ route }: { route: Route }) {
     setErr("");
     setBusy("ファイルを読んで、テーマに分けています");
     try {
-      const j = await api.upload<Job>(`/api/import/stage?name=${encodeURIComponent(name)}`, f);
-      track("import-stage", String(j.count));
+      const parsed = await readConvFile(f, name);
+      const id = await sendConvs(parsed.source, parsed.convs, (n) => setBusy(`ファイルを送っています（${n} / ${parsed.convs.length} 件）`));
+      setBusy("テーマに分けています");
+      track("import-stage", String(parsed.convs.length));
       setOff({});
-      go(`#/start?job=${j.id}`, true);
+      go(`#/start?job=${id}`, true);
     } catch (e) {
       setErr((e as Error).message);
     } finally {

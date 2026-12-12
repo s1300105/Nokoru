@@ -23,10 +23,10 @@ export interface MapNode {
   noted: boolean;
 }
 
-export function mapView(db: DB) {
-  const themes = db.prepare("SELECT id, name, cx, cy FROM themes ORDER BY id").all() as { id: number; name: string; cx: number | null; cy: number | null }[];
-  const convs = db.prepare("SELECT * FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as ConvRow[];
-  const notes = db.prepare("SELECT id, title, day, theme_id, parent, folded, x, y, pinned FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
+export async function mapView(db: DB) {
+  const themes = (await db.prepare("SELECT id, name, cx, cy FROM themes ORDER BY id").all()) as { id: number; name: string; cx: number | null; cy: number | null }[];
+  const convs = (await db.prepare("SELECT id, source, ai, title, day, theme_id, parent, folded, x, y, pinned FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all()) as ConvRow[];
+  const notes = (await db.prepare("SELECT id, title, day, theme_id, parent, folded, x, y, pinned FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all()) as {
     id: number;
     title: string;
     day: string;
@@ -38,19 +38,19 @@ export function mapView(db: DB) {
     pinned: number;
   }[];
   const mergedCount = new Map(
-    (db.prepare("SELECT merged_into AS id, COUNT(*) n FROM convs WHERE merged_into IS NOT NULL GROUP BY merged_into").all() as { id: number; n: number }[]).map((r) => [
+    ((await db.prepare("SELECT merged_into AS id, COUNT(*) n FROM convs WHERE merged_into IS NOT NULL GROUP BY merged_into").all()) as { id: number; n: number }[]).map((r) => [
       r.id,
       r.n,
     ]),
   );
   // まとめた会話を指していたら、まとめ先に読み替える
-  const rootOf = new Map((db.prepare("SELECT id, merged_into FROM convs WHERE merged_into IS NOT NULL").all() as { id: number; merged_into: number }[]).map((r) => [r.id, r.merged_into]));
+  const rootOf = new Map(((await db.prepare("SELECT id, merged_into FROM convs WHERE merged_into IS NOT NULL").all()) as { id: number; merged_into: number }[]).map((r) => [r.id, r.merged_into]));
   const root = (id: number) => {
     let x = id;
     for (let i = 0; i < 10 && rootOf.has(x); i++) x = rootOf.get(x)!;
     return x;
   };
-  const sources = (db.prepare("SELECT note_id, conv_id FROM note_convs").all() as { note_id: number; conv_id: number }[]).map((s) => ({
+  const sources = ((await db.prepare("SELECT note_id, conv_id FROM note_convs").all()) as { note_id: number; conv_id: number }[]).map((s) => ({
     note: ref("n", s.note_id),
     conv: ref("c", root(s.conv_id)),
   }));
@@ -103,11 +103,11 @@ export function mapView(db: DB) {
   const present = new Set(nodes.map((n) => n.ref));
   for (const n of nodes) if (n.parent && !present.has(n.parent)) n.parent = null;
   // 地図に引く線は「答えになりそう」と「似ている」だけ
-  const rels = (db.prepare("SELECT a, b, kind FROM note_rels WHERE kind IN ('解決の手がかり', '似たまとめ')").all() as { a: number; b: number; kind: string }[])
+  const rels = ((await db.prepare("SELECT a, b, kind FROM note_rels WHERE kind IN ('解決の手がかり', '似たまとめ')").all()) as { a: number; b: number; kind: string }[])
     .map((r) => ({ a: ref("n", r.a), b: ref("n", r.b), kind: r.kind }))
     .filter((r) => present.has(r.a) && present.has(r.b));
   const clues: Record<string, { note: string; kind: string }[]> = {};
-  for (const c of db.prepare("SELECT conv_id, note_id, kind FROM clues ORDER BY score DESC").all() as { conv_id: number; note_id: number; kind: string }[]) {
+  for (const c of (await db.prepare("SELECT conv_id, note_id, kind FROM clues ORDER BY score DESC").all()) as { conv_id: number; note_id: number; kind: string }[]) {
     const cr = ref("c", root(c.conv_id));
     const nr = ref("n", c.note_id);
     if (!present.has(cr) || !present.has(nr)) continue;
@@ -248,74 +248,74 @@ export function packCircles(themes: { id: number; name: string; n: number; at: {
 
 /* ───────── 地図の直し（すべて元に戻せる・記録に残す） ───────── */
 
-function logOp(db: DB, kind: string, target: string, before: unknown): number {
-  return Number(db.prepare("INSERT INTO ops(kind, target, before, at) VALUES (?, ?, ?, ?)").run(kind, target, JSON.stringify(before), nowIso()).lastInsertRowid);
+async function logOp(db: DB, kind: string, target: string, before: unknown): Promise<number> {
+  return Number((await db.prepare("INSERT INTO ops(kind, target, before, at) VALUES (?, ?, ?, ?)").run(kind, target, JSON.stringify(before), nowIso())).lastInsertRowid);
 }
 
-function convRow(db: DB, r: string): ConvRow {
+async function convRow(db: DB, r: string): Promise<ConvRow> {
   const p = parseRef(r);
   if (!p || p.kind !== "c") throw new UserError("聞いたことを選んでください。");
-  const c = db.prepare("SELECT * FROM convs WHERE id = ?").get(p.id) as ConvRow | undefined;
+  const c = (await db.prepare("SELECT * FROM convs WHERE id = ?").get(p.id)) as ConvRow | undefined;
   if (!c) throw new UserError("聞いたことが見つかりません。");
   return c;
 }
 
 export class UserError extends Error {}
 
-export function recordImport(db: DB, convRef: string): number {
-  return logOp(db, "import", convRef, {});
+export async function recordImport(db: DB, convRef: string): Promise<number> {
+  return await logOp(db, "import", convRef, {});
 }
 
-export function merge(db: DB, from: string, to: string): number {
+export async function merge(db: DB, from: string, to: string): Promise<number> {
   if (from === to) throw new UserError("ちがう聞いたことを選んでください。");
-  const a = convRow(db, from);
-  const b = convRow(db, to);
+  const a = await convRow(db, from);
+  const b = await convRow(db, to);
   if (a.merged_into || b.merged_into) throw new UserError("まとめた聞いたことは選べません。");
-  db.prepare("UPDATE convs SET merged_into = ? WHERE id = ?").run(b.id, a.id);
-  logReaction(db, { stype: "map", target: from, reaction: "merge", userText: to });
-  return logOp(db, "merge", from, { into: to });
+  await db.prepare("UPDATE convs SET merged_into = ? WHERE id = ?").run(b.id, a.id);
+  await logReaction(db, { stype: "map", target: from, reaction: "merge", userText: to });
+  return await logOp(db, "merge", from, { into: to });
 }
 
-export function hide(db: DB, r: string): number {
-  const c = convRow(db, r);
-  db.prepare("UPDATE convs SET hidden = 1 WHERE id = ?").run(c.id);
-  logReaction(db, { stype: "map", target: r, reaction: "hide" });
-  return logOp(db, "hide", r, {});
+export async function hide(db: DB, r: string): Promise<number> {
+  const c = await convRow(db, r);
+  await db.prepare("UPDATE convs SET hidden = 1 WHERE id = ?").run(c.id);
+  await logReaction(db, { stype: "map", target: r, reaction: "hide" });
+  return await logOp(db, "hide", r, {});
 }
 
-function getParent(db: DB, r: string): string | null {
+async function getParent(db: DB, r: string): Promise<string | null> {
   const p = parseRef(r);
   if (!p) throw new UserError("ノードが見つかりません。");
-  const row = db.prepare(`SELECT parent FROM ${p.kind === "c" ? "convs" : "notes"} WHERE id = ?`).get(p.id) as { parent: string | null } | undefined;
+  const row = (await db.prepare(`SELECT parent FROM ${p.kind === "c" ? "convs" : "notes"} WHERE id = ?`).get(p.id)) as { parent: string | null } | undefined;
   if (!row) throw new UserError("ノードが見つかりません。");
   return row.parent;
 }
 
-function setParent(db: DB, r: string, parent: string | null): void {
+async function setParent(db: DB, r: string, parent: string | null): Promise<void> {
   const p = parseRef(r)!;
-  db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET parent = ? WHERE id = ?`).run(parent, p.id);
+  await db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET parent = ? WHERE id = ?`).run(parent, p.id);
 }
 
-export function chooseParent(db: DB, r: string, parent: string | null): number {
-  const before = getParent(db, r);
+export async function chooseParent(db: DB, r: string, parent: string | null): Promise<number> {
+  const before = await getParent(db, r);
   if (parent) {
     if (parent === r) throw new UserError("自分自身は親にできません。");
-    getParent(db, parent);
+    await getParent(db, parent);
     // 自分の子孫は親にできない
     for (let x: string | null = parent, i = 0; x && i < 50; i++) {
-      x = getParent(db, x);
+      x = await getParent(db, x);
       if (x === r) throw new UserError("自分の子孫は親にできません。");
     }
   }
-  setParent(db, r, parent);
-  logReaction(db, { stype: "map", target: r, reaction: parent ? "parent" : "unparent", userText: parent ?? "" });
-  return logOp(db, "parent", r, { parent: before });
+  await setParent(db, r, parent);
+  await logReaction(db, { stype: "map", target: r, reaction: parent ? "parent" : "unparent", userText: parent ?? "" });
+  return await logOp(db, "parent", r, { parent: before });
 }
 
-export function fold(db: DB, r: string, folded: boolean): void {
+export async function fold(db: DB, r: string, folded: boolean): Promise<void> {
   const p = parseRef(r);
   if (!p) throw new UserError("ノードが見つかりません。");
-  db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET folded = ? WHERE id = ?`).run(folded ? 1 : 0, p.id);
+  await db.prepare(`UPDATE ${p.kind === "c" ? "convs" : "notes"} SET folded = ? WHERE id = ?`).run(folded ? 1 : 0, p.id);
 }
 
 /* ───────── 点を手で動かす ───────── */
@@ -337,19 +337,19 @@ function relIn(c: Circle, x: number, y: number) {
   return { x: dx, y: dy };
 }
 
-function setPos(db: DB, r: string, p: { x: number; y: number }): void {
+async function setPos(db: DB, r: string, p: { x: number; y: number }): Promise<void> {
   const t = tableOf(r);
-  db.prepare(`UPDATE ${t.table} SET x = ?, y = ?, pinned = 1 WHERE id = ?`).run(p.x, p.y, t.id);
+  await db.prepare(`UPDATE ${t.table} SET x = ?, y = ?, pinned = 1 WHERE id = ?`).run(p.x, p.y, t.id);
 }
 
 /** テーマの円の点を、いま見えている位置のまま止める（1つ動かしたとき、ほかの点が並べ直されて動かないように） */
-function freeze(db: DB, view: ReturnType<typeof mapView>, c: Circle): void {
-  for (const n of view.nodes) if (n.theme === c.id) setPos(db, n.ref, relIn(c, n.x, n.y));
+async function freeze(db: DB, view: Awaited<ReturnType<typeof mapView>>, c: Circle): Promise<void> {
+  for (const n of view.nodes) if (n.theme === c.id) await setPos(db, n.ref, relIn(c, n.x, n.y));
 }
 
 /** 落とした先を確かめる（themeId を省くと、点がいまいるテーマ） */
-function dropTarget(db: DB, r: string, themeId: number | null, x: number, y: number) {
-  const view = mapView(db);
+async function dropTarget(db: DB, r: string, themeId: number | null, x: number, y: number) {
+  const view = await mapView(db);
   const n = view.nodes.find((v) => v.ref === r);
   if (!n) throw new UserError("ノードが見つかりません。");
   const from = view.themes.find((t) => t.id === n.theme)!;
@@ -360,36 +360,36 @@ function dropTarget(db: DB, r: string, themeId: number | null, x: number, y: num
 }
 
 /** 同じテーマの円の中で点を動かす（x, y は地図の座標） */
-export function moveNode(db: DB, r: string, x: number, y: number): void {
-  const { view, from } = dropTarget(db, r, null, x, y);
-  db.transaction(() => {
-    freeze(db, view, from);
-    setPos(db, r, relIn(from, x, y));
-  })();
+export async function moveNode(db: DB, r: string, x: number, y: number): Promise<void> {
+  const { view, from } = await dropTarget(db, r, null, x, y);
+  await db.tx(async () => {
+    await freeze(db, view, from);
+    await setPos(db, r, relIn(from, x, y));
+  });
 }
 
 /** ほかのテーマの円へ点を移す（確かめたあとで呼ぶ）。元に戻せる */
-export function moveToTheme(db: DB, r: string, themeId: number, x: number, y: number): number {
-  const { view, n, from, to } = dropTarget(db, r, themeId, x, y);
+export async function moveToTheme(db: DB, r: string, themeId: number, x: number, y: number): Promise<number> {
+  const { view, n, from, to } = await dropTarget(db, r, themeId, x, y);
   if (from.id === to.id) throw new UserError("同じテーマの中です。");
   const before = { theme: from.id, ...relIn(from, n.x, n.y) };
   const t = tableOf(r);
-  db.transaction(() => {
-    freeze(db, view, from);
-    freeze(db, view, to);
-    db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(to.id, t.id);
-    setPos(db, r, relIn(to, x, y));
-  })();
-  logReaction(db, { stype: "map", target: r, reaction: "theme", userText: String(to.id) });
-  return logOp(db, "theme", r, before);
+  await db.tx(async () => {
+    await freeze(db, view, from);
+    await freeze(db, view, to);
+    await db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(to.id, t.id);
+    await setPos(db, r, relIn(to, x, y));
+  });
+  await logReaction(db, { stype: "map", target: r, reaction: "theme", userText: String(to.id) });
+  return await logOp(db, "theme", r, before);
 }
 
 /**
  * テーマの円ごと動かす（cx, cy は地図の座標）。ほかの円と重なる位置には置けない。
  * ほかの円は、いま見えている位置のまま止める（1つ動かしたとき、ほかが並べ直されて動かないように）。
  */
-export function moveTheme(db: DB, themeId: number, cx: number, cy: number): void {
-  const view = mapView(db);
+export async function moveTheme(db: DB, themeId: number, cx: number, cy: number): Promise<void> {
+  const view = await mapView(db);
   const c = view.themes.find((t) => t.id === themeId);
   if (!c) throw new UserError("テーマが見つかりません。");
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new UserError("位置が正しくありません。");
@@ -397,26 +397,26 @@ export function moveTheme(db: DB, themeId: number, cx: number, cy: number): void
   // 丸めの分だけ 1 ゆるめる
   if (view.themes.some((o) => o.id !== themeId && Math.hypot(o.cx - x, o.cy - y) < o.r + c.r + TOUCH_GAP - 1)) throw new UserError("ほかのテーマと重なります。");
   const set = db.prepare("UPDATE themes SET cx = ?, cy = ? WHERE id = ?");
-  db.transaction(() => {
-    for (const o of view.themes) set.run(o.cx, o.cy, o.id);
-    set.run(x, y, themeId);
-  })();
+  await db.tx(async () => {
+    for (const o of view.themes) await set.run(o.cx, o.cy, o.id);
+    await set.run(x, y, themeId);
+  });
 }
 
-export function undo(db: DB, opId: number): void {
-  const op = db.prepare("SELECT * FROM ops WHERE id = ? AND undone = 0").get(opId) as { kind: string; target: string; before: string } | undefined;
+export async function undo(db: DB, opId: number): Promise<void> {
+  const op = (await db.prepare("SELECT * FROM ops WHERE id = ? AND undone = 0").get(opId)) as { kind: string; target: string; before: string } | undefined;
   if (!op) throw new UserError("元に戻せるものがありません。");
   const before = JSON.parse(op.before);
   const p = parseRef(op.target)!;
-  if (op.kind === "merge") db.prepare("UPDATE convs SET merged_into = NULL WHERE id = ?").run(p.id);
-  else if (op.kind === "hide") db.prepare("UPDATE convs SET hidden = 0 WHERE id = ?").run(p.id);
-  else if (op.kind === "parent") setParent(db, op.target, before.parent ?? null);
-  else if (op.kind === "import") deleteConvs(db, [p.id]);
+  if (op.kind === "merge") (await db.prepare("UPDATE convs SET merged_into = NULL WHERE id = ?").run(p.id));
+  else if (op.kind === "hide") (await db.prepare("UPDATE convs SET hidden = 0 WHERE id = ?").run(p.id));
+  else if (op.kind === "parent") await setParent(db, op.target, before.parent ?? null);
+  else if (op.kind === "import") await deleteConvs(db, [p.id]);
   else if (op.kind === "theme") {
     const t = tableOf(op.target);
-    db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(before.theme, t.id);
-    setPos(db, op.target, before);
+    await db.prepare(`UPDATE ${t.table} SET theme_id = ? WHERE id = ?`).run(before.theme, t.id);
+    await setPos(db, op.target, before);
   }
-  db.prepare("UPDATE ops SET undone = 1 WHERE id = ?").run(opId);
-  logReaction(db, { stype: "map", target: op.target, reaction: `undo-${op.kind}` });
+  await db.prepare("UPDATE ops SET undone = 1 WHERE id = ?").run(opId);
+  await logReaction(db, { stype: "map", target: op.target, reaction: `undo-${op.kind}` });
 }

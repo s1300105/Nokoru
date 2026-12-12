@@ -3,17 +3,21 @@ import type { DB } from "../db.js";
 import { dot, embedder } from "../embed.js";
 import { LlmError } from "../llm/index.js";
 import { nameThemes } from "../llm/tasks.js";
+import { UserError } from "../map.js";
 import { seal, unseal } from "../secret.js";
 import { repeatGroups } from "../analysis/repeats.js";
-import { HIDE_LABEL, type HideReason } from "./filler.js";
+import { HIDE_LABEL, markFiller, type HideReason } from "./filler.js";
+import { fingerprint } from "./fingerprint.js";
 import { convEmbedText, importConv, type Ctx } from "./importer.js";
-import { fingerprint, parseFile, type RawConv } from "./parse.js";
+import type { RawConv, RawTurn } from "./parse.js";
 import { OTHER, themeByName, themeCentroids } from "./store.js";
 
 /**
- * はじめての取り込み。
- *   stage … ファイルを読み、似た会話どうしでまとめ、テーマの候補に名前を付ける（範囲を選ぶ画面のため）
- *   start … 選んだ範囲を、1件ずつ地図に置く（画面を閉じても、サーバーの中で続く）
+ * はじめての取り込み。サーバーは一度に大きなものを受け取れず、返事のあとに処理を続けられないので、小分けにする。
+ *   upload  … 画面が読んだファイルの会話を、何回かに分けて受け取る（1件ずつ暗号化して置く）
+ *   stage   … すでにあるものを除き、似た会話どうしでまとめ、テーマの候補に名前を付ける（範囲を選ぶ画面のため）
+ *   start   … 選んだ範囲を置き始める
+ *   advance … 画面が様子を聞きに来るたびに、少しずつ地図に置く
  */
 interface Group {
   key: string;
@@ -23,66 +27,143 @@ interface Group {
 }
 interface Staged {
   source: string;
-  convs: RawConv[];
+  /** 会話の日（番号ごと） */
+  days: string[];
   groups: Group[];
   duplicates: number;
   options?: { keys: string[]; period: string; mask: boolean };
+  progress?: { placed: number; masked: number; warning: string };
 }
 
 export const STEPS = ["聞いたことを読み込む", "相づちなどを隠し、個人情報を伏せる", "テーマに分けて、地図に置く", "つまずきと聞き直しを探す"];
 
-function save(db: DB, jobId: number, staged: Staged): void {
-  db.prepare("UPDATE jobs SET staged = ?, updated_at = ? WHERE id = ?").run(seal(JSON.stringify(staged)).toString("base64"), nowIso(), jobId);
+async function save(db: DB, jobId: number, staged: Staged): Promise<void> {
+  await db.prepare("UPDATE jobs SET staged = ?, updated_at = ? WHERE id = ?").run(seal(JSON.stringify(staged)).toString("base64"), nowIso(), jobId);
 }
 
-function load(db: DB, jobId: number): Staged {
-  const r = db.prepare("SELECT staged FROM jobs WHERE id = ?").get(jobId) as { staged: string } | undefined;
-  if (!r) throw new Error("追加の処理が見つかりません。");
+async function load(db: DB, jobId: number): Promise<Staged> {
+  const r = (await db.prepare("SELECT staged FROM jobs WHERE id = ?").get(jobId)) as { staged: string } | undefined;
+  if (!r) throw new UserError("追加の処理が見つかりません。");
   return JSON.parse(unseal(Buffer.from(r.staged, "base64")));
+}
+
+async function convsOf(db: DB, jobId: number, idx?: number[]): Promise<Map<number, RawConv>> {
+  const rows = (
+    idx
+      ? await db.prepare("SELECT idx, body FROM job_convs WHERE job_id = ? AND idx = ANY(?::int[])").all(jobId, idx)
+      : await db.prepare("SELECT idx, body FROM job_convs WHERE job_id = ? ORDER BY idx").all(jobId)
+  ) as { idx: number; body: Buffer }[];
+  return new Map(rows.map((r) => [r.idx, JSON.parse(unseal(r.body)) as RawConv]));
 }
 
 function sampleTitle(c: RawConv): string {
   return (c.title || c.turns.find((t) => t.role === "user")?.text || "").replace(/\s+/g, " ").slice(0, 40);
 }
 
-export async function stage(ctx: Ctx, name: string, data: Uint8Array) {
-  const { db, llm } = ctx;
-  const parsed = parseFile(name, data, ctx.today);
-  const fresh = parsed.convs.filter((c) => {
-    const hit = c.extId
-      ? db.prepare("SELECT 1 FROM convs WHERE source = ? AND ext_id = ?").get(c.source, c.extId)
-      : db.prepare("SELECT 1 FROM convs WHERE fingerprint = ?").get(fingerprint(c.turns));
-    return !hit;
+const HIDES = new Set<string>(Object.keys(HIDE_LABEL));
+const SOURCES = new Set(["chatgpt", "claude"]);
+const str = (v: unknown, max: number) => String(v ?? "").slice(0, max);
+
+/** 画面から送られた会話を確かめる（形の違うものは捨てる。相づちなどの印はここでも付ける） */
+export function cleanConv(v: unknown): RawConv | null {
+  const c = v as Partial<RawConv> | null;
+  if (!c || typeof c !== "object" || !Array.isArray(c.turns) || !SOURCES.has(String(c.source))) return null;
+  const day = str(c.day, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const turns: RawTurn[] = c.turns
+    .slice(0, 2000)
+    .map((t: Partial<RawTurn>) => ({
+      role: t?.role === "user" ? ("user" as const) : ("ai" as const),
+      text: str(t?.text, 200_000),
+      hide: t?.hide && HIDES.has(t.hide) ? t.hide : null,
+    }))
+    .filter((t) => t.text.trim());
+  if (!turns.length) return null;
+  return {
+    source: c.source as RawConv["source"],
+    ai: str(c.ai, 30) || "AI",
+    ...(c.extId ? { extId: str(c.extId, 300) } : {}),
+    title: str(c.title, 300),
+    day,
+    turns: markFiller(turns),
+  };
+}
+
+/**
+ * 会話を受け取る。job がなければ新しく始める（前に途中までにした取り込みは消す）。
+ * 1回に送るのは、画面の側で数 MB までに分けてある。
+ */
+export async function upload(db: DB, job: number | null, source: unknown, convs: unknown): Promise<{ id: number; received: number }> {
+  if (!Array.isArray(convs)) throw new UserError("送られた会話の形が違います。");
+  const now = nowIso();
+  let id = job;
+  if (id) {
+    const j = (await db.prepare("SELECT status FROM jobs WHERE id = ?").get(id)) as { status: string } | undefined;
+    if (j?.status !== "uploading") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+  } else {
+    await db.prepare("DELETE FROM jobs WHERE status IN ('uploading', 'staged')").run();
+    const src = SOURCES.has(String(source)) ? String(source) : "chatgpt";
+    id = Number((await db.prepare("INSERT INTO jobs(status, source, staged, created_at, updated_at) VALUES ('uploading', ?, '', ?, ?)").run(src, now, now)).lastInsertRowid);
+  }
+  const n = ((await db.prepare("SELECT COUNT(*) n FROM job_convs WHERE job_id = ?").get(id)) as { n: number }).n;
+  let k = n;
+  await db.tx(async () => {
+    const ins = db.prepare("INSERT INTO job_convs(job_id, idx, day, body) VALUES (?, ?, ?, ?)");
+    for (const v of convs) {
+      const c = cleanConv(v);
+      if (c) await ins.run(id, k++, c.day, seal(JSON.stringify(c)));
+    }
+    await db.prepare("UPDATE jobs SET total = ?, updated_at = ? WHERE id = ?").run(k, now, id);
   });
+  return { id: id!, received: k };
+}
+
+/** 受け取り終えた会話を、テーマの候補に分ける */
+export async function stage(ctx: Ctx, jobId: number) {
+  const { db, llm } = ctx;
+  const j = (await db.prepare("SELECT status, source FROM jobs WHERE id = ?").get(jobId)) as { status: string; source: string } | undefined;
+  if (j?.status !== "uploading") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+  const all = await convsOf(db, jobId);
+  if (!all.size) throw new UserError("ファイルに会話が見つかりませんでした。");
+  const days: string[] = [];
+  const freshIdx: number[] = [];
+  for (const [i, c] of all) {
+    days[i] = c.day;
+    const hit = c.extId
+      ? await db.prepare("SELECT 1 FROM convs WHERE source = ? AND ext_id = ?").get(c.source, c.extId)
+      : await db.prepare("SELECT 1 FROM convs WHERE fingerprint = ?").get(fingerprint(c.turns));
+    if (!hit) freshIdx.push(i);
+  }
+  const fresh = freshIdx.map((i) => all.get(i)!);
   const e = embedder();
   const embs = await e.embed(fresh.map((c) => convEmbedText(c)));
 
-  // すでにあるテーマに近いものは、そのテーマへ
-  const existing = themeCentroids(db);
+  // すでにあるテーマに近いものは、そのテーマへ（idx は受け取った順の番号）
+  const existing = await themeCentroids(db);
   const groups: Group[] = existing.map((t) => ({ key: `t${t.id}`, name: t.name, themeId: t.id, idx: [] }));
   const rest: number[] = [];
-  embs.forEach((v, i) => {
+  embs.forEach((v, k) => {
     let best = -1,
       bs = -2;
-    existing.forEach((t, k) => {
+    existing.forEach((t, x) => {
       if (!t.c) return;
       const s = dot(t.c, v);
-      if (s > bs) [bs, best] = [s, k];
+      if (s > bs) [bs, best] = [s, x];
     });
-    if (best >= 0 && bs >= e.th.near) groups[best]!.idx.push(i);
-    else rest.push(i);
+    if (best >= 0 && bs >= e.th.near) groups[best]!.idx.push(freshIdx[k]!);
+    else rest.push(k);
   });
   // 残りは、似た会話どうしでまとめる
   const clusters = groupBySimilarity(
-    rest.map((i) => embs[i]!),
+    rest.map((k) => embs[k]!),
     e.th.theme,
-  ).map((c) => ({ idx: c.map((k) => rest[k]!) }));
+  ).map((c) => ({ idx: c.map((x) => freshIdx[rest[x]!]!) }));
   const big = clusters.filter((c) => c.idx.length >= 2);
   const loose = clusters.filter((c) => c.idx.length < 2).flatMap((c) => c.idx);
-  let names: string[] = big.map((c) => sampleTitle(fresh[c.idx[0]!]!).slice(0, 8));
+  let names: string[] = big.map((c) => sampleTitle(all.get(c.idx[0]!)!).slice(0, 8));
   if (big.length) {
     try {
-      names = (await llm.run(nameThemes, { groups: big.map((c) => c.idx.slice(0, 6).map((i) => sampleTitle(fresh[i]!))) })).names;
+      names = (await llm.run(nameThemes, { groups: big.map((c) => c.idx.slice(0, 6).map((i) => sampleTitle(all.get(i)!))) })).names;
     } catch (err) {
       if (!(err instanceof LlmError)) throw err;
     }
@@ -98,24 +179,22 @@ export async function stage(ctx: Ctx, name: string, data: Uint8Array) {
   if (other) other.idx.push(...loose);
   else if (loose.length) groups.push({ key: "un", name: OTHER, themeId: null, idx: loose });
 
-  const staged: Staged = { source: parsed.source, convs: fresh, groups: groups.filter((g) => g.idx.length), duplicates: parsed.convs.length - fresh.length };
-  const now = nowIso();
-  const jobId = Number(
-    db
-      .prepare("INSERT INTO jobs(status, source, staged, total, created_at, updated_at) VALUES ('staged', ?, '', ?, ?, ?)")
-      .run(parsed.source, fresh.length, now, now).lastInsertRowid,
-  );
-  save(db, jobId, staged);
+  const staged: Staged = { source: j.source, days, groups: groups.filter((g) => g.idx.length), duplicates: all.size - fresh.length };
+  await save(db, jobId, staged);
+  // すでにある会話は、もう要らない
+  const dup = [...all.keys()].filter((i) => !freshIdx.includes(i));
+  if (dup.length) await db.prepare("DELETE FROM job_convs WHERE job_id = ? AND idx = ANY(?::int[])").run(jobId, dup);
+  await db.prepare("UPDATE jobs SET status = 'staged', total = ?, updated_at = ? WHERE id = ?").run(fresh.length, nowIso(), jobId);
   return jobView(db, jobId);
 }
 
-export function jobView(db: DB, jobId: number) {
-  const j = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as
+export async function jobView(db: DB, jobId: number) {
+  const j = (await db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId)) as
     | { id: number; status: string; source: string; step: number; done: number; total: number; result: string; error: string }
     | undefined;
-  if (!j) return null;
-  const st = load(db, jobId);
-  const days = st.convs.map((c) => c.day).sort();
+  if (!j || j.status === "uploading") return null;
+  const st = await load(db, jobId);
+  const days = st.groups.flatMap((g) => g.idx.map((i) => st.days[i]!)).sort();
   return {
     id: j.id,
     status: j.status,
@@ -124,111 +203,146 @@ export function jobView(db: DB, jobId: number) {
     steps: STEPS,
     done: j.done,
     total: j.total,
-    count: st.convs.length,
+    count: days.length,
     duplicates: st.duplicates,
     firstDay: days[0] ?? null,
     lastDay: days[days.length - 1] ?? null,
-    themes: st.groups.map((g) => ({ key: g.key, name: g.name, n: g.idx.length, days: g.idx.map((i) => st.convs[i]!.day) })),
+    themes: st.groups.map((g) => ({ key: g.key, name: g.name, n: g.idx.length, days: g.idx.map((i) => st.days[i]!) })),
     options: st.options ?? null,
     result: j.result ? JSON.parse(j.result) : null,
     error: j.error,
   };
 }
 
-export function start(ctx: Ctx, jobId: number, options: { keys: string[]; period: string; mask: boolean }) {
+export async function start(ctx: Ctx, jobId: number, options: { keys: string[]; period: string; mask: boolean }) {
   const { db } = ctx;
-  const st = load(db, jobId);
+  const j = (await db.prepare("SELECT status FROM jobs WHERE id = ?").get(jobId)) as { status: string } | undefined;
+  if (j?.status !== "staged") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+  const st = await load(db, jobId);
   st.options = options;
-  save(db, jobId, st);
-  db.prepare("UPDATE jobs SET status = 'running', step = 1, done = 0, error = '', updated_at = ? WHERE id = ?").run(nowIso(), jobId);
-  void run(ctx, jobId);
+  st.progress = { placed: 0, masked: 0, warning: "" };
+  await save(db, jobId, st);
+  await db.prepare("UPDATE jobs SET status = 'running', step = 1, done = 0, error = '', lease = '', updated_at = ? WHERE id = ?").run(nowIso(), jobId);
   return jobView(db, jobId);
 }
 
-/** サーバーが途中で止まっていた取り込みを続ける（すでに置いた会話は飛ばされる） */
-export function resumeJobs(ctx: Ctx): void {
-  for (const j of ctx.db.prepare("SELECT id FROM jobs WHERE status = 'running'").all() as { id: number }[]) void run(ctx, j.id);
+/** 選んだ範囲の会話の番号を、決まった順番で並べる（何件目まで進んだかを done で覚える） */
+function pickedOf(st: Staged, today: string) {
+  const opt = st.options!;
+  const since = opt.period === "3m" ? addDays(today, -92) : opt.period === "1y" ? addDays(today, -365) : "";
+  const picked: { idx: number; group: Group }[] = [];
+  for (const g of st.groups) {
+    if (!opt.keys.includes(g.key)) continue;
+    for (const i of g.idx) if (st.days[i]! >= since) picked.push({ idx: i, group: g });
+  }
+  return picked;
 }
 
-async function run(ctx: Ctx, jobId: number): Promise<void> {
+/**
+ * 取り込みを少し進める。画面が様子を聞きに来るたびに呼ぶ。
+ * サーバーは返事のあとに処理を続けられないので、1回の呼び出しで ms ミリ秒ぶんだけ進め、続きは次の呼び出しで行う。
+ * 同時に呼ばれたときは、先に来たほうだけが進める（lease）。
+ */
+export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<void> {
   const { db } = ctx;
-  const set = (fields: Record<string, unknown>) => {
+  const t0 = Date.now();
+  const now = new Date(t0).toISOString();
+  const until = new Date(t0 + ms + 60_000).toISOString();
+  const got = await db.prepare("UPDATE jobs SET lease = ? WHERE id = ? AND status = 'running' AND lease < ?").run(until, jobId, now);
+  if (!got.changes) return;
+  const set = async (fields: Record<string, unknown>) => {
     const keys = Object.keys(fields);
-    db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => fields[k]), nowIso(), jobId);
+    await db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => fields[k]), nowIso(), jobId);
   };
   try {
-    const st = load(db, jobId);
+    const j = (await db.prepare("SELECT done FROM jobs WHERE id = ?").get(jobId)) as { done: number };
+    const st = await load(db, jobId);
     const opt = st.options!;
-    const since = opt.period === "3m" ? addDays(ctx.today, -92) : opt.period === "1y" ? addDays(ctx.today, -365) : "";
-    const picked: { conv: RawConv; group: Group }[] = [];
-    for (const g of st.groups) {
-      if (!opt.keys.includes(g.key)) continue;
-      for (const i of g.idx) if (st.convs[i]!.day >= since) picked.push({ conv: st.convs[i]!, group: g });
-    }
-    set({ total: picked.length, step: 1 });
-    const reasons: Partial<Record<HideReason, number>> = {};
-    for (const { conv } of picked) for (const t of conv.turns) if (t.hide) reasons[t.hide] = (reasons[t.hide] ?? 0) + 1;
-    set({ step: 2 });
-    let done = 0,
-      masked = 0,
-      placed = 0,
-      warning = "";
-    const queue = [...picked];
-    const worker = async () => {
-      for (let item = queue.shift(); item; item = queue.shift()) {
-        const themeId = item.group.themeId ?? themeByName(db, item.group.name, nowIso());
-        const r = await importConv(ctx, item.conv, { mask: opt.mask, themeId });
-        if (r.status === "saved") placed++;
-        masked += r.masked;
-        if (r.warning) warning = r.warning;
-        set({ done: ++done });
+    const picked = pickedOf(st, ctx.today);
+    const pr = (st.progress ??= { placed: 0, masked: 0, warning: "" });
+    let done = j.done;
+    if (done === 0) await set({ total: picked.length, step: 2 });
+    // 3件ずつ並べて置く（1回の呼び出しで少なくとも1組）。時間が来たら、そこまでを覚えて止まる
+    for (let first = true; done < picked.length && (first || Date.now() - t0 < ms); first = false) {
+      const batch = picked.slice(done, done + 3);
+      const convs = await convsOf(db, jobId, batch.map((b) => b.idx));
+      const rs = await Promise.all(
+        batch.map(async (item) => {
+          const themeId = item.group.themeId ?? (await themeByName(db, item.group.name, nowIso()));
+          return importConv(ctx, convs.get(item.idx)!, { mask: opt.mask, themeId });
+        }),
+      );
+      for (const r of rs) {
+        if (r.status === "saved") pr.placed++;
+        pr.masked += r.masked;
+        if (r.warning) pr.warning = r.warning;
       }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-    set({ step: 3 });
-    const groups = repeatGroups(db);
-    const top = groups[0];
-    const firstConv = top
-      ? (db.prepare("SELECT id, title, day, theme_id FROM convs WHERE id = ?").get(top.items[top.items.length - 1]!.convId) as {
-          id: number;
-          title: string;
-          day: string;
-          theme_id: number;
-        })
-      : null;
-    const themeName = (id: number | null) => (id ? (db.prepare("SELECT name FROM themes WHERE id = ?").get(id) as { name: string } | undefined)?.name ?? "" : "");
-    const byTheme = db
-      .prepare("SELECT theme_id, COUNT(*) n FROM convs WHERE hidden = 0 AND merged_into IS NULL GROUP BY theme_id ORDER BY n DESC LIMIT 1")
-      .get() as { theme_id: number; n: number } | undefined;
-    const result = {
-      placed,
-      hidden: Object.entries(reasons).map(([k, n]) => ({ name: HIDE_LABEL[k as HideReason], n })),
-      hiddenTotal: Object.values(reasons).reduce((a, b) => a + (b ?? 0), 0),
-      masked,
-      mask: opt.mask,
-      warning,
-      first: firstConv && top ? { id: firstConv.id, title: firstConv.title, day: firstConv.day, theme: themeName(firstConv.theme_id), times: top.items.length } : null,
-      insights: [
-        ...(byTheme && top
-          ? [
-              {
-                kind: "聞き直し",
-                text: `${themeName(byTheme.theme_id)}について ${byTheme.n} 回話し、ほぼ同じことを ${top.items.length} 回聞いています`,
-                to: "#/quiz",
-              },
-            ]
-          : []),
-        ...groups.slice(1, 3).map((g) => ({
-          kind: "聞き直し",
-          text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つの聞いたことにわたって同じことを聞いています`,
-          to: "#/quiz",
-        })),
-      ],
-    };
-    set({ step: 4, status: "done", result: JSON.stringify(result) });
+      done += batch.length;
+      await save(db, jobId, st);
+      await set({ done });
+    }
+    if (done < picked.length) {
+      await set({ lease: "" });
+      return;
+    }
+    await set({ step: 3 });
+    // 隠した発言の数は、選んだ範囲のものだけ数え直す
+    const reasons: Partial<Record<HideReason, number>> = {};
+    const chosen = new Set(picked.map((p) => p.idx));
+    for (const [i, c] of await convsOf(db, jobId)) if (chosen.has(i)) for (const t of c.turns) if (t.hide) reasons[t.hide] = (reasons[t.hide] ?? 0) + 1;
+    const result = await summary(db, reasons, pr, opt.mask);
+    await set({ step: 4, status: "done", result: JSON.stringify(result), lease: "" });
+    // 置き終えた会話の写しは消す
+    await db.prepare("DELETE FROM job_convs WHERE job_id = ?").run(jobId);
   } catch (err) {
-    set({ status: "failed", error: (err as Error).message });
+    await set({ status: "failed", error: (err as Error).message, lease: "" });
   }
+}
+
+async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr: NonNullable<Staged["progress"]>, mask: boolean) {
+  const groups = await repeatGroups(db);
+  const top = groups[0];
+  const firstConv = top
+    ? ((await db.prepare("SELECT id, title, day, theme_id FROM convs WHERE id = ?").get(top.items[top.items.length - 1]!.convId)) as {
+        id: number;
+        title: string;
+        day: string;
+        theme_id: number;
+      })
+    : null;
+  const themeName = async (id: number | null) =>
+    id ? (((await db.prepare("SELECT name FROM themes WHERE id = ?").get(id)) as { name: string } | undefined)?.name ?? "") : "";
+  const byTheme = (await db
+    .prepare("SELECT theme_id, COUNT(*) n FROM convs WHERE hidden = 0 AND merged_into IS NULL GROUP BY theme_id ORDER BY n DESC LIMIT 1")
+    .get()) as { theme_id: number; n: number } | undefined;
+  return {
+    placed: pr.placed,
+    hidden: Object.entries(reasons).map(([k, n]) => ({ name: HIDE_LABEL[k as HideReason], n })),
+    hiddenTotal: Object.values(reasons).reduce((a, b) => a + (b ?? 0), 0),
+    masked: pr.masked,
+    mask,
+    warning: pr.warning,
+    first:
+      firstConv && top
+        ? { id: firstConv.id, title: firstConv.title, day: firstConv.day, theme: await themeName(firstConv.theme_id), times: top.items.length }
+        : null,
+    insights: [
+      ...(byTheme && top
+        ? [
+            {
+              kind: "聞き直し",
+              text: `${await themeName(byTheme.theme_id)}について ${byTheme.n} 回話し、ほぼ同じことを ${top.items.length} 回聞いています`,
+              to: "#/quiz",
+            },
+          ]
+        : []),
+      ...groups.slice(1, 3).map((g) => ({
+        kind: "聞き直し",
+        text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つの聞いたことにわたって同じことを聞いています`,
+        to: "#/quiz",
+      })),
+    ],
+  };
 }
 
 /**

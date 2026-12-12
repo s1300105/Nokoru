@@ -2,19 +2,20 @@
  * 試し用：作り話の会話とノートを入れた Wakeline を起動する。
  *   npm run demo
  *
- * - データは data/demo.sqlite（起動のたびに作り直す）。ふだんのデータ（data/wakeline.sqlite）には触らない。
+ * - データは data/demo-pg（PGlite。起動のたびに作り直す）。ふだんのデータ（data/pg）には触らない。
  * - AI は mock（API を呼ばない・料金はかからない）。答えは決まった形の仮のものです。
  * - 日付は、今日から数えて入れ直す（いちばん新しい会話が昨日）。
- * - グループ用に、B・C さんの個人のデータ（data/demo-b.sqlite など）と、プロジェクトのデータ（data/demo-group.sqlite）も作り直す（中身は demo-team.ts）。
+ * - グループ用に、B・C さんの個人のデータと、プロジェクトのデータも作り直す（中身は demo-team.ts）。
  */
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { repeatGroups } from "../src/analysis/repeats.js";
 import { addDays, config, daysBetween, nowIso, ROOT, today } from "../src/config.js";
 import { importConv, type Ctx } from "../src/convs/importer.js";
 import { parseFile } from "../src/convs/parse.js";
 import { themeByName } from "../src/convs/store.js";
-import { openDb, type DB } from "../src/db.js";
+import { coreDb, groupDb, personalDb, type DB } from "../src/db.js";
+import { pgliteBackend } from "../src/sql.js";
 import * as group from "../src/group.js";
 import { embedder, prepareEmbedder } from "../src/embed.js";
 import { createLlm } from "../src/llm/index.js";
@@ -35,18 +36,17 @@ if (major < 22) {
 console.log("Wakeline（試し用）を準備しています…");
 // 試し用のデータだけに使う、決まった鍵（ふだんの鍵は .env にある）
 setDataKey("6e6f6b6f72752d64656d6f2d6b65792d6f6e6c792d666f722d64656d6f2d2121");
-const fileOf = (s: string) => path.join(ROOT, "data", `demo${s}.sqlite`);
-for (const s of ["", "-b", "-c"]) for (const f of [fileOf(s), `${fileOf(s)}-wal`, `${fileOf(s)}-shm`]) if (existsSync(f)) rmSync(f);
-// プロジェクトの一覧と、プロジェクトごとのデータ（demo-group.sqlite・demo-group-2.sqlite …）
-if (existsSync(path.join(ROOT, "data"))) for (const f of readdirSync(path.join(ROOT, "data"))) if (/^demo-(group|projects)/.test(f)) rmSync(path.join(ROOT, "data", f));
-const db = openDb(fileOf(""));
-const dbs = new Map<string, DB>([["a", db], ["b", openDb(fileOf("-b"))], ["c", openDb(fileOf("-c"))]]);
-const pdb = group.openProjectsDb(fileOf("-projects"));
-const p1 = group.createProject(pdb, "チームの勉強会").id;
-const p2 = group.createProject(pdb, "家計簿アプリ").id;
+const dir = path.join(ROOT, "data", "demo-pg");
+rmSync(dir, { recursive: true, force: true });
+const backend = await pgliteBackend(dir);
+const db = personalDb(backend, "a");
+const dbs = new Map<string, DB>([["a", db], ["b", personalDb(backend, "b")], ["c", personalDb(backend, "c")]]);
+const pdb = coreDb(backend);
+const p1 = (await group.createProject(pdb, "チームの勉強会")).id;
+const p2 = (await group.createProject(pdb, "家計簿アプリ")).id;
 const gdbs = new Map<number, group.GDB>();
 const gdbOf = (pid: number) => {
-  if (!gdbs.has(pid)) gdbs.set(pid, group.openGroupDb(fileOf(pid === 1 ? "-group" : `-group-${pid}`)));
+  if (!gdbs.has(pid)) gdbs.set(pid, groupDb(backend, pid));
   return gdbs.get(pid)!;
 };
 const gdb = gdbOf(p1);
@@ -103,7 +103,7 @@ for (const c of parsed.convs) {
     day: c.day,
     run: async () => {
       const name = themeOf.get(c.title ?? "") ?? "その他";
-      const r = await importConv(ctx(c.day), c, { mask: true, themeId: themeByName(db, name, nowIso()) });
+      const r = await importConv(ctx(c.day), c, { mask: true, themeId: await themeByName(db, name, nowIso()) });
       convId.set(c.title ?? "", r.id);
     },
   });
@@ -125,7 +125,7 @@ for (const n of NOTES) {
         w: 320,
         fromConv: null,
       }));
-      const id = createNote(db, d, { title: n.title, sideConv: n.conv ? (convId.get(n.conv) ?? null) : null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
+      const id = await createNote(db, d, { title: n.title, sideConv: n.conv ? (convId.get(n.conv) ?? null) : null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
       await saveNote(ctx(d), id);
       noteId.set(n.title, id);
     },
@@ -135,11 +135,11 @@ events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
 for (const e of events) await e.run();
 
 // 「円高と株価のきほん」を「為替と株価の動き」の親にする
-chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
+await chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
 
-const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+const count = async (sql: string) => ((await db.prepare(sql).get()) as { n: number }).n;
 console.log(
-  `  聞いたこと ${count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${repeatGroups(db).length} か所を入れました`,
+  `  聞いたこと ${await count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${await count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${(await repeatGroups(db)).length} か所を入れました`,
 );
 
 /* ───── グループ：A・B・C さんの約 3 週間（scripts/demo-team.ts） ───── */
@@ -149,10 +149,10 @@ await seedTeam({ g: gdb, personal, llm, day0, aConv: convId, aNote: noteId });
 await seedProject2({ g: gdbOf(p2), pid: p2, personal, llm, day0 });
 for (const pid of [p1, p2]) {
   const n = (await group.shelf(as("a", pid))).reduce((k, c) => k + c.items.length, 0);
-  console.log(`  プロジェクト「${group.listProjects(pdb).find((p) => p.id === pid)!.name}」：出したもの ${n} 件`);
+  console.log(`  プロジェクト「${(await group.listProjects(pdb)).find((p) => p.id === pid)!.name}」：出したもの ${n} 件`);
 }
 
-const app = await createApp({ db, llm, today: () => day0, projects: pdb, group: gdbOf, personal });
+const app = await createApp({ backend, llm, today: () => day0 });
 const port = config.port;
 app.listen(port, "127.0.0.1", (err?: NodeJS.ErrnoException) => {
   if (err) {

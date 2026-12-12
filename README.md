@@ -62,7 +62,6 @@ nvm で切り替えた版は、そのターミナルの中だけで使われま�
 ## セットアップ
 
 ```bash
-rm -rf node_modules       # 前の版の Node.js で入れたことがあるときだけ（SQLite の部品は版ごとに作り直しが要る）
 npm install
 cp .env.example .env
 ```
@@ -75,7 +74,7 @@ npm run demo
 
 http://localhost:3000 を開きます。作り話の聞いたこと 19 件（日経株価・仕事・運動・家事）とノート 7 件を、今日から数えた日付で入れて起動します。
 
-- データは `data/demo.sqlite` に入れ、起動のたびに作り直します（グループ用の `data/demo-b.sqlite`・`demo-c.sqlite`・`demo-projects.sqlite`・`demo-group*.sqlite` も。中身は `scripts/demo-team.ts`。B・C さんの個人の聞いたこととノートと、2 つのプロジェクトが入ります。「チームの勉強会」は約 3 週間ぶんのやりとり（出したもの 30 件ほど、まとめ中・まとめ済みの聞いたこと、補足・反対・質問）、「家計簿アプリ」はお金の聞いたことが少し）。ふだんのデータ（`data/wakeline.sqlite`）には触りません。
+- データは `data/demo-pg` に入れ、起動のたびに作り直します（グループと B・C さんのデータも同じ所。中身は `scripts/demo-team.ts`。B・C さんの個人の聞いたこととノートと、2 つのプロジェクトが入ります。「チームの勉強会」は約 3 週間ぶんのやりとり（出したもの 30 件ほど、まとめ中・まとめ済みの聞いたこと、補足・反対・質問）、「家計簿アプリ」はお金の聞いたことが少し）。ふだんのデータ（`data/pg`）には触りません。
 - AI は mock（API を呼びません）。AI の答えは決まった形の仮のものなので、「考えが変わった」の判定などは中身に合っていないことがあります。
   埋め込み（似ている聞いたこと・ノートを探す）は本物のモデルで動きます。
 - 初回だけ、埋め込みモデルを取ってくるので少し待ちます（2回目からは `data/models` から読みます）。
@@ -153,13 +152,14 @@ http://localhost:3000 を開き、「新しく登録」で名前・メール・�
 
 ## データ
 
-- すべて `data/wakeline.sqlite`（SQLite）に入ります。外のサーバーには送りません（AI に渡す部分を除く）。
+- データベースは Postgres です。手元では `data/pg` に置きます（PGlite：Postgres をこのプロセスの中で動かすもの。別のソフトは要りません）。`DATABASE_URL` を書くと、そこ（Supabase など）につなぎます。
+- 手元で動かすときは、外のサーバーには送りません（AI に渡す部分を除く）。
 - 聞いたことの本文は、圧縮してから AES-256-GCM で暗号化して保存します。鍵は `.env` の `WAKELINE_DATA_KEY` で、初回の起動で自動で作って書き足します。
   **鍵をなくすと保存した聞いたことを読めなくなる**ので、`.env` は控えておいてください。
-- 以前の名前（Nokoru）で使っていた場合も、そのまま続けて使えます。`data/nokoru.sqlite` しかなければそれを使い、`.env` の `NOKORU_DATA_KEY` も鍵として読みます。
+- 前の版の SQLite のファイル（`data/*.sqlite`）は読みません（引き継ぎはしません）。`.env` の `NOKORU_DATA_KEY` は今も鍵として読みます。
 - 書き出し：「AIに聞いたこと」の画面の下の「データの書き出しと削除」→「すべて書き出す」で、聞いたこと・ノート・操作の記録をすべて JSON で保存できます。
-- 削除：同じ画面で、聞いたことを 1 件ずつ・テーマごと・すべて（確認の言葉を入れたとき）消せます。最初からやり直すには、サーバーを止めて `data/wakeline.sqlite*` を消します。
-- グループ：プロジェクトの一覧は `data/wakeline-projects.sqlite`、出したものの写し（個人情報は伏せたあと）はプロジェクトごとに `data/wakeline-group.sqlite`（最初のプロジェクト）・`data/wakeline-group-<番号>.sqlite` に入ります。ログインの情報（使う人・ログインの印・プロジェクトのメンバー・招待リンク・拡張の鍵）はプロジェクトの一覧と同じ `data/wakeline-projects.sqlite`。人ごとの個人のデータは、最初に登録した人がふだんの `data/wakeline.sqlite`、あとから登録した人が `data/wakeline-u<番号>.sqlite`。ログインせずに使うときのメンバー B・C さんは `data/wakeline-b.sqlite`・`data/wakeline-c.sqlite`。
+- 削除：同じ画面で、聞いたことを 1 件ずつ・テーマごと・すべて（確認の言葉を入れたとき）消せます。最初からやり直すには、サーバーを止めて `data/pg` を消します。
+- 中の分け方：人ごとの個人のデータ（`m_<名前>`）、プロジェクトごとの出したものの写し（個人情報は伏せたあと、`p_<番号>`）、プロジェクトの一覧とログインの情報（`core`）を、Postgres の schema で分けています。
 - あとで振り返れるよう、画面の操作（どのボタンを押したか、AI の判定への反応、ご意見）を記録しています。書き出しに含まれます。
 
 ## 設定（.env）
@@ -170,9 +170,11 @@ http://localhost:3000 を開き、「新しく登録」で名前・メール・�
 | `ANTHROPIC_API_KEY` | なし | Anthropic の API キー（`ant auth login` を使うなら空） |
 | `LLM_MODEL` | `claude-haiku-5-5` | ふだん使うモデル |
 | `LLM_MODEL_EXPLAIN` | `LLM_MODEL` と同じ | 「テスト」（問いを作る・答えを確かめる）だけで使うモデル |
-| `EMBEDDING` | `local` | `ngram` にするとモデルを使わない簡易版（精度は落ちる） |
+| `EMBEDDING` | `local`（Vercel では `ngram`） | `ngram` にするとモデルを使わない簡易版（精度は落ちる） |
 | `MODEL_DIR` | `data/models` | 埋め込みモデルを置く場所 |
-| `DB_PATH` | `data/wakeline.sqlite` | データベースのファイル |
+| `DATABASE_URL` | なし | Postgres につなぐ URL（Supabase など）。なければ `PG_DIR` の PGlite |
+| `DATABASE_CA` | なし | Postgres の CA 証明書の中身。あれば相手の証明書も確かめる（なくても暗号化はする） |
+| `PG_DIR` | `data/pg` | 手元の PGlite を置く場所 |
 | `WAKELINE_DATA_KEY` | 初回に作る | 聞いたことを暗号化する鍵 |
 | `PORT` | `3000` | 待ち受けるポート |
 | `HOST` | `127.0.0.1` | 待ち受けるアドレス。`0.0.0.0` にすると同じネットワークのスマホから開ける（https ではないので、信頼できるネットワークでだけ） |
@@ -189,8 +191,9 @@ http://localhost:3000 を開き、「新しく登録」で名前・メール・�
 
 ```
 src/
-  server.ts          Web サーバー（Express）と API。画面の TSX は起動時に esbuild で組み立てる
-  config.ts db.ts    設定と SQLite の表
+  server.ts          Web サーバー（Express）と API。手元では画面の TSX を起動時に esbuild で組み立てる。Vercel の入り口もここ
+  config.ts db.ts    設定と表
+  sql.ts             Postgres（本番）と PGlite（手元・テスト）を同じ形で使う
   secret.ts          聞いたことの本文の暗号化
   embed.ts reembed.ts 埋め込み（e5-small / ngram）
   llm/               AI の呼び出し（anthropic.ts）と、仕事ごとの指示・出力の形・mock の答え（tasks.ts）
@@ -205,6 +208,8 @@ web/                 画面（Preact + TSX）。見た目は design.css（UI案�
 public/              index.html、アイコン、manifest.webmanifest と sw.js（スマホの「共有」の受け口）、試し用のエクスポートファイル（samples/chatgpt-export.json）
 extension/           ブラウザの拡張（AI の会話のページから送る）
 scripts/demo.ts      試し用のデータを入れて起動する
+scripts/build.ts     Vercel 用に画面を組み立てる（public/app.js・app.css・fonts）
+vercel.json          Vercel の設定
 scripts/make-sample.ts 試し用の聞いたこと（作り話）とエクスポートファイルを作る
 test/                自動テスト
 ```
@@ -218,8 +223,28 @@ npm test           # 自動テスト（mock の AI と簡易版の埋め込み�
 npm run typecheck  # 型チェック
 ```
 
+## Vercel に置く
+
+Vercel（サーバー）と Supabase（データベース）で動きます。
+
+1. Supabase でプロジェクトを作り、画面上の「Connect」から **Transaction pooler** の URL（ポート 6543）を写します。パスワードの部分は自分で入れます。
+2. 同じく Supabase の「Database Settings」の「SSL Configuration」で CA 証明書を取ります（入れると相手の確かめまでします。なくても暗号化はします）。
+3. Vercel でこのリポジトリから新しいプロジェクトを作ります（設定は `vercel.json` にあります。組み立ては `npm run build`）。
+4. Vercel の「Environment Variables」に入れます：
+   - `DATABASE_URL`：1 の URL
+   - `WAKELINE_DATA_KEY`：64 文字の 16 進数（`openssl rand -hex 32` で作れます。**なくすと聞いたことを読めなくなる**ので控えておく）
+   - `ANTHROPIC_API_KEY`：Anthropic の API キー
+   - `DATABASE_CA`：2 の証明書の中身（入れるとき）
+5. デプロイします。表は最初に使ったときに自動で作ります。
+
+Vercel では次のように動きます。
+
+- 埋め込みは簡易版（`ngram`）です。手元のモデルは大きくて Vercel に載らないためです。
+- Vercel は 1 回に送れる量が 4.5MB までなので、エクスポートのファイルはブラウザで読んで、約 3MB ずつに分けて送ります。
+- はじめての追加は、画面を開いている間に少しずつ進めます（画面を閉じると止まり、開くと続きから）。
+
 ## まだしていないこと
 
-- サーバーに置いて、ほかの端末やほかの人が使えるようにすること（置き場所の契約と https が要ります。進めるときは手順をまとめてお願いします）。ログインと招待リンクはできていますが、今は自分のパソコンの中で動かすだけです
+- Vercel に置いたあとの、サーバーでのテスト
 - パスワードを忘れたときの作り直し（メールを送るサービスの契約が要ります）と、パスワードの変更
 - Notion のまとめで決まっていない部分

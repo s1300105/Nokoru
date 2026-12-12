@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, md, track, type MapData, type MapNode } from "../api";
+import { readConvFile, sendConvs } from "../convFile";
 import { REL, REL_OF_KIND } from "../kinds";
 import { Importer } from "../Importer";
 import { ExtGuide, FirstCard } from "../First";
@@ -664,13 +665,11 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const dropFile = async (f: File) => {
     setBusy(true);
     try {
-      const r = await api.upload<{ kind: "one" | "many"; job?: number; status: string; ref: string; op: number | null; warning?: string }>(
-        `/api/convs/file?name=${encodeURIComponent(f.name)}`,
-        f,
-      );
+      // ファイルはこのブラウザで読む。1件ならそのまま置き、たくさんなら「はじめての取り込み」へ
+      const parsed = await readConvFile(f, f.name);
       track("import", "drop");
-      if (r.kind === "many") go(`#/start?job=${r.job}`);
-      else await placed(r);
+      if (parsed.convs.length === 1) await placed(await api.post<{ status: string; ref: string; op: number | null; warning?: string }>("/api/convs/one", { conv: parsed.convs[0] }));
+      else go(`#/start?job=${await sendConvs(parsed.source, parsed.convs)}`);
     } catch (e) {
       toast((e as Error).message);
     } finally {

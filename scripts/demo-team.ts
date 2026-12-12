@@ -66,8 +66,8 @@ export async function seedTeam(o: {
   const as = (me: M, d: number): group.GCtx => ({ g, pid: 1, me, llm, today: day(d), personal });
   const mctx = (m: M, d: number): Ctx => ({ db: personal(m), llm, today: day(d) });
   const sumOf = async (m: M, d: number, id: number, sum: string) => {
-    const n = getNote(personal(m), id)!;
-    updateNote(personal(m), id, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: sum } : p)) });
+    const n = (await getNote(personal(m), id))!;
+    await updateNote(personal(m), id, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: sum } : p)) });
     await saveNote(mctx(m, d), id);
   };
   /** チームのために書いたノートを保存する（チームに出て、答えになる） */
@@ -80,20 +80,20 @@ export async function seedTeam(o: {
   const conv = { b: new Map<string, number>(), c: new Map<string, number>() };
   for (const m of ["b", "c"] as const)
     for (const [k, [d, theme, q, a]] of Object.entries(CONVS[m])) {
-      const r = await importConv(mctx(m, d), parsePaste(`あなた：${q}\nChatGPT：${a}`, day(d)), { mask: true, themeId: themeByName(personal(m), theme, nowIso()) });
+      const r = await importConv(mctx(m, d), parsePaste(`あなた：${q}\nChatGPT：${a}`, day(d)), { mask: true, themeId: await themeByName(personal(m), theme, nowIso()) });
       conv[m].set(k, r.id);
     }
   const note = { a: o.aNote, b: new Map<string, number>(), c: new Map<string, number>() };
   for (const [m, d, title, from, ps] of NOTES) {
     if (m === "a") continue;
     const parts: PartIn[] = ps.map(([kind, text], i) => ({ key: `p${i}`, kind, label: "", text, x: 40 + i * 380, y: 130, w: 320, fromConv: null }));
-    const id = createNote(personal(m), day(d), { title, sideConv: conv[m].get(from) ?? null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
+    const id = await createNote(personal(m), day(d), { title, sideConv: conv[m].get(from) ?? null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
     await saveNote(mctx(m, d), id);
     note[m].set(title, id);
   }
-  const shareConv = (m: M, d: number, key: string, opts: { memo?: string; unsure?: boolean } = {}) =>
-    group.share(as(m, d), "conv", m === "a" ? o.aConv.get(key)! : conv[m].get(key)!, opts);
-  const shareNote = (m: M, d: number, title: string, opts: { memo?: string; unsure?: boolean } = {}) => group.share(as(m, d), "note", note[m].get(title)!, opts);
+  const shareConv = async (m: M, d: number, key: string, opts: { memo?: string; unsure?: boolean } = {}) =>
+    await group.share(as(m, d), "conv", m === "a" ? o.aConv.get(key)! : conv[m].get(key)!, opts);
+  const shareNote = async (m: M, d: number, title: string, opts: { memo?: string; unsure?: boolean } = {}) => await group.share(as(m, d), "note", note[m].get(title)!, opts);
 
   /* ───── 3 週間前〜：聞いたことを出す（近いものが見つかる） ───── */
   const bAi = await shareConv("b", 24, "ai", { memo: "社内ルールを確かめたい" });
@@ -121,27 +121,27 @@ export async function seedTeam(o: {
 
   /* ───── 共有の棚：まとめる人 ───── */
   // C さんが A さんの会議の聞いたことをまとめた
-  group.take(as("c", 16), aMeet.id, true);
-  await write("c", 16, group.writeFor(as("c", 16), aMeet.id).id, "会議は、始める前に問いを1つ決めて共有しておくと、ずれずに終わる。");
+  await group.take(as("c", 16), aMeet.id, true);
+  await write("c", 16, (await group.writeFor(as("c", 16), aMeet.id)).id, "会議は、始める前に問いを1つ決めて共有しておくと、ずれずに終わる。");
   // A さんが B さんの生成AIの聞いたことをまとめた
-  group.take(as("a", 10), bAi.id, true);
-  await write("a", 10, group.writeFor(as("a", 10), bAi.id).id, "社外秘は入れない。法人向けプランなら学習に使われないこともあるので、契約と設定を情シスに確かめる。");
+  await group.take(as("a", 10), bAi.id, true);
+  await write("a", 10, (await group.writeFor(as("a", 10), bAi.id)).id, "社外秘は入れない。法人向けプランなら学習に使われないこともあるので、契約と設定を情シスに確かめる。");
   // B さんが C さんのリモートワークの聞いたことをまとめている（まだ書いていない）
-  group.take(as("b", 2), cRemote.id, true);
+  await group.take(as("b", 2), cRemote.id, true);
   // C さんが B さんの議事録の聞いたことをまとめた（今週）
-  group.take(as("c", 1), bMin.id, true);
-  await write("c", 1, group.writeFor(as("c", 1), bMin.id).id, "議事録は、決まったこと・やること・期限の3つだけ。会議の最後の1分で読み上げる。");
+  await group.take(as("c", 1), bMin.id, true);
+  await write("c", 1, (await group.writeFor(as("c", 1), bMin.id)).id, "議事録は、決まったこと・やること・期限の3つだけ。会議の最後の1分で読み上げる。");
 
   /* ───── 補足・反対・質問（A さんの「自分あて」にも出る） ───── */
   // B さんが、出していた円高の聞いたことを、A さんのノートへの反対としてつないだ
-  group.relate(as("b", 17), bYen.id, aYen.id, "against");
+  await group.relate(as("b", 17), bYen.id, aYen.id, "against");
   // C さんが、A さんの優先順位の聞いたことに補足を書いた
-  await write("c", 5, group.writeRel(as("c", 5), aPri.id, "add").id, "うちのチームでは、締め切りが近いものより、ほかの人を待たせているものを先にしている。");
+  await write("c", 5, (await group.writeRel(as("c", 5), aPri.id, "add")).id, "うちのチームでは、締め切りが近いものより、ほかの人を待たせているものを先にしている。");
   // B さんが、A さんの作り置きの聞いたことに質問した（今週）
   {
-    const { id } = group.writeRel(as("b", 2), aCook.id, "ask");
-    const n = getNote(personal("b"), id)!;
-    updateNote(personal("b"), id, { ...n, parts: n.parts.map((p) => (p.key === "s" ? { ...p, text: "冷凍したら、どのくらい持つ？" } : p)) });
+    const { id } = await group.writeRel(as("b", 2), aCook.id, "ask");
+    const n = (await getNote(personal("b"), id))!;
+    await updateNote(personal("b"), id, { ...n, parts: n.parts.map((p) => (p.key === "s" ? { ...p, text: "冷凍したら、どのくらい持つ？" } : p)) });
     await saveNote(mctx("b", 2), id);
     await group.shareTeamNote(as("b", 2), id);
   }
@@ -153,7 +153,7 @@ export async function seedProject2(o: { g: group.GDB; pid: number; personal: (m:
   const as = (me: M, d: number): group.GCtx => ({ g, pid, me, llm, today: addDays(day0, -d), personal });
   let d = 12;
   for (const m of ["a", "b", "c"] as const) {
-    const rows = personal(m).prepare("SELECT id, title FROM convs WHERE merged_into IS NULL AND hidden = 0 AND source != 'wakeline' ORDER BY id").all() as { id: number; title: string }[];
+    const rows = (await personal(m).prepare("SELECT id, title FROM convs WHERE merged_into IS NULL AND hidden = 0 AND source != 'wakeline' ORDER BY id").all()) as { id: number; title: string }[];
     for (const r of rows.filter((x) => /NISA|円高|円安|株|家計|貯金|投資|為替/.test(x.title)).slice(0, 2)) await group.share(as(m, (d -= 2)), "conv", r.id, {});
   }
 }

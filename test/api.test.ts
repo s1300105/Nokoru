@@ -1,12 +1,16 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ROOT } from "../src/config.js";
+import { parseFile } from "../src/convs/parse.js";
 import { createApp } from "../src/server.js";
 import { setup } from "./helpers.js";
 
 let server: Server;
 let base = "";
-const ctx = setup();
+let ctx: Awaited<ReturnType<typeof setup>>;
 
 const call = async <T = any>(method: string, url: string, body?: unknown, project?: number): Promise<{ status: number; json: T }> => {
   const headers: Record<string, string> = { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(project ? { "x-project": String(project) } : {}) };
@@ -15,7 +19,8 @@ const call = async <T = any>(method: string, url: string, body?: unknown, projec
 };
 
 beforeAll(async () => {
-  const app = await createApp({ db: ctx.db, llm: ctx.llm, today: () => ctx.today });
+  ctx = await setup();
+  const app = await createApp({ backend: ctx.backend, llm: ctx.llm, today: () => ctx.today });
   await new Promise<void>((ok) => {
     server = app.listen(0, "127.0.0.1", () => ok());
   });
@@ -23,7 +28,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => {
   server?.close();
-  ctx.db.close();
+  void ctx?.backend.close();
 });
 
 describe("API", () => {
@@ -130,5 +135,37 @@ describe("API", () => {
     expect(r.status).toBe(400);
     expect(r.json.error).toMatch(/空/);
     expect((await call("GET", "/api/notes/abc")).status).toBe(400);
+  });
+
+  it("はじめての取り込み：様子を聞くたびに少しずつ進み、最後まで置ける", async () => {
+    // 画面がファイルを読み、2回に分けて送る
+    const parsed = parseFile("conversations.json", readFileSync(path.join(ROOT, "public", "samples", "chatgpt-export.json")), ctx.today);
+    const half = Math.ceil(parsed.convs.length / 2);
+    const u1 = await call("POST", "/api/import/upload", { source: parsed.source, convs: parsed.convs.slice(0, half) });
+    const u2 = await call("POST", "/api/import/upload", { job: u1.json.id, source: parsed.source, convs: [...parsed.convs.slice(half), { source: "x", turns: [] }] });
+    expect(u2.json).toEqual({ id: u1.json.id, received: parsed.convs.length });
+    const { json: job } = await call("POST", `/api/import/${u1.json.id}/stage`);
+    expect(job.count).toBe(parsed.convs.length);
+    const started = await call("POST", `/api/import/${job.id}/start`, { keys: job.themes.map((t: { key: string }) => t.key), period: "all", mask: true });
+    expect(started.json.status).toBe("running");
+    let j = started.json;
+    for (let i = 0; i < 50 && j.status === "running"; i++) j = (await call("GET", `/api/import/${job.id}`)).json;
+    expect(j.status).toBe("done");
+    expect(j.done).toBe(j.total);
+    expect(j.result.placed).toBe(j.total);
+    // 2回目に聞いても、もう増えない
+    expect((await call("GET", `/api/import/${job.id}`)).json.done).toBe(j.total);
+    // 置き終えたら、受け取った会話の写しは消える
+    expect(await ctx.db.prepare("SELECT COUNT(*) n FROM job_convs").get()).toEqual({ n: 0 });
+    // もう一度同じファイルを送ると、すべて「すでにある」
+    const again = await call("POST", "/api/import/upload", { source: parsed.source, convs: parsed.convs });
+    expect((await call("POST", `/api/import/${again.json.id}/stage`)).json).toMatchObject({ count: 0, duplicates: parsed.convs.length });
+  });
+
+  it("地図に落とした1件の会話は、そのまま置く", async () => {
+    const conv = { source: "claude", ai: "Claude", title: "金利", day: "2026-12-05", turns: [{ role: "user", text: "金利が上がると住宅ローンは？" }, { role: "ai", text: "変動金利なら返済額が増えます。" }] };
+    const r = await call("POST", "/api/convs/one", { conv });
+    expect(r.json.status).toBe("saved");
+    expect((await call("POST", "/api/convs/one", { conv: { ...conv, day: "昨日" } })).status).toBe(400);
   });
 });

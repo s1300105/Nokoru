@@ -2,15 +2,13 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkPassword, hashPassword, readCookie } from "../src/auth.js";
-import { openDb, type DB } from "../src/db.js";
 import * as group from "../src/group.js";
 import { createApp } from "../src/server.js";
 import { setup } from "./helpers.js";
 
 let server: Server;
 let base = "";
-const ctx = setup();
-const dbs = new Map<string, DB>([["a", ctx.db]]);
+let ctx: Awaited<ReturnType<typeof setup>>;
 
 /** ブラウザ1つ分（クッキーを覚える） */
 function browser() {
@@ -29,17 +27,8 @@ function browser() {
 }
 
 beforeAll(async () => {
-  const pdb = group.openProjectsDb(":memory:");
-  const gs = new Map<number, group.GDB>();
-  const app = await createApp({
-    db: ctx.db,
-    llm: ctx.llm,
-    today: () => ctx.today,
-    auth: true,
-    projects: pdb,
-    group: (p) => gs.get(p) ?? gs.set(p, group.openGroupDb(":memory:")).get(p)!,
-    personal: (m) => dbs.get(m) ?? dbs.set(m, openDb(":memory:")).get(m)!,
-  });
+  ctx = await setup();
+  const app = await createApp({ backend: ctx.backend, llm: ctx.llm, today: () => ctx.today, auth: true });
   await new Promise<void>((ok) => {
     server = app.listen(0, "127.0.0.1", () => ok());
   });
@@ -47,7 +36,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => {
   server?.close();
-  ctx.db.close();
+  void ctx?.backend.close();
 });
 
 describe("ログイン", () => {

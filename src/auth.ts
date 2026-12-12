@@ -75,18 +75,18 @@ export async function register(p: GDB, input: { email?: unknown; name?: unknown;
   if (!name) throw new UserError("名前を入れてください。");
   if (name.length > 30) throw new UserError("名前は30文字までにしてください。");
   const password = cleanPassword(input.password);
-  if (p.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+  if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
   const hash = await hashPassword(password);
-  return p.transaction(() => {
-    if (p.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
-    const first = !p.prepare("SELECT 1 FROM users").get();
-    const id = Number(p.prepare("INSERT INTO users(email, name, pass_hash, member, created_at) VALUES (?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, nowIso()).lastInsertRowid);
+  return p.tx(async () => {
+    if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+    const first = !(await p.prepare("SELECT 1 FROM users").get());
+    const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, created_at) VALUES (?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, nowIso())).lastInsertRowid);
     // 最初の人は、前からのデータ（A さん）と、まだ誰もいないプロジェクトを引き継ぐ
     const member = first ? "a" : `u${id}`;
-    p.prepare("UPDATE users SET member = ? WHERE id = ?").run(member, id);
-    if (first) p.prepare("INSERT INTO project_members(project_id, user_id) SELECT id, ? FROM projects WHERE id NOT IN (SELECT project_id FROM project_members)").run(id);
+    await p.prepare("UPDATE users SET member = ? WHERE id = ?").run(member, id);
+    if (first) (await p.prepare("INSERT INTO project_members(project_id, user_id) SELECT id, ? FROM projects WHERE id NOT IN (SELECT project_id FROM project_members)").run(id));
     return { id, email, name, member };
-  })();
+  });
 }
 
 /** 間違いが続いたら、しばらく受け付けない（メールアドレスごと） */
@@ -99,7 +99,7 @@ export async function login(p: GDB, input: { email?: unknown; password?: unknown
   const password = String(input.password ?? "");
   const f = fails.get(email);
   if (f && f.n >= MAX_FAILS && f.until > Date.now()) throw new UserError("何度も間違えたので、10分ほどしてからお試しください。");
-  const row = p.prepare(`SELECT ${userCols}, pass_hash FROM users WHERE email = ?`).get(email) as (User & { pass_hash: string }) | undefined;
+  const row = (await p.prepare(`SELECT ${userCols}, pass_hash FROM users WHERE email = ?`).get(email)) as (User & { pass_hash: string }) | undefined;
   const ok = row ? await checkPassword(password, row.pass_hash) : (await checkPassword(password, await (dummy ??= hashPassword("dummy-password"))), false);
   if (!row || !ok) {
     const n = f && f.until > Date.now() ? f.n + 1 : 1;
@@ -114,22 +114,22 @@ export async function login(p: GDB, input: { email?: unknown; password?: unknown
 
 /* ───────── ログインの印（セッション） ───────── */
 
-export function startSession(p: GDB, userId: number): { token: string; maxAge: number } {
+export async function startSession(p: GDB, userId: number): Promise<{ token: string; maxAge: number }> {
   const t = token();
   const maxAge = SESSION_DAYS * 24 * 60 * 60 * 1000;
-  p.prepare("DELETE FROM sessions WHERE expires <= ?").run(nowIso());
-  p.prepare("INSERT INTO sessions(token_hash, user_id, expires) VALUES (?, ?, ?)").run(sha(t), userId, new Date(Date.now() + maxAge).toISOString());
+  await p.prepare("DELETE FROM sessions WHERE expires <= ?").run(nowIso());
+  await p.prepare("INSERT INTO sessions(token_hash, user_id, expires) VALUES (?, ?, ?)").run(sha(t), userId, new Date(Date.now() + maxAge).toISOString());
   return { token: t, maxAge };
 }
 
-export function endSession(p: GDB, t: string) {
-  p.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(t));
+export async function endSession(p: GDB, t: string) {
+  await p.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(t));
 }
 
-export function sessionUser(p: GDB, t: string): User | null {
+export async function sessionUser(p: GDB, t: string): Promise<User | null> {
   if (!t) return null;
   return (
-    (p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?`).get(sha(t), nowIso()) as
+    ((await p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?`).get(sha(t), nowIso())) as
       | User
       | undefined) ?? null
   );
@@ -153,9 +153,9 @@ export function readCookie(header: string | undefined, name: string): string {
 /* ───────── 拡張の鍵 ───────── */
 
 /** 新しい鍵を作る（前の鍵は使えなくなる）。鍵そのものはこのときだけ返す */
-export function newApiToken(p: GDB, userId: number): string {
+export async function newApiToken(p: GDB, userId: number): Promise<string> {
   const t = `wl_${token()}`;
-  p.prepare("INSERT INTO api_tokens(token_hash, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at").run(
+  await p.prepare("INSERT INTO api_tokens(token_hash, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at").run(
     sha(t),
     userId,
     nowIso(),
@@ -163,33 +163,33 @@ export function newApiToken(p: GDB, userId: number): string {
   return t;
 }
 
-export function tokenUser(p: GDB, t: string): User | null {
+export async function tokenUser(p: GDB, t: string): Promise<User | null> {
   if (!t) return null;
-  return (p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM api_tokens k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?`).get(sha(t)) as User | undefined) ?? null;
+  return ((await p.prepare(`SELECT ${userCols.replace(/(\w+)/g, "u.$1")} FROM api_tokens k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?`).get(sha(t))) as User | undefined) ?? null;
 }
 
-export const hasApiToken = (p: GDB, userId: number) => !!p.prepare("SELECT 1 FROM api_tokens WHERE user_id = ?").get(userId);
+export const hasApiToken = async (p: GDB, userId: number) => !!(await p.prepare("SELECT 1 FROM api_tokens WHERE user_id = ?").get(userId));
 
 /* ───────── プロジェクトのメンバーと招待 ───────── */
 
-export function projectsOf(p: GDB, userId: number) {
-  return p.prepare("SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.id").all(userId) as { id: number; name: string }[];
+export async function projectsOf(p: GDB, userId: number) {
+  return (await p.prepare("SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.id").all(userId)) as { id: number; name: string }[];
 }
 
-export function addMember(p: GDB, projectId: number, userId: number) {
-  p.prepare("INSERT OR IGNORE INTO project_members(project_id, user_id) VALUES (?, ?)").run(projectId, userId);
+export async function addMember(p: GDB, projectId: number, userId: number) {
+  await p.prepare("INSERT OR IGNORE INTO project_members(project_id, user_id) VALUES (?, ?)").run(projectId, userId);
 }
 
-export function projectMembers(p: GDB, projectId: number) {
-  return p.prepare("SELECT u.name FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY u.id").all(projectId) as { name: string }[];
+export async function projectMembers(p: GDB, projectId: number) {
+  return (await p.prepare("SELECT u.name FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY u.id").all(projectId)) as { name: string }[];
 }
 
 /** 招待リンクの印。なければ作る。again なら作り直す（前のリンクは使えなくなる） */
-export function invite(p: GDB, projectId: number, userId: number, again = false): string {
-  const had = p.prepare("SELECT token FROM invites WHERE project_id = ?").get(projectId) as { token: string } | undefined;
+export async function invite(p: GDB, projectId: number, userId: number, again = false): Promise<string> {
+  const had = (await p.prepare("SELECT token FROM invites WHERE project_id = ?").get(projectId)) as { token: string } | undefined;
   if (had && !again) return had.token;
   const t = token();
-  p.prepare("INSERT INTO invites(project_id, token, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET token = excluded.token, created_by = excluded.created_by, created_at = excluded.created_at").run(
+  await p.prepare("INSERT INTO invites(project_id, token, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET token = excluded.token, created_by = excluded.created_by, created_at = excluded.created_at").run(
     projectId,
     t,
     userId,
@@ -198,20 +198,18 @@ export function invite(p: GDB, projectId: number, userId: number, again = false)
   return t;
 }
 
-export function inviteOf(p: GDB, t: string) {
-  const r = p.prepare("SELECT p.id, p.name FROM invites i JOIN projects p ON p.id = i.project_id WHERE i.token = ?").get(String(t)) as { id: number; name: string } | undefined;
+export async function inviteOf(p: GDB, t: string) {
+  const r = (await p.prepare("SELECT p.id, p.name FROM invites i JOIN projects p ON p.id = i.project_id WHERE i.token = ?").get(String(t))) as { id: number; name: string } | undefined;
   if (!r) throw new UserError("この招待リンクは使えません。新しいリンクをもらってください。");
   return r;
 }
 
 /** ログインして使う人の、個人のデータの名前（起動したときに、続きの取り込みを再開するため） */
-export const allMembers = (p: GDB) => (p.prepare("SELECT member FROM users ORDER BY id").all() as { member: string }[]).map((r) => r.member);
+export const allMembers = async (p: GDB) => ((await p.prepare("SELECT member FROM users ORDER BY id").all()) as { member: string }[]).map((r) => r.member);
 
-/** 名前の引き方（グループの「〜さん」） */
-export const nameResolver = (p: GDB) => {
-  const q = p.prepare("SELECT name FROM users WHERE member = ?");
-  return (member: string) => {
-    const r = q.get(member) as { name: string } | undefined;
-    return r ? `${r.name}さん` : undefined;
-  };
+/** 名前の引き方（グループの「〜さん」）。リクエストのはじめに一度だけ読み、あとはその中から引く */
+export const nameResolver = async (p: GDB) => {
+  const rows = (await p.prepare("SELECT member, name FROM users").all()) as { member: string; name: string }[];
+  const m = new Map(rows.map((r) => [r.member, `${r.name}さん`]));
+  return (member: string) => m.get(member);
 };

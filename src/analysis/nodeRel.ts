@@ -8,13 +8,13 @@ import { UserError } from "../map.js";
 import { noteFullText } from "../notes.js";
 import type { DB } from "../db.js";
 
-function cacheGet(db: DB, key: string, stamp: string): unknown {
-  const r = db.prepare("SELECT stamp, value FROM cache WHERE key = ?").get(key) as { stamp: string; value: string } | undefined;
+async function cacheGet(db: DB, key: string, stamp: string): Promise<unknown> {
+  const r = (await db.prepare("SELECT stamp, value FROM cache WHERE key = ?").get(key)) as { stamp: string; value: string } | undefined;
   return r && r.stamp === stamp ? JSON.parse(r.value) : null;
 }
 
-function cacheSet(db: DB, key: string, stamp: string, value: unknown): void {
-  db.prepare("INSERT OR REPLACE INTO cache(key, stamp, value) VALUES (?, ?, ?)").run(key, stamp, JSON.stringify(value));
+async function cacheSet(db: DB, key: string, stamp: string, value: unknown): Promise<void> {
+  await db.prepare("INSERT INTO cache(key, stamp, value) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET stamp = excluded.stamp, value = excluded.value").run(key, stamp, JSON.stringify(value));
 }
 
 /**
@@ -40,13 +40,13 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
   const target = parseRef(r);
   if (!target) throw new UserError("ノードが見つかりません。");
   const pts: P[] = [
-    ...(db.prepare("SELECT id, title, theme_id, emb FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all() as {
+    ...((await db.prepare("SELECT id, title, theme_id, emb FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all()) as {
       id: number;
       title: string;
       theme_id: number;
       emb: Buffer | null;
     }[]).map((c) => ({ ref: ref("c", c.id), label: c.title, theme: c.theme_id, v: fromBlob(c.emb) })),
-    ...(db.prepare("SELECT id, title, theme_id, emb FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all() as {
+    ...((await db.prepare("SELECT id, title, theme_id, emb FROM notes WHERE status = 'saved' AND theme_id IS NOT NULL").all()) as {
       id: number;
       title: string;
       theme_id: number;
@@ -57,16 +57,16 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
   if (!me) throw new UserError("ノードが見つかりません。");
   const known = new Map<string, string>();
   if (target.kind === "n") {
-    for (const x of db.prepare("SELECT a, b, kind FROM note_rels WHERE a = ? OR b = ?").all(target.id, target.id) as { a: number; b: number; kind: string }[])
+    for (const x of (await db.prepare("SELECT a, b, kind FROM note_rels WHERE a = ? OR b = ?").all(target.id, target.id)) as { a: number; b: number; kind: string }[])
       known.set(ref("n", x.a === target.id ? x.b : x.a), x.kind);
-    for (const x of db.prepare("SELECT conv_id, kind FROM clues WHERE note_id = ?").all(target.id) as { conv_id: number; kind: string }[])
+    for (const x of (await db.prepare("SELECT conv_id, kind FROM clues WHERE note_id = ?").all(target.id)) as { conv_id: number; kind: string }[])
       if (CLUE_AS[x.kind]) known.set(ref("c", x.conv_id), CLUE_AS[x.kind]!);
   } else {
-    for (const x of db.prepare("SELECT note_id, kind FROM clues WHERE conv_id = ?").all(target.id) as { note_id: number; kind: string }[])
+    for (const x of (await db.prepare("SELECT note_id, kind FROM clues WHERE conv_id = ?").all(target.id)) as { note_id: number; kind: string }[])
       if (CLUE_AS[x.kind]) known.set(ref("n", x.note_id), CLUE_AS[x.kind]!);
   }
   const stamp = JSON.stringify([pts.length, known.size]);
-  let asked = cacheGet(db, `rel:${r}`, stamp) as Record<string, string> | null;
+  let asked = await cacheGet(db, `rel:${r}`, stamp) as Record<string, string> | null;
   if (!asked) {
     asked = {};
     const th = embedder().th.related;
@@ -77,21 +77,21 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
       .sort((a, b) => b.s - a.s)
       .slice(0, 8);
     if (cands.length) {
-      const text = (p: P) => {
+      const text = async (p: P) => {
         const pr = parseRef(p.ref)!;
-        if (pr.kind === "n") return noteFullText(db, pr.id);
-        const c = db.prepare("SELECT title, summary FROM convs WHERE id = ?").get(pr.id) as { title: string; summary: string };
+        if (pr.kind === "n") return await noteFullText(db, pr.id);
+        const c = (await db.prepare("SELECT title, summary FROM convs WHERE id = ?").get(pr.id)) as { title: string; summary: string };
         return `${c.title}\n${c.summary}`;
       };
       try {
-        const out = await llm.run(relate, { target: { label: me.label, text: text(me) }, items: cands.map((c, i) => ({ id: i, label: c.p.label, text: text(c.p) })) });
+        const out = await llm.run(relate, { target: { label: me.label, text: await text(me) }, items: await Promise.all(cands.map(async (c, i) => ({ id: i, label: c.p.label, text: await text(c.p) }))) });
         for (const x of out.rels) if (cands[x.id] && x.kind !== "なし") asked[cands[x.id]!.p.ref] = x.kind;
       } catch (err) {
         if (!(err instanceof LlmError)) throw err;
       }
     }
-    cacheSet(db, `rel:${r}`, stamp, asked);
-    logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: relate.version });
+    await cacheSet(db, `rel:${r}`, stamp, asked);
+    await logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: relate.version });
   }
   return pts.flatMap((p) => {
     const kind = p.ref === r ? undefined : (known.get(p.ref) ?? asked![p.ref]);

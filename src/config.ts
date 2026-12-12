@@ -14,12 +14,13 @@ export const config = {
   get port() {
     return Number(process.env.PORT ?? 3000);
   },
-  get dbPath() {
-    if (process.env.DB_PATH) return process.env.DB_PATH;
-    // 名前を Nokoru から変えた。前の名前のファイルしかなければ、それを使い続ける
-    const now = path.join(ROOT, "data", "wakeline.sqlite");
-    const old = path.join(ROOT, "data", "nokoru.sqlite");
-    return !existsSync(now) && existsSync(old) ? old : now;
+  /** 本番の Postgres（Supabase）。なければ、手元のフォルダの PGlite を使う */
+  get databaseUrl() {
+    return process.env.DATABASE_URL ?? "";
+  },
+  /** 手元で使う PGlite のフォルダ */
+  get pgDir() {
+    return process.env.PG_DIR || path.join(ROOT, "data", "pg");
   },
   /** live: Anthropic の API を呼ぶ ／ mock: 呼ばずに決まった規則で返す */
   get llmMode(): "live" | "mock" {
@@ -35,7 +36,9 @@ export const config = {
   },
   /** local: 手元で動く埋め込みモデル ／ ngram: 文字の並びだけで比べる簡易版 */
   get embedding(): "local" | "ngram" {
-    return process.env.EMBEDDING === "ngram" ? "ngram" : "local";
+    // Vercel では手元のモデルを使えない（大きすぎる）ので、文字の並びで比べる
+    const v = process.env.EMBEDDING || (process.env.VERCEL ? "ngram" : "local");
+    return v === "ngram" ? "ngram" : "local";
   },
   get modelDir() {
     return process.env.MODEL_DIR ?? path.join(ROOT, "data", "models");

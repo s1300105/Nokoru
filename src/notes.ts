@@ -135,61 +135,69 @@ export interface NoteIn {
   links: Link[];
 }
 
-export function kindName(db: DB, kind: string, label = ""): string {
+export async function kindName(db: DB, kind: string, label = ""): Promise<string> {
   if (label) return label;
   if (KIND_NAME[kind]) return KIND_NAME[kind]!;
   const m = /^u(\d+)$/.exec(kind);
-  if (m) return (db.prepare("SELECT name FROM custom_kinds WHERE id = ?").get(Number(m[1])) as { name: string } | undefined)?.name ?? "部品";
+  if (m) return ((await db.prepare("SELECT name FROM custom_kinds WHERE id = ?").get(Number(m[1]))) as { name: string } | undefined)?.name ?? "部品";
   return "部品";
 }
 
-export function createNote(db: DB, day: string, init: Partial<NoteIn> = {}): number {
+/** 部品の名前の引き方（自分で作った部品の名前をまとめて読んでおく） */
+export async function kindNamer(db: DB): Promise<(kind: string, label?: string) => string> {
+  const custom = new Map(((await db.prepare("SELECT id, name FROM custom_kinds").all()) as { id: number; name: string }[]).map((k) => [`u${k.id}`, k.name]));
+  return (kind, label = "") => label || KIND_NAME[kind] || custom.get(kind) || "部品";
+}
+
+export async function createNote(db: DB, day: string, init: Partial<NoteIn> = {}): Promise<number> {
   const now = nowIso();
   const id = Number(
-    db
-      .prepare("INSERT INTO notes(title, template, side_conv, created_at, updated_at, day) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(init.title ?? "", init.template ?? "", init.sideConv ?? null, now, now, day).lastInsertRowid,
+    (
+      await db
+        .prepare("INSERT INTO notes(title, template, side_conv, created_at, updated_at, day) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(init.title ?? "", init.template ?? "", init.sideConv ?? null, now, now, day)
+    ).lastInsertRowid,
   );
-  if (init.parts || init.links) updateNote(db, id, { title: init.title ?? "", template: init.template ?? "", sideConv: init.sideConv ?? null, parts: init.parts ?? [], links: init.links ?? [] });
+  if (init.parts || init.links) await updateNote(db, id, { title: init.title ?? "", template: init.template ?? "", sideConv: init.sideConv ?? null, parts: init.parts ?? [], links: init.links ?? [] });
   return id;
 }
 
-export function updateNote(db: DB, id: number, n: NoteIn): void {
-  const exists = db.prepare("SELECT id FROM notes WHERE id = ?").get(id);
+export async function updateNote(db: DB, id: number, n: NoteIn): Promise<void> {
+  const exists = await db.prepare("SELECT id FROM notes WHERE id = ?").get(id);
   if (!exists) throw new UserError("ノートが見つかりません。");
-  db.transaction(() => {
+  await db.tx(async () => {
     // 中身が変わらない部品は、埋め込みをそのまま残す
     const old = new Map(
-      (db.prepare("SELECT key, text, emb FROM parts WHERE note_id = ?").all(id) as { key: string; text: string; emb: Buffer | null }[]).map((p) => [p.key, p]),
+      ((await db.prepare("SELECT key, text, emb FROM parts WHERE note_id = ?").all(id)) as { key: string; text: string; emb: Buffer | null }[]).map((p) => [p.key, p]),
     );
-    db.prepare("UPDATE notes SET title = ?, template = ?, side_conv = ?, updated_at = ? WHERE id = ?").run(
+    await db.prepare("UPDATE notes SET title = ?, template = ?, side_conv = ?, updated_at = ? WHERE id = ?").run(
       n.title.slice(0, 200),
       n.template.slice(0, 60),
       n.sideConv,
       nowIso(),
       id,
     );
-    db.prepare("DELETE FROM parts WHERE note_id = ?").run(id);
-    db.prepare("DELETE FROM part_links WHERE note_id = ?").run(id);
+    await db.prepare("DELETE FROM parts WHERE note_id = ?").run(id);
+    await db.prepare("DELETE FROM part_links WHERE note_id = ?").run(id);
     const ins = db.prepare("INSERT INTO parts(note_id, key, kind, label, text, x, y, w, h, from_conv, emb, bp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     for (const p of n.parts.slice(0, 400)) {
       const o = old.get(p.key);
       const bp = cleanBp(p.bp);
-      ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.h ?? 0, p.fromConv, o && o.text === p.text ? o.emb : null, bp ? JSON.stringify(bp) : "");
+      await ins.run(id, p.key, p.kind, p.label.slice(0, 40), p.text.slice(0, 4000), p.x, p.y, p.w, p.h ?? 0, p.fromConv, o && o.text === p.text ? o.emb : null, bp ? JSON.stringify(bp) : "");
     }
     const keys = new Set(n.parts.map((p) => p.key));
     const lins = db.prepare("INSERT INTO part_links(note_id, a, b, dir, dash, label) VALUES (?, ?, ?, ?, ?, ?)");
     for (const [a, b, st] of n.links)
-      if (keys.has(a) && keys.has(b) && a !== b) lins.run(id, a, b, st?.dir ?? "", st?.dash ? 1 : 0, st?.label ?? "");
-  })();
+      if (keys.has(a) && keys.has(b) && a !== b) await lins.run(id, a, b, st?.dir ?? "", st?.dash ? 1 : 0, st?.label ?? "");
+  });
 }
 
-export function getNote(db: DB, id: number) {
-  const n = db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as
+export async function getNote(db: DB, id: number) {
+  const n = (await db.prepare("SELECT * FROM notes WHERE id = ?").get(id)) as
     | { id: number; title: string; template: string; status: string; side_conv: number | null; day: string; theme_id: number | null; team_for: string }
     | undefined;
   if (!n) return null;
-  const parts = db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id) as {
+  const parts = (await db.prepare("SELECT key, kind, label, text, x, y, w, h, from_conv, bp FROM parts WHERE note_id = ? ORDER BY id").all(id)) as {
     key: string;
     kind: string;
     label: string;
@@ -201,7 +209,7 @@ export function getNote(db: DB, id: number) {
     from_conv: number | null;
     bp: string;
   }[];
-  const links = (db.prepare("SELECT a, b, dir, dash, label FROM part_links WHERE note_id = ?").all(id) as { a: string; b: string; dir: string; dash: number; label: string }[]).map(
+  const links = ((await db.prepare("SELECT a, b, dir, dash, label FROM part_links WHERE note_id = ?").all(id)) as { a: string; b: string; dir: string; dash: number; label: string }[]).map(
     (l) => cleanLink([l.a, l.b, { dir: l.dir, dash: !!l.dash, label: l.label }], String)!,
   );
   return {
@@ -217,35 +225,46 @@ export function getNote(db: DB, id: number) {
       return { key: p.key, kind: p.kind, label: p.label, text: p.text, x: p.x, y: p.y, w: p.w, h: p.h, fromConv: p.from_conv, ...(bp ? { bp } : {}) };
     }),
     links,
-    sources: noteSources(db, id),
+    sources: await noteSources(db, id),
     // チームのために書いているノート（保存するとチームに出す）
     ...(n.team_for ? { teamFor: n.team_for } : {}),
   };
 }
 
-export function noteSources(db: DB, id: number) {
-  return (db.prepare("SELECT conv_id FROM note_convs WHERE note_id = ?").all(id) as { conv_id: number }[]).map((s) => {
-    const c = db.prepare("SELECT id, title, ai, day, hidden FROM convs WHERE id = ?").get(s.conv_id) as
-      | { id: number; title: string; ai: string; day: string }
-      | undefined;
-    return c ? { id: c.id, title: c.title, ai: c.ai, day: c.day, deleted: false } : { id: s.conv_id, title: "元の聞いたことは削除済み", ai: "", day: "", deleted: true };
-  });
+type Source = { id: number; title: string; ai: string; day: string; deleted: boolean };
+
+/** ノートの元の聞いたこと（ids を渡すと、そのノートたちの分をまとめて読む） */
+async function sourcesOf(db: DB, ids: number[]): Promise<Map<number, Source[]>> {
+  const out = new Map<number, Source[]>(ids.map((i) => [i, []]));
+  if (!ids.length) return out;
+  const rows = (await db
+    .prepare(
+      `SELECT nc.note_id, nc.conv_id, c.id, c.title, c.ai, c.day FROM note_convs nc LEFT JOIN convs c ON c.id = nc.conv_id WHERE nc.note_id IN (${ids.map(() => "?").join(",")}) ORDER BY nc.note_id, nc.conv_id`,
+    )
+    .all(...ids)) as { note_id: number; conv_id: number; id: number | null; title: string; ai: string; day: string }[];
+  for (const r of rows)
+    out.get(r.note_id)!.push(r.id ? { id: r.id, title: r.title, ai: r.ai, day: r.day, deleted: false } : { id: r.conv_id, title: "元の聞いたことは削除済み", ai: "", day: "", deleted: true });
+  return out;
+}
+
+export async function noteSources(db: DB, id: number): Promise<Source[]> {
+  return (await sourcesOf(db, [id])).get(id)!;
 }
 
 /** 埋め込みのない部品（あとから書き換えたもの）に埋め込みを付ける */
 export async function ensurePartEmbs(db: DB): Promise<void> {
-  const rows = db
+  const rows = (await db
     .prepare("SELECT p.id, p.text FROM parts p JOIN notes n ON n.id = p.note_id WHERE n.status = 'saved' AND p.emb IS NULL AND p.text != ''")
-    .all() as { id: number; text: string }[];
+    .all()) as { id: number; text: string }[];
   if (!rows.length) return;
   const embs = await embedder().embed(rows.map((r) => r.text));
   const up = db.prepare("UPDATE parts SET emb = ? WHERE id = ?");
-  rows.forEach((r, i) => up.run(toBlob(embs[i]!), r.id));
+  for (const [i, r] of rows.entries()) await up.run(toBlob(embs[i]!), r.id);
 }
 
-export function noteFullText(db: DB, id: number): string {
-  const n = db.prepare("SELECT title FROM notes WHERE id = ?").get(id) as { title: string };
-  const parts = db.prepare("SELECT text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(id) as { text: string }[];
+export async function noteFullText(db: DB, id: number): Promise<string> {
+  const n = (await db.prepare("SELECT title FROM notes WHERE id = ?").get(id)) as { title: string };
+  const parts = (await db.prepare("SELECT text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(id)) as { text: string }[];
   return [n.title, ...parts.map((p) => p.text)].join("\n");
 }
 
@@ -255,19 +274,19 @@ export function noteFullText(db: DB, id: number): string {
  */
 export async function saveNote(ctx: Ctx, id: number) {
   const { db, llm } = ctx;
-  const note = getNote(db, id);
+  const note = await getNote(db, id);
   if (!note) throw new UserError("ノートが見つかりません。");
   if (!note.title.trim() && !note.parts.some((p) => p.text.trim())) throw new UserError("書いてから保存してください。");
   const first = note.status !== "saved";
   const e = embedder();
   const textParts = note.parts.filter((p) => p.text.trim());
-  const [emb, ...partEmbs] = await e.embed([noteFullText(db, id), ...textParts.map((p) => p.text)]);
+  const [emb, ...partEmbs] = await e.embed([await noteFullText(db, id), ...textParts.map((p) => p.text)]);
 
-  const sourceIds = [...new Set([note.sideConv, ...note.parts.map((p) => p.fromConv)].filter((x): x is number => !!x))].filter((cid) =>
-    db.prepare("SELECT 1 FROM convs WHERE id = ?").get(cid),
-  );
+  const sourceIds: number[] = [];
+  for (const cid of new Set([note.sideConv, ...note.parts.map((p) => p.fromConv)].filter((x): x is number => !!x)))
+    if (await db.prepare("SELECT 1 FROM convs WHERE id = ?").get(cid)) sourceIds.push(cid);
   const src = sourceIds.length
-    ? (db.prepare("SELECT id, theme_id, x, y, merged_into FROM convs WHERE id = ?").get(sourceIds[0]) as {
+    ? ((await db.prepare("SELECT id, theme_id, x, y, merged_into FROM convs WHERE id = ?").get(sourceIds[0])) as {
         id: number;
         theme_id: number;
         x: number;
@@ -278,100 +297,101 @@ export async function saveNote(ctx: Ctx, id: number) {
   const now = nowIso();
   const day = first ? ctx.today : note.day;
 
-  db.transaction(() => {
+  await db.tx(async () => {
     let themeId = note.theme;
     let pos: { x: number; y: number } | null = null;
     if (first || !themeId) {
       if (src?.theme_id) {
         themeId = src.theme_id;
-        pos = placeIn(db, themeId, emb!, { x: src.x, y: src.y });
+        pos = await placeIn(db, themeId, emb!, { x: src.x, y: src.y });
       } else {
-        const near = nearestTheme(db, emb!);
-        themeId = near && near.sim >= e.th.related ? near.id : themeByName(db, OTHER, now);
-        pos = placeIn(db, themeId, emb!);
+        const near = await nearestTheme(db, emb!);
+        themeId = near && near.sim >= e.th.related ? near.id : await themeByName(db, OTHER, now);
+        pos = await placeIn(db, themeId, emb!);
       }
     }
-    db.prepare("UPDATE notes SET status = 'saved', day = ?, theme_id = ?, emb = ?, updated_at = ? WHERE id = ?").run(day, themeId, toBlob(emb!), now, id);
-    if (pos) db.prepare("UPDATE notes SET x = ?, y = ? WHERE id = ?").run(pos.x, pos.y, id);
+    await db.prepare("UPDATE notes SET status = 'saved', day = ?, theme_id = ?, emb = ?, updated_at = ? WHERE id = ?").run(day, themeId, toBlob(emb!), now, id);
+    if (pos) await db.prepare("UPDATE notes SET x = ?, y = ? WHERE id = ?").run(pos.x, pos.y, id);
     const up = db.prepare("UPDATE parts SET emb = ? WHERE note_id = ? AND key = ?");
-    textParts.forEach((p, i) => up.run(toBlob(partEmbs[i]!), id, p.key));
-    for (const cid of sourceIds) db.prepare("INSERT OR IGNORE INTO note_convs(note_id, conv_id) VALUES (?, ?)").run(id, cid);
-  })();
+    for (const [i, p] of textParts.entries()) await up.run(toBlob(partEmbs[i]!), id, p.key);
+    for (const cid of sourceIds) await db.prepare("INSERT OR IGNORE INTO note_convs(note_id, conv_id) VALUES (?, ?)").run(id, cid);
+  });
 
   // ほかのノートとのつながり
   let warning = "";
   const cands = (
-    db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND id != ? AND emb IS NOT NULL").all(id) as { id: number; title: string; emb: Buffer }[]
+    (await db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND id != ? AND emb IS NOT NULL").all(id)) as { id: number; title: string; emb: Buffer }[]
   )
     .map((n) => ({ id: n.id, title: n.title, s: dot(fromBlob(n.emb)!, emb!) }))
     .filter((n) => n.s >= e.th.related)
     .sort((a, b) => b.s - a.s)
     .slice(0, 4);
-  db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
+  await db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
   if (cands.length) {
     try {
-      const out = await llm.run(relate, {
-        target: { label: note.title, text: noteFullText(db, id) },
-        items: cands.map((c) => ({ id: c.id, label: c.title, text: noteFullText(db, c.id) })),
-      });
+      const items: { id: number; label: string; text: string }[] = [];
+      for (const c of cands) items.push({ id: c.id, label: c.title, text: await noteFullText(db, c.id) });
+      const out = await llm.run(relate, { target: { label: note.title, text: await noteFullText(db, id) }, items });
       const score = new Map(cands.map((c) => [c.id, c.s]));
       for (const r of out.rels) {
         if (r.kind === "なし" || !score.has(r.id)) continue;
-        db.prepare("INSERT OR REPLACE INTO note_rels(a, b, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-          id,
-          r.id,
-          r.kind,
-          score.get(r.id)!,
-          "embedding+llm",
-          llm.modelFor(relate as never),
-          relate.version,
-        );
+        await db
+          .prepare(
+            "INSERT INTO note_rels(a, b, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET kind = excluded.kind, score = excluded.score, method = excluded.method, model = excluded.model, prompt_version = excluded.prompt_version",
+          )
+          .run(id, r.id, r.kind, score.get(r.id)!, "embedding+llm", llm.modelFor(relate as never), relate.version);
       }
     } catch (err) {
       if (!(err instanceof LlmError)) throw err;
       warning = `ほかのノートとのつながりは、あとで作ります（${err.message}）`;
     }
   }
-  logReaction(db, { stype: "note", target: ref("n", id), reaction: first ? "saved" : "resaved" });
+  await logReaction(db, { stype: "note", target: ref("n", id), reaction: first ? "saved" : "resaved" });
   return { ref: ref("n", id), first, sources: sourceIds.length, warning };
 }
 
-export function listNotes(db: DB, q = "") {
-  const rows = db.prepare("SELECT id, title, day, theme_id FROM notes WHERE status = 'saved' ORDER BY day DESC, id DESC").all() as {
+export async function listNotes(db: DB, q = "") {
+  const rows = (await db.prepare("SELECT id, title, day, theme_id FROM notes WHERE status = 'saved' ORDER BY day DESC, id DESC").all()) as {
     id: number;
     title: string;
     day: string;
     theme_id: number | null;
   }[];
-  const themes = new Map((db.prepare("SELECT id, name FROM themes").all() as { id: number; name: string }[]).map((t) => [t.id, t.name]));
+  const themes = new Map(((await db.prepare("SELECT id, name FROM themes").all()) as { id: number; name: string }[]).map((t) => [t.id, t.name]));
+  const name = await kindNamer(db);
+  const allParts = (await db
+    .prepare("SELECT p.note_id, p.kind, p.label, p.text FROM parts p JOIN notes n ON n.id = p.note_id WHERE n.status = 'saved' AND p.text != '' ORDER BY p.note_id, p.y, p.x")
+    .all()) as { note_id: number; kind: string; label: string; text: string }[];
+  const partsOf = new Map<number, typeof allParts>();
+  for (const p of allParts) (partsOf.get(p.note_id) ?? partsOf.set(p.note_id, []).get(p.note_id)!).push(p);
+  const sources = await sourcesOf(
+    db,
+    rows.map((r) => r.id),
+  );
   const needle = q.trim();
   return rows
     .map((n) => {
-      const parts = db.prepare("SELECT kind, label, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(n.id) as {
-        kind: string;
-        label: string;
-        text: string;
-      }[];
+      const parts = partsOf.get(n.id) ?? [];
       return {
         id: n.id,
         title: n.title || "（題なし）",
         day: n.day,
         theme: n.theme_id ? themes.get(n.theme_id) ?? "" : "",
         sum: (parts.find((p) => p.kind === "sum") ?? parts[0])?.text ?? "",
-        parts: parts.map((p) => ({ kind: p.kind, name: kindName(db, p.kind, p.label), text: p.text })),
-        sources: noteSources(db, n.id),
+        parts: parts.map((p) => ({ kind: p.kind, name: name(p.kind, p.label), text: p.text })),
+        sources: sources.get(n.id) ?? [],
       };
     })
     .filter((n) => !needle || (n.title + n.parts.map((p) => p.text).join("")).includes(needle));
 }
 
-export function deleteNote(db: DB, id: number): void {
-  db.transaction(() => {
+export async function deleteNote(db: DB, id: number): Promise<void> {
+  await db.tx(async () => {
     const r = ref("n", id);
-    db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
-    db.prepare("DELETE FROM clues WHERE note_id = ?").run(id);
-    db.prepare("UPDATE convs SET parent = NULL WHERE parent = ?").run(r);
-    db.prepare("UPDATE notes SET parent = NULL WHERE parent = ?").run(r);
-    db.prepare("DELETE FROM notes WHERE id = ?").run(id);
-  })();
+    await db.prepare("DELETE FROM note_rels WHERE a = ? OR b = ?").run(id, id);
+    await db.prepare("DELETE FROM clues WHERE note_id = ?").run(id);
+    await db.prepare("UPDATE convs SET parent = NULL WHERE parent = ?").run(r);
+    await db.prepare("UPDATE notes SET parent = NULL WHERE parent = ?").run(r);
+    await db.prepare("DELETE FROM notes WHERE id = ?").run(id);
+  });
 }
