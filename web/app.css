@@ -374,11 +374,6 @@ a.shd:hover{background:#ECE7DC}
 .rcv textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;line-height:1.7;padding:10px 12px;border:1px solid #D6D0C2;border-radius:8px;background:#FBF9F4;color:#1E1B17;resize:vertical}
 .rcv input{padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FBF9F4;font:inherit}
 .rcv-a{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-/* サイドバーの「その他」 */
-.side .si.more{width:100%;color:#8A8377;font-size:13px}
-.side .si.more .chev{width:0;height:0;margin-left:-2px;border:4px solid transparent;border-top-color:currentColor;transform:translateY(2px)}
-.side .si.more[aria-expanded="true"] .chev{border-top-color:transparent;border-bottom-color:currentColor;transform:translateY(-2px)}
-.side .si.more:disabled{cursor:default;opacity:1}
 /* はじめの1件（ホーム） */
 .s-home .first{position:absolute;top:16px;left:16px;z-index:6;display:flex;flex-direction:column;gap:6px;width:min(340px,calc(100% - 32px));padding:14px 16px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;box-shadow:0 8px 24px rgba(15,15,15,.10);box-sizing:border-box}
 .s-home .first-k{font-size:12px;color:#8A8377}

@@ -22,14 +22,11 @@ import { Asker, Tip, Toaster } from "./ui";
 
 const NAV: [string, string, string][] = [
   ["", "ホーム", "#/"],
-  ["convs", "AIに聞いたこと", "#/convs"],
-  ["quiz", "テスト", "#/quiz"],
-  ["notes", "ノート一覧", "#/notes"],
-];
-/** 「その他」にしまうもの（開けばいつでも使える） */
-const NAV_MORE: [string, string, string][] = [
   ["page", "ノート作成", "#/page/new"],
+  ["convs", "AIに聞いたこと", "#/convs"],
+  ["notes", "ノート一覧", "#/notes"],
   ["ask", "問いの設計図", "#/ask"],
+  ["quiz", "テスト", "#/quiz"],
   ["parts", "部品と雛形", "#/parts"],
 ];
 
@@ -105,9 +102,6 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
   const gAt = sub === "test" || sub === "item" ? "g/shelf" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
   const on = (k: string) =>
     group ? k === gAt : k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
-  const [more, setMore] = useState(() => localStorage.getItem("navMore") === "1");
-  const moreOn = !group && NAV_MORE.some(([k]) => on(k));
-  const showMore = more || moreOn;
   const item = ([k, label, href]: [string, string, string]) => (
     <a key={k} class={on(k) ? "si on" : "si"} href={href} aria-current={on(k) ? "page" : undefined}>
       <span>{label}</span>
@@ -124,24 +118,6 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
       <Dev group={group} />
       <nav class="nav" aria-label="メインメニュー">
         {(group ? NAV_G : NAV).map(item)}
-        {!group && (
-          <Tip text={showMore ? "しまう" : "ノート作成・問いの設計図・部品と雛形"}>
-            <button
-              class="si more"
-              type="button"
-              aria-expanded={showMore}
-              disabled={moreOn}
-              onClick={() => {
-                localStorage.setItem("navMore", more ? "0" : "1");
-                setMore(!more);
-              }}
-            >
-              <span>その他</span>
-              <i class="chev" aria-hidden="true" />
-            </button>
-          </Tip>
-        )}
-        {!group && showMore && NAV_MORE.map(item)}
       </nav>
       <div class="grow" />
       {!group && <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
