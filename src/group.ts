@@ -652,20 +652,21 @@ function topics(rows: ItemRow[]) {
   return out;
 }
 
-/** 共有の地図：みんなが出したものを、近いものどうしの円に並べる。何人が出しているかで重なりが分かる */
+/** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる（設計図は「チームの？」と「決めたこと」で見る） */
 export function teamMap(ctx: GCtx) {
-  const rows = ctx.g.prepare("SELECT * FROM items").all() as ItemRow[];
+  const rows = ctx.g.prepare("SELECT * FROM items WHERE kind != 'bp'").all() as ItemRow[];
+  const ids = new Set(rows.map((r) => r.id));
   const clusters = topics(rows)
     .map((t, i) => ({
       id: i + 1,
       name: t[0]!.title,
-      members: [...new Set(t.map((r) => r.by))].sort().map(nameOf),
       items: t.map((r) => ({ id: r.id, kind: r.kind, by: nameOf(r.by), title: r.title, day: r.day, mine: r.by === ctx.me })),
-    }))
-    .sort((a, b) => b.members.length - a.members.length || b.items.length - a.items.length);
+    }));
   const links = [
-    ...rows.filter((r) => r.answer).map((r) => ({ a: r.answer!, b: r.id, type: "answer" as const })),
-    ...(ctx.g.prepare("SELECT a, b FROM conflicts WHERE verdict = ''").all() as { a: number; b: number }[]).map((c) => ({ ...c, type: "conflict" as const })),
+    ...rows.filter((r) => r.answer && ids.has(r.answer)).map((r) => ({ a: r.answer!, b: r.id, type: "answer" as const })),
+    ...(ctx.g.prepare("SELECT a, b FROM conflicts WHERE verdict = ''").all() as { a: number; b: number }[])
+      .filter((c) => ids.has(c.a) && ids.has(c.b))
+      .map((c) => ({ ...c, type: "conflict" as const })),
   ];
   // 個人の地図と同じ形：まとまりを円にして並べ、点を円の中に広げる
   const circles = packCircles(clusters.map((c) => ({ id: c.id, name: c.name, n: c.items.length, at: null })));
@@ -679,15 +680,14 @@ export function teamMap(ctx: GCtx) {
       return { ref: `g${it.id}`, kind: it.kind, label: it.title, by: it.by, mine: it.mine, day: it.day, theme: c.id, x: o.cx + d * Math.cos(a), y: o.cy + d * Math.sin(a) };
     });
   });
-  // 円の上には名前と人が2行あるので、点は少し下に寄せて広げる
-  spread(nodes, circles.map((c) => ({ ...c, cy: c.cy + 30, r: c.r - 30 })), new Set());
-  const members = new Map(clusters.map((c) => [c.id, c.members]));
+  // 円の上に名前があるので、点は少し下に寄せて広げる
+  spread(nodes, circles.map((c) => ({ ...c, cy: c.cy + 20, r: c.r - 20 })), new Set());
   const count = (k: string) => rows.filter((r) => r.kind === k).length;
   return {
-    themes: circles.map((c) => ({ ...c, members: members.get(c.id)! })),
+    themes: circles,
     nodes,
     rels: links.map((l) => ({ a: `g${l.a}`, b: `g${l.b}`, kind: l.type })),
-    counts: { notes: count("note"), convs: count("conv"), bps: count("bp") },
+    counts: { notes: count("note"), convs: count("conv") },
   };
 }
 

@@ -9,7 +9,7 @@ import { Busy, Tip, toast } from "../ui";
 /**
  * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
  * 押すとメニュー。「分析」で、押した点からほかのすべての点への関係を線の色と太さで見せる。
- * グループのホーム（共有の地図）も同じ形で見せる（team）。円はみんなが出したものの近いまとまり、◇ は設計図。
+ * グループのホーム（共有の地図）も同じ形で見せる（team）。円はみんなが出したものの近いまとまり。
  */
 
 type Mode = "" | "an";
@@ -93,7 +93,7 @@ const TEAM_REL: Record<string, { label: string; d: string; c: string; dash?: str
   answer: { label: "まとめた", d: "一方をもとに、もう一方のノートを書きました", c: "#8E887C" },
   conflict: { label: "食い違い", d: "書いてあることが食い違っています", c: "#A8432A", dash: "5 4" },
 };
-const KIND_NAME: Record<MapNode["kind"], string> = { conv: "聞いたこと", note: "ノート", bp: "設計図" };
+const KIND_NAME: Record<MapNode["kind"], string> = { conv: "聞いたこと", note: "ノート" };
 /** グループの地図のデータに、個人の地図にしかない項目を足す */
 const fillTeam = (d: MapData): MapData => ({
   ...d,
@@ -102,11 +102,6 @@ const fillTeam = (d: MapData): MapData => ({
   counts: { ...d.counts, noted: 0 },
   nodes: d.nodes.map((n) => ({ ...n, ai: n.ai ?? "", parent: n.parent ?? null, folded: !!n.folded, made: !!n.made, merged: n.merged ?? 0, noted: !!n.noted })),
 });
-/** 円の上に出す人の名前。円の幅に入らなければ「A・B」のように短く */
-const teamWho = (ms: string[], w: number) => {
-  const full = ms.join("・");
-  return full.length * 11 <= w ? full : ms.map((m) => m.replace(/さん$/, "")).join("・");
-};
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
@@ -152,6 +147,8 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const [lgOpen, setLgOpen] = useState(false);
   // カーソルを重ねている点（名前はそのときだけ出す）
   const [hover, setHover] = useState("");
+  // グループの地図：カーソルを重ねている円の名前（短くしてあるものを全部出す）
+  const [tHover, setTHover] = useState(0);
   // 押した線の意味（押した位置は見えている地図の座標）
   const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: Mark } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -595,6 +592,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
   const bg = () => {
     if (moved.current) return;
+    setTHover(0);
     if (edge) return setEdge(null);
     if (ask || mAsk) return cancelMove();
     if (impOpen) return setImpOpen(false);
@@ -688,6 +686,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   if (!data) return <div class="stage" ref={box} />;
 
   const N = g.shown;
+  // グループの地図の円の名前：円の幅に入る文字数まで短くする
+  const nameN = (t: MapData["themes"][number]) => Math.max(5, Math.min(18, Math.floor((t.r * 2 * scale) / 14)));
+  const cutT = (t: MapData["themes"][number]) => t.name.length > nameN(t);
   const empty = N.length === 0;
   const S = (x: number, y: number) => (vb ? { left: (x - vb.x) * scale, top: (y - vb.y) * scale } : { left: 0, top: 0 });
   const big = (r: string) => (g.kids.get(r)?.length ?? 0) > 0;
@@ -921,19 +922,6 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
           ))}
           {N.map((n) => {
             const o = on(n);
-            if (n.kind === "bp") {
-              const r = dotR(n) + 1.5;
-              return (
-                <path
-                  key={n.ref}
-                  d={`M${n.x} ${n.y - r}L${n.x + r} ${n.y}L${n.x} ${n.y + r}L${n.x - r} ${n.y}Z`}
-                  fill={BG}
-                  stroke={o ? ACCENT : INK}
-                  stroke-width={1.6}
-                  opacity={nodeOp(n)}
-                />
-              );
-            }
             return isConv(n) ? (
               <circle
                 key={n.ref}
@@ -985,10 +973,21 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               class={team ? "ml serif" : "ml serif th"}
               data-theme={t.id}
               title={team ? undefined : "ドラッグで円ごと動かせます"}
-              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}${team ? ";text-align:center" : ""}`}
+              aria-label={team ? t.name : undefined}
+              // 短くした名前は、カーソルを重ねる（スマホでは押す。ほかを押すと戻る）と全部出す
+              onPointerEnter={team && cutT(t) ? (e) => e.pointerType === "mouse" && setTHover(t.id) : undefined}
+              onPointerLeave={team && cutT(t) ? () => setTHover((h) => (h === t.id ? 0 : h)) : undefined}
+              onClick={
+                team && cutT(t)
+                  ? (e) => {
+                      e.stopPropagation();
+                      setTHover(t.id);
+                    }
+                  : undefined
+              }
+              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}${team && cutT(t) ? `;pointer-events:auto;cursor:default;z-index:${tHover === t.id ? 4 : 2}` : ""}`}
             >
-              {team ? short(t.name, Math.max(5, Math.min(18, Math.floor((t.r * 2 * scale) / 14)))) : t.name}
-              {team && t.members && <span style="display:block;font-size:11px;font-weight:400">{teamWho(t.members, t.r * 2 * scale)}</span>}
+              {team && tHover !== t.id ? short(t.name, nameN(t)) : t.name}
             </span>
           );
         })}
@@ -1270,12 +1269,6 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               <span>
                 <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
                 聞いたこと {c.convs}
-              </span>
-              <span>
-                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="M7 1L13 7L7 13L1 7Z" fill="#F6F3EC" stroke="#26231E" stroke-width="1.4" />
-                </svg>
-                設計図 {c.bps ?? 0}
               </span>
               {lineKeys.length > 0 && (
                 <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>

@@ -38,8 +38,7 @@ export const api = {
 /* ───── 型（サーバーの返す形） ───── */
 export interface MapNode {
   ref: string;
-  /** bp はグループの地図だけ（設計図） */
-  kind: "conv" | "note" | "bp";
+  kind: "conv" | "note";
   label: string;
   ai: string;
   day: string;
@@ -56,13 +55,12 @@ export interface MapNode {
   mine?: boolean;
 }
 export interface MapData {
-  /** members はグループの地図だけ（そのまとまりに出した人） */
-  themes: { id: number; name: string; n: number; cx: number; cy: number; r: number; members?: string[] }[];
+  themes: { id: number; name: string; n: number; cx: number; cy: number; r: number }[];
   nodes: MapNode[];
   rels: { a: string; b: string; kind: string }[];
   sources: { note: string; conv: string }[];
   clues: Record<string, { note: string; kind: string }[]>;
-  counts: { notes: number; convs: number; noted: number; bps?: number };
+  counts: { notes: number; convs: number; noted: number };
 }
 export interface Part {
   key: string;

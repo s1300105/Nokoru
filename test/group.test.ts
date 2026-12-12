@@ -127,12 +127,9 @@ describe("グループ：決めたこと・地図・はじめての人へ・テ�
     const part = getNote(t.personal("a"), ba.id)!.parts.find((p) => p.bp?.team)!;
     expect(part.bp!.kind).toBe("decide");
 
-    // 共有の地図：近い設計図は同じ円に、2人ぶん
+    // 共有の地図：設計図は出さず、聞いたこととノートだけ
     const m = group.teamMap(t.as("a"));
-    const t0 = m.themes.find((c) => c.members.length > 1)!;
-    expect(t0.members).toEqual(expect.arrayContaining(["Aさん", "Bさん"]));
-    const inT0 = m.nodes.filter((x) => x.theme === t0.id);
-    expect(inT0.filter((x) => x.kind === "bp").length).toBe(2);
+    expect(m.nodes.map((x) => [x.kind, x.by])).toEqual([["note", "Cさん"]]);
     // 点は円の中に置く
     for (const n of m.nodes) {
       const c = m.themes.find((x) => x.id === n.theme)!;
