@@ -425,7 +425,7 @@ export async function shareTeamNote(ctx: GCtx, noteId: number) {
   if (!n?.teamFor) return null;
   // 補足・反対・質問のノートは、元のものの写し（key "c"）のほかに何か書いてあれば出す。ほかは「まとめ」が要る
   const ok = refOfTeamFor(n.teamFor).startsWith("rel:") ? n.parts.some((p) => p.key !== "c" && p.text.trim()) : n.parts.some((p) => p.kind === "sum" && p.text.trim());
-  if (!ok) return { shared: false, project: ctx.pid };
+  if (!ok) return { shared: false, project: ctx.pid, need: refOfTeamFor(n.teamFor).startsWith("rel:") ? "中身" : "まとめ" };
   const r = await share(ctx, "note", noteId, { forRef: refOfTeamFor(n.teamFor) });
   return { shared: true, item: r.id, project: ctx.pid };
 }
@@ -446,7 +446,7 @@ async function answerRef(ctx: GCtx, ref: string, noteItem: number) {
 export const REL_KINDS = { add: "補足", against: "反対", ask: "質問" } as const;
 export type RelKind = keyof typeof REL_KINDS;
 const relKindOf = (v: unknown): RelKind => {
-  if (typeof v === "string" && v in REL_KINDS) return v as RelKind;
+  if (typeof v === "string" && Object.hasOwn(REL_KINDS, v)) return v as RelKind;
   throw new UserError("補足・反対・質問から選んでください。");
 };
 
@@ -472,8 +472,15 @@ export function relate(ctx: GCtx, a: number, b: number, kind: unknown) {
 
 /** つないだ人だけが外せる */
 export function unrelate(ctx: GCtx, relId: number) {
-  const r = ctx.g.prepare("DELETE FROM rels WHERE id = ? AND by = ?").run(relId, ctx.me);
-  if (!r.changes) throw new UserError("外せませんでした。");
+  const rel = ctx.g.prepare("SELECT a, b, kind FROM rels WHERE id = ? AND by = ?").get(relId, ctx.me) as { a: number; b: number; kind: string } | undefined;
+  if (!rel) throw new UserError("外せませんでした。");
+  ctx.g.prepare("DELETE FROM rels WHERE id = ?").run(relId);
+  // 「新しく書く」で書いたノートなら、その印も消す（保存し直しても、またつながらないように）
+  const a = item(ctx.g, rel.a);
+  if (a?.for_ref === `rel:${rel.kind}:${rel.b}`) {
+    ctx.g.prepare("UPDATE items SET for_ref = '' WHERE id = ?").run(a.id);
+    if (a.kind !== "conv") ctx.personal(a.by).prepare("UPDATE notes SET team_for = '' WHERE id = ? AND team_for = ?").run(a.src, `p${ctx.pid}/rel:${rel.kind}:${rel.b}`);
+  }
   return { ok: true };
 }
 

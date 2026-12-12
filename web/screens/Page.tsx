@@ -160,7 +160,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
     withConv: boolean;
     warning: string;
     bp: { id: number; filled: boolean } | null;
-    team: { shared: boolean; item?: number; project?: number } | null;
+    team: { shared: boolean; item?: number; project?: number; need?: string } | null;
   } | null>(null);
   const [from, setFrom] = useState<Note["from"] | null>(null);
   const [err, setErr] = useState("");
@@ -506,7 +506,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
         sources: number;
         warning: string;
         bp: { id: number; filled: boolean } | null;
-        team: { shared: boolean; item?: number; project?: number } | null;
+        team: { shared: boolean; item?: number; project?: number; need?: string } | null;
       }>(`/api/notes/${id}/save`);
       setStatus("saved");
       setSavedInfo({ withConv: r.sources > 0, warning: r.warning, bp: r.bp, team: r.team });
@@ -1010,7 +1010,7 @@ export function Page({ route, onBp }: { route: Route; onBp?: (id: number | null)
           )}
           {savedInfo.team && (
             <span class="sub" style="flex-basis:100%">
-              {savedInfo.team.shared ? "チームに出しました" : "まとめを書くと、チームに出ます"}
+              {savedInfo.team.shared ? "チームに出しました" : `${savedInfo.team.need ?? "まとめ"}を書くと、チームに出ます`}
             </span>
           )}
           {savedInfo.warning && (

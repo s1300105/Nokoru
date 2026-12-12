@@ -54,7 +54,7 @@ describe("グループ", () => {
     expect(group.projectOfTeamFor(n.teamFor!)).toBe(1);
     expect(n.parts.find((p) => p.kind === "none")!.label).toBe("Aさんが聞いたこと");
     // まとめが空のうちは出さない
-    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1 });
+    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1, need: "まとめ" });
     updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.kind === "sum" ? { ...p, text: "円高は輸出企業に逆風。でも日経平均は下がるとは限らない。" } : p)) });
     await saveNote(t.ctx("c"), nid);
     const r = await group.shareTeamNote(t.as("c"), nid);
@@ -173,7 +173,7 @@ describe("グループ：補足・反対・質問と、個人とつなぐ", () =
     const { id: nid } = group.writeRel(t.as("c"), sa.id, "ask");
     const n = getNote(t.personal("c"), nid)!;
     expect(n.teamFor).toBe(`p1/rel:ask:${sa.id}`);
-    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1 });
+    expect(await group.shareTeamNote(t.as("c"), nid)).toEqual({ shared: false, project: 1, need: "中身" });
     updateNote(t.personal("c"), nid, { ...n, parts: n.parts.map((p) => (p.key === "s" ? { ...p, text: "どのくらいの円高で下がるの？" } : p)) });
     expect(await group.shareTeamNote(t.as("c"), nid)).toMatchObject({ shared: true });
     expect(group.itemDetail(t.as("a"), sa.id).rels).toEqual({ add: 0, against: 1, ask: 1 });
@@ -190,5 +190,11 @@ describe("グループ：補足・反対・質問と、個人とつなぐ", () =
     expect(group.forMe(t.as("b"), "P")).toEqual([]);
     group.unrelate(t.as("b"), rel.id);
     expect(group.itemDetail(t.as("a"), sa.id).rels.against).toBe(0);
+    // 新しく書いたノートのつながりを外すと、保存し直しても戻らない
+    const ask = group.itemDetail(t.as("a"), sa.id).links.find((l) => l.kind === "ask")!;
+    group.unrelate(t.as("c"), ask.id);
+    expect(await group.shareTeamNote(t.as("c"), nid)).toBeNull();
+    expect(group.itemDetail(t.as("a"), sa.id).rels.ask).toBe(0);
+    expect(() => group.relate(t.as("b"), sb.id, sa.id, "constructor")).toThrow();
   });
 });

@@ -87,19 +87,20 @@ export function ForMe() {
   }, []);
   useEffect(() => {
     if (!open) return;
-    const on = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const on = (e: PointerEvent) => {
+      if (box.current?.contains(e.target as Node)) return;
+      setOpen(false);
+      setSeen(JSON.parse(localStorage.getItem(seenKey) ?? "[]") as string[]);
+    };
     document.addEventListener("pointerdown", on);
     return () => document.removeEventListener("pointerdown", on);
   }, [open]);
   if (!evs?.length) return null;
   const fresh = evs.filter((e) => !seen.includes(e.key)).length;
   const toggle = () => {
-    if (!open) {
-      const keys = [...new Set([...evs.map((e) => e.key), ...seen])].slice(0, 300);
-      localStorage.setItem(seenKey, JSON.stringify(keys));
-      // 開いている間は、新しいものの印を残す
-      setTimeout(() => setSeen(keys), 0);
-    }
+    // 開いたときに見たことを覚え、印は閉じるまで残す
+    if (!open) localStorage.setItem(seenKey, JSON.stringify([...new Set([...evs.map((e) => e.key), ...seen])].slice(0, 300)));
+    else setSeen(JSON.parse(localStorage.getItem(seenKey) ?? "[]") as string[]);
     setOpen(!open);
   };
   return (
