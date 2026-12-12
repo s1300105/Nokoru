@@ -101,12 +101,20 @@ export function listQuiz(ctx: Ctx) {
   };
 }
 
-/** テーマから問いを作る */
-export async function startQuiz(ctx: Ctx, themeId: number): Promise<{ id: number }> {
+/** 1つの聞いたことから問いを作る（はじめの1件）。そのテーマのテストとして残る */
+export async function startConvQuiz(ctx: Ctx, convId: number): Promise<{ id: number }> {
+  const c = ctx.db.prepare("SELECT theme_id FROM convs WHERE id = ? AND merged_into IS NULL").get(convId) as { theme_id: number | null } | undefined;
+  if (!c) throw new UserError("聞いたことが見つかりません。");
+  if (!c.theme_id) throw new UserError("この聞いたことは、まだテーマに入っていません。");
+  return startQuiz(ctx, c.theme_id, convId);
+}
+
+/** テーマから問いを作る（only を渡すと、その聞いたことだけから） */
+export async function startQuiz(ctx: Ctx, themeId: number, only?: number): Promise<{ id: number }> {
   const { db, llm } = ctx;
   const theme = db.prepare("SELECT name FROM themes WHERE id = ?").get(themeId) as { name: string } | undefined;
   if (!theme) throw new UserError("テーマが見つかりません。");
-  const convs = themeConvs(ctx, themeId);
+  const convs = themeConvs(ctx, themeId).filter((c) => only === undefined || c.id === only);
   if (!convs.length) throw new UserError("このテーマには、まだ聞いたことがありません。");
   const days = askedDays(ctx);
   const group = sameAsk(ctx);

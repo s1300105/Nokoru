@@ -116,6 +116,15 @@ describe("API", () => {
     expect(share.headers.get("location")).toBe("/#/share?title=a&text=b");
   });
 
+  it("はじめの1件：1つの聞いたことだけから問いを作る", async () => {
+    const c = await call("POST", "/api/convs/paste", { text: "あなた：インデックス投資とは？\nChatGPT：市場全体に連動する投資信託に投資する方法です。" });
+    const q = await call("POST", "/api/quiz", { conv: c.json.id });
+    expect(q.status).toBe(200);
+    const quiz = await call("GET", `/api/quiz/${q.json.id}`);
+    expect(quiz.json.items.length).toBeGreaterThan(0);
+    expect((await call("POST", "/api/quiz", { conv: 99999 })).status).toBe(400);
+  });
+
   it("おかしな入力には、日本語の理由を返す", async () => {
     const r = await call("POST", "/api/convs/paste", { text: "   " });
     expect(r.status).toBe(400);

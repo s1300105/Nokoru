@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, md, track, type MapData, type MapNode } from "../api";
 import { REL, REL_OF_KIND } from "../kinds";
 import { Importer } from "../Importer";
+import { ExtGuide, FirstCard } from "../First";
 import { ForMe } from "../Mine";
 import { ProjectSwitch } from "../Projects";
 import { go, type Route } from "../route";
@@ -34,7 +35,7 @@ const ACCENT = "#A8432A";
 const FAINT = "#8E887C";
 
 /** 地図を動かさない場所（メニュー・分析・取り込み・知らせの帯） */
-const KEEP = ".menu,.panel,.imp,.bar2,.lg,.pj,.fm";
+const KEEP = ".menu,.panel,.imp,.bar2,.lg,.pj,.fm,.first,.dlg-back";
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
 /** 手で動かした円どうしに要るすきま（サーバーと同じ。縁が触れなければよい） */
 const GAP = 2;
@@ -136,6 +137,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const [mAsk, setMAsk] = useState<{ from: string; to: string } | null>(null);
   const [parFrom, setParFrom] = useState("");
   const [impOpen, setImpOpen] = useState(false);
+  const [extOpen, setExtOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [fresh, setFresh] = useState("");
@@ -1056,22 +1058,38 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       {empty && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
-            <h1 class="pt">{team ? "まだ誰も出していません" : "まだ地図に何もありません"}</h1>
-            <p class="sub">{team ? "聞いたことやノートを「出す」と、ここに並びます" : "聞いたことを追加すると、テーマごとに並びます"}</p>
+            <h1 class="pt">{team ? "まだ誰も出していません" : "AIに聞いて分かったつもりを、忘れない知識に。"}</h1>
+            {team && <p class="sub">聞いたことやノートを「出す」と、ここに並びます</p>}
             {!team && <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
-              <a class="btn pri" href="#/start">
-                追加する
-              </a>
-              <button
-                type="button"
-                class="btn q"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setImpOpen(true);
-                }}
-              >
-                貼り付ける
-              </button>
+              <Tip text="パソコンのブラウザで、AIの会話をボタン1つで入れる">
+                <button
+                  type="button"
+                  class="btn pri"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExtOpen(true);
+                  }}
+                >
+                  拡張を入れる
+                </button>
+              </Tip>
+              <Tip text="AIの画面でコピーした会話を貼り付ける">
+                <button
+                  type="button"
+                  class="btn q"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImpOpen(true);
+                  }}
+                >
+                  貼り付ける
+                </button>
+              </Tip>
+              <Tip text="各AIから書き出したファイルで、これまでの会話をまとめて入れる">
+                <a class="btn q" href="#/start">
+                  まとめて入れる
+                </a>
+              </Tip>
             </div>}
           </div>
         </div>
@@ -1341,6 +1359,8 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {/* グループ：プロジェクトの切り替え */}
       {team ? <ProjectSwitch /> : <ForMe />}
+      {!team && <FirstCard data={data} />}
+      {extOpen && <ExtGuide onClose={() => setExtOpen(false)} />}
 
       {/* 会話の追加 */}
       {!team && <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />}

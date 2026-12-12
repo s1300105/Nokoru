@@ -17,7 +17,7 @@ import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import * as group from "./group.js";
 import { backToBlueprint, buildAnswer, fillFromConv, listBlueprints, makeBlueprint, noteFromGap, SimpleAsk } from "./blueprint.js";
-import { answerItem, getQuiz, listQuiz, noteFromItem, startQuiz } from "./quiz.js";
+import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import type { Cell } from "./llm/tasks.js";
 import { logEvent, saveFeedback } from "./log.js";
@@ -396,7 +396,9 @@ export async function createApp(deps: AppDeps) {
   app.post("/api/blueprints/:id/note", (req, res) => void res.json(noteFromGap(ctx(), num(req.params.id), String(req.body?.key ?? ""))));
   app.post("/api/blueprints/:id/answer", async (req, res) => void res.json(await buildAnswer(ctx(), num(req.params.id))));
   app.get("/api/quiz", (_req, res) => void res.json(listQuiz(ctx())));
-  app.post("/api/quiz", async (req, res) => void res.json(await startQuiz(ctx(), num(req.body?.theme))));
+  app.post("/api/quiz", async (req, res) =>
+    void res.json(req.body?.conv !== undefined ? await startConvQuiz(ctx(), num(req.body.conv)) : await startQuiz(ctx(), num(req.body?.theme))),
+  );
   app.get("/api/quiz/:id", (req, res) => void res.json(getQuiz(ctx(), num(req.params.id))));
   app.post("/api/quiz/items/:id/answer", async (req, res) => void res.json(await answerItem(ctx(), num(req.params.id), String(req.body?.answer ?? ""))));
   app.post("/api/quiz/items/:id/note", (req, res) => void res.json(noteFromItem(ctx(), num(req.params.id))));
