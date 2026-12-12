@@ -940,29 +940,6 @@ export async function answerTeamItem(ctx: GCtx, itemId: number, answer: string) 
   return tItemOut(db.prepare("SELECT * FROM team_quiz_items WHERE id = ?").get(itemId) as TItemRow);
 }
 
-/* ───────── 今週のチーム（数と一覧だけ。人どうしは比べない） ───────── */
-
-export function teamWeek(ctx: GCtx) {
-  const d = new Date(`${ctx.today}T00:00:00Z`);
-  const start = addDays(ctx.today, -((d.getUTCDay() + 6) % 7));
-  const { g } = ctx;
-  const n = (sql: string, ...a: unknown[]) => (g.prepare(sql).get(...a) as { n: number }).n;
-  const shared = g.prepare("SELECT * FROM items WHERE day >= ? ORDER BY day DESC, id DESC").all(start) as ItemRow[];
-  return {
-    start,
-    counts: {
-      conv: shared.filter((r) => r.kind === "conv").length,
-      note: shared.filter((r) => r.kind === "note").length,
-      bp: shared.filter((r) => r.kind === "bp").length,
-      answered: n("SELECT COUNT(*) n FROM items c JOIN items a ON a.id = c.answer WHERE a.day >= ?", start),
-      gaps: n("SELECT COUNT(DISTINCT answer) n FROM gap_claims WHERE answer IS NOT NULL AND day >= ?", start),
-      decisions: n("SELECT COUNT(*) n FROM decisions WHERE day >= ?", start),
-    },
-    items: shared.map((r) => ({ id: r.id, kind: r.kind, by: nameOf(r.by), title: r.title, day: r.day })),
-    decisions: decisionList(ctx, start),
-  };
-}
-
 /** 開発用：メンバーの一覧と、今のメンバー */
 export function members(me: string) {
   return { me, members: MEMBERS.map((m) => ({ ...m })) };

@@ -16,7 +16,7 @@ import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
 import { Gaps, Item, Shelf } from "./screens/Group";
-import { Decisions, TeamTest, TeamWeek } from "./screens/Group2";
+import { Decisions, TeamTest } from "./screens/Group2";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -35,7 +35,6 @@ const NAV_G: [string, string, string][] = [
   ["g", "共有の地図", "#/g"],
   ["g/shelf", "共有の棚", "#/g/shelf"],
   ["g/gaps", "チームの？", "#/g/gaps"],
-  ["g/week", "今週", "#/g/week"],
   ["g/decisions", "決めたこと", "#/g/decisions"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
@@ -231,7 +230,6 @@ function App() {
         gaps: <Gaps />,
         decisions: <Decisions />,
         test: <TeamTest route={route} />,
-        week: <TeamWeek />,
       }[route.path[1] ?? ""] ?? <Home key="team" route={route} team />;
       break;
     default:

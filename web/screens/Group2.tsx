@@ -1,13 +1,11 @@
 import { useState } from "preact/hooks";
 import { api, md } from "../api";
 import { go, type Route } from "../route";
-import { KIND_LABEL } from "../Share";
 import { Busy, Tip, toast } from "../ui";
 import { frame, run, useLoad } from "./Group";
 
-/** グループの画面（つづき）：決めたこと・チームのテスト・今週 */
+/** グループの画面（つづき）：決めたこと・チームのテスト */
 
-type Kind = "conv" | "note" | "bp";
 interface Ref {
   id: number;
   title: string;
@@ -170,67 +168,5 @@ export function TeamTest({ route }: { route: Route }) {
       )}
     </div>,
     up,
-  );
-}
-
-/* ───────── 今週のチーム ───────── */
-interface Week {
-  start: string;
-  counts: Record<"conv" | "note" | "bp" | "answered" | "gaps" | "decisions", number>;
-  items: (Ref & { kind: Kind; by: string; day: string })[];
-  decisions: Decision[];
-}
-const COUNTS: [keyof Week["counts"], string][] = [
-  ["conv", "出された聞いたこと"],
-  ["note", "出されたノート"],
-  ["bp", "出された設計図"],
-  ["answered", "まとめた聞いたこと"],
-  ["gaps", "埋まった ？"],
-  ["decisions", "決めたこと"],
-];
-
-export function TeamWeek() {
-  const { data, err } = useLoad<Week>("/api/group/week");
-  if (err) return frame("今週のチーム", <p class="err">{err}</p>);
-  if (!data) return frame("今週のチーム", <Busy text="読み込んでいます" />);
-  return frame(
-    "今週のチーム",
-    <>
-      <span class="gm">{md(data.start)} から</span>
-      <div class="gnum">
-        {COUNTS.map(([k, name]) => (
-          <div key={k}>
-            <b>{data.counts[k]}</b>
-            <span>{name}</span>
-          </div>
-        ))}
-      </div>
-      {data.decisions.length > 0 && (
-        <section class="gsec" aria-label="決めたこと">
-          <h2 class="h2">決めたこと</h2>
-          <DecisionList ds={data.decisions} />
-        </section>
-      )}
-      {data.items.length > 0 && (
-        <section class="gsec" aria-label="出されたもの">
-          <h2 class="h2">出されたもの</h2>
-          <ul class="gl">
-            {data.items.map((it) => (
-              <li key={it.id}>
-                <div class="gt">
-                  <span class="gh">
-                    <span class="gk">{KIND_LABEL[it.kind]}</span>
-                  </span>
-                  <a href={`#/g/item/${it.id}`}>{it.title}</a>
-                  <span class="gm">
-                    {it.by}・{md(it.day)}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </>,
   );
 }

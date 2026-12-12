@@ -102,8 +102,8 @@ describe("グループ", () => {
   });
 });
 
-describe("グループ：決めたこと・地図・テスト・今週", () => {
-  it("決めることが埋まると記録され、地図・テスト・今週に出る", async () => {
+describe("グループ：決めたこと・地図・テスト", () => {
+  it("決めることが埋まると記録され、地図・テストに出る", async () => {
     const t = team();
     const ba = await makeBlueprint(t.ctx("a"), "チームの勉強会の進め方を決めたい", true);
     const bb = await makeBlueprint(t.ctx("b"), "チームの勉強会のやり方を決めたい", true);
@@ -142,10 +142,6 @@ describe("グループ：決めたこと・地図・テスト・今週", () => {
     const r = await group.answerTeamItem(t.as("b"), quiz.items[0]!.id, "週1回、30分");
     expect(r.verdict).not.toBeNull();
     expect(() => group.getTeamQuiz(t.as("a"), q.id)).toThrow();
-
-    // 今週：数と一覧
-    const w = group.teamWeek(t.as("a"));
-    expect(w.counts).toMatchObject({ bp: 2, note: 1, gaps: 1, decisions: 2 });
   });
 });
 
