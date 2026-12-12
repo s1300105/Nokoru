@@ -8,7 +8,7 @@
     "src/server.ts": {
       "maxDuration": 60,
       "includeFiles": "public/index.html",
-      "excludeFiles": "{node_modules/@huggingface/**,node_modules/onnxruntime-node/**,node_modules/onnxruntime-web/**,node_modules/onnxruntime-common/**,node_modules/sharp/**,node_modules/@img/**,node_modules/esbuild/**,node_modules/@esbuild/**,node_modules/@fontsource/**,data/**,test/**}"
+      "excludeFiles": "{node_modules/{@huggingface,onnxruntime-node,onnxruntime-web,onnxruntime-common,sharp,@img,esbuild,@esbuild,@fontsource}/**,data/**,test/**}"
     }
   }
 }
