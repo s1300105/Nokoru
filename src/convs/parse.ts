@@ -9,7 +9,8 @@ export interface RawTurn {
 }
 
 export interface RawConv {
-  source: "chatgpt" | "claude" | "paste" | "wakeline";
+  /** capture：ブラウザの拡張から送られた会話（extId はページのアドレス） */
+  source: "chatgpt" | "claude" | "paste" | "wakeline" | "capture";
   ai: string;
   extId?: string;
   title?: string;
@@ -63,6 +64,17 @@ export function parsePaste(text: string, day: string): RawConv {
   if (cur && cur.text.trim()) turns.push(cur);
   for (const t of turns) t.text = t.text.trim();
   return { source: "paste", ai: ai || "AI", day, turns: markFiller(turns) };
+}
+
+/**
+ * 共有や、拡張で選んだところから送られた文。目印（あなた：など）があれば発言に分ける。
+ * 目印がなければ、AI の答えだけが送られたとみなし、題（なければ「共有したもの」）を自分の発言にする。
+ */
+export function parseShared(text: string, title: string, day: string): RawConv {
+  const p = parsePaste(text, day);
+  if (p.turns.some((t) => t.role === "ai")) return p;
+  const q = title.replace(/\s+/g, " ").trim().slice(0, 200) || "共有したもの";
+  return { ...p, turns: markFiller([{ role: "user", text: q }, { role: "ai", text: text.trim() }]) };
 }
 
 /* ───────── エクスポートファイル ───────── */

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>Wakeline に送る：設定</title>
+<style>
+body{font:15px/1.6 system-ui,sans-serif;color:#1e1b17;background:#fbf9f4;padding:16px;min-width:320px}
+label{display:block;margin:0 0 12px}
+span{display:block;font-size:13px;color:#6b645a}
+input{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d6d0c2;border-radius:6px;font:inherit}
+button{padding:6px 16px;border:0;border-radius:6px;background:#26231e;color:#fbf9f4;font:inherit;cursor:pointer}
+#ok{margin-left:8px;color:#2e6b3a}
+</style>
+</head>
+<body>
+<label><span>送り先</span><input id="base" type="url" placeholder="http://localhost:3000" /></label>
+<label><span>名前（グループで使うとき）</span><input id="member" type="text" /></label>
+<button id="save" type="button">保存</button><span id="ok" hidden>保存しました</span>
+<script src="options.js"></script>
+</body>
+</html>

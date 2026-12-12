@@ -5,6 +5,7 @@ import { LlmError, type Llm } from "../llm/index.js";
 import { nameConv, type NameConvOut } from "../llm/tasks.js";
 import { fingerprint, type RawConv } from "./parse.js";
 import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName } from "./store.js";
+import { seal } from "../secret.js";
 
 export interface Ctx {
   db: DB;
@@ -119,4 +120,27 @@ export async function importConv(
 export function noteText(db: DB, noteId: number): string {
   const parts = db.prepare("SELECT kind, text FROM parts WHERE note_id = ? AND text != '' ORDER BY y, x").all(noteId) as { kind: string; text: string }[];
   return parts.map((p) => p.text).join(" ／ ");
+}
+
+/**
+ * 拡張から同じ会話をもう一度送ったとき：増えた発言だけを足す（前の発言の番号は変えないので、ノートからのつながりは残る）。
+ * 足した発言の数を返す。
+ */
+export async function extendConv(ctx: Ctx, id: number, raw: RawConv): Promise<number> {
+  const { db } = ctx;
+  const n = (db.prepare("SELECT COUNT(*) n FROM turns WHERE conv_id = ?").get(id) as { n: number }).n;
+  if (raw.turns.length <= n) return 0;
+  const add = raw.turns.slice(n);
+  const userIdx = add.map((t, i) => ({ t, i })).filter(({ t }) => t.role === "user" && !t.hide);
+  const [convEmb, ...userEmbs] = await embedder().embed([convEmbedText(raw), ...userIdx.map(({ t }) => t.text)]);
+  const embs = new Map(userIdx.map(({ i }, k) => [i, userEmbs[k]!]));
+  db.transaction(() => {
+    const ins = db.prepare("INSERT INTO turns(conv_id, idx, role, body, hide, emb) VALUES (?, ?, ?, ?, ?, ?)");
+    add.forEach((t, i) => {
+      const e = embs.get(i);
+      ins.run(id, n + i, t.role, seal(t.text), t.hide ?? null, e ? toBlob(e) : null);
+    });
+    db.prepare("UPDATE convs SET fingerprint = ?, emb = ? WHERE id = ?").run(fingerprint(raw.turns), toBlob(convEmb!), id);
+  })();
+  return add.length;
 }

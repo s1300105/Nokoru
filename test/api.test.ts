@@ -85,6 +85,37 @@ describe("API", () => {
     expect((await call("GET", "/api/group/shelf", undefined, p2.id)).json[0].items[0].title).toContain("家計簿");
   });
 
+  it("拡張から送る：同じページを送り直すと、増えた発言だけ足す", async () => {
+    const url = "https://example.test/c/abc?x=1";
+    const turns = [
+      { role: "user", text: "NISAの成長投資枠はどう使う？" },
+      { role: "ai", text: "長く持つ投資信託や株に使えます。" },
+    ];
+    const a = await call("POST", "/api/convs/capture", { turns, title: "NISA", url, ai: "Claude" });
+    expect(a.json.status).toBe("saved");
+    const same = await call("POST", "/api/convs/capture", { turns, title: "NISA", url: "https://example.test/c/abc#end", ai: "Claude" });
+    expect(same.json).toMatchObject({ status: "duplicate", id: a.json.id, added: 0 });
+    const more = [...turns, { role: "user", text: "つみたて枠との違いは？" }, { role: "ai", text: "選べる商品と上限額が違います。" }];
+    const b = await call("POST", "/api/convs/capture", { turns: more, title: "NISA", url, ai: "Claude" });
+    expect(b.json).toMatchObject({ status: "extended", id: a.json.id, added: 2 });
+    const c = await call("GET", `/api/convs/${a.json.id}`);
+    expect(c.json.turns.map((t: { text: string }) => t.text)).toEqual(more.map((t) => t.text));
+    expect(c.json.ai).toBe("Claude");
+  });
+
+  it("共有・選んだ文：目印がなければ、題を聞いたこと・文を答えにする", async () => {
+    const r = await call("POST", "/api/convs/capture", { text: "金利が上がると債券の値段は下がります。", title: "金利と債券" });
+    expect(r.json.status).toBe("saved");
+    const c = await call("GET", `/api/convs/${r.json.id}`);
+    expect(c.json.turns.map((t: { role: string; text: string }) => [t.role, t.text])).toEqual([
+      ["user", "金利と債券"],
+      ["ai", "金利が上がると債券の値段は下がります。"],
+    ]);
+    expect((await call("POST", "/api/convs/capture", { text: " ", turns: [] })).status).toBe(400);
+    const share = await fetch(base + "/share?title=a&text=b", { redirect: "manual" });
+    expect(share.headers.get("location")).toBe("/#/share?title=a&text=b");
+  });
+
   it("おかしな入力には、日本語の理由を返す", async () => {
     const r = await call("POST", "/api/convs/paste", { text: "   " });
     expect(r.status).toBe(400);

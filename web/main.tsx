@@ -14,6 +14,7 @@ import { Parts } from "./screens/Parts";
 import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
+import { Receive } from "./screens/Receive";
 import { Gaps, Item, Shelf } from "./screens/Group";
 import { Decisions, TeamTest, TeamWeek } from "./screens/Group2";
 import { useRoute } from "./route";
@@ -87,6 +88,7 @@ const SKIN: Record<string, string> = {
   part: "page",
   parts: "notes",
   convs: "inbox",
+  share: "notes",
   compare: "compare",
   themes: "brief",
   ask: "analysis",
@@ -218,6 +220,9 @@ function App() {
     case "ask":
       screen = <Ask />;
       break;
+    case "share":
+      screen = <Receive route={route} />;
+      break;
     case "g":
       screen = {
         item: <Item route={route} />,
@@ -261,3 +266,5 @@ function App() {
 }
 
 render(<App />, document.getElementById("app")!);
+// スマホにインストールして「共有」から受け取れるように（中身はためない）
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

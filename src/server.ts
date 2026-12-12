@@ -9,8 +9,9 @@ import { themeBrief, themeList } from "./analysis/themes.js";
 import { config, md, ROOT, today } from "./config.js";
 import { jobView, resumeJobs, stage, start } from "./convs/bulk.js";
 import { hiddenStub } from "./convs/filler.js";
-import { importConv, type Ctx } from "./convs/importer.js";
-import { parseFile, parsePaste } from "./convs/parse.js";
+import { extendConv, importConv, type Ctx } from "./convs/importer.js";
+import { parseFile, parsePaste, parseShared, type RawConv, type RawTurn } from "./convs/parse.js";
+import { markFiller } from "./convs/filler.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
 import { openDb, type DB } from "./db.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
@@ -120,6 +121,11 @@ export async function createApp(deps: AppDeps) {
 
   app.get("/app.js", (_req, res) => void res.type("js").send(assets.js));
   app.get("/app.css", (_req, res) => void res.type("css").send(assets.css));
+  // スマホの「共有」の受け口（manifest の share_target）。画面の「共有されたもの」へ渡す
+  app.get("/share", (req, res) => {
+    const qs = req.originalUrl.split("?")[1] ?? "";
+    res.redirect(303, `/#/share${qs ? `?${qs}` : ""}`);
+  });
   for (const f of ["inter", "noto-sans-jp", "noto-serif-jp"]) app.use(`/fonts/${f}`, express.static(path.join(ROOT, "node_modules", "@fontsource", f), { maxAge: "30d" }));
   app.use(express.static(path.join(ROOT, "public")));
 
@@ -155,6 +161,43 @@ export async function createApp(deps: AppDeps) {
     const r = await importConv(ctx(), parsePaste(text, day()), { mask: req.body?.mask !== false });
     const op = r.status === "saved" ? recordImport(db, r.ref) : null;
     logEvent(db, "import-paste", r.status);
+    res.json({ ...r, op });
+  });
+  /**
+   * ブラウザの拡張・スマホの共有から送られた会話。
+   * turns があれば発言ごと（ページのアドレスで同じ会話を見分け、もう一度送ると増えた発言だけ足す）。
+   * なければ text（選んだところ・共有された文）を、目印で分けるか、AI の答えとして読む。
+   */
+  app.post("/api/convs/capture", async (req, res) => {
+    const b = (req.body ?? {}) as { turns?: unknown; text?: unknown; title?: unknown; url?: unknown; ai?: unknown };
+    const title = String(b.title ?? "").slice(0, 300);
+    const turns: RawTurn[] = (Array.isArray(b.turns) ? b.turns : [])
+      .slice(0, 1000)
+      .map((t: { role?: unknown; text?: unknown }) => ({ role: t?.role === "user" ? ("user" as const) : ("ai" as const), text: String(t?.text ?? "").trim() }))
+      .filter((t) => t.text);
+    const ai = ["ChatGPT", "Claude", "Gemini"].includes(String(b.ai)) ? String(b.ai) : "AI";
+    let raw: RawConv;
+    let extId: string | undefined;
+    if (turns.length) {
+      // 同じ会話かどうかは、アドレスの ? と # より前で見る
+      extId = String(b.url ?? "").split(/[?#]/)[0]!.slice(0, 300) || undefined;
+      raw = { source: "capture", ai, extId, title, day: day(), turns: markFiller(turns) };
+    } else {
+      const text = String(b.text ?? "").trim();
+      if (!text) throw new UserError("送られた会話が空です。");
+      raw = parseShared(text.slice(0, 200000), title, day());
+    }
+    if (extId) {
+      const had = db.prepare("SELECT id FROM convs WHERE source = 'capture' AND ext_id = ?").get(extId) as { id: number } | undefined;
+      if (had) {
+        const added = await extendConv(ctx(), had.id, raw);
+        logEvent(db, "import-capture", added ? "extended" : "duplicate");
+        return void res.json({ status: added ? "extended" : "duplicate", id: had.id, added });
+      }
+    }
+    const r = await importConv(ctx(), raw, { mask: true });
+    const op = r.status === "saved" ? recordImport(db, r.ref) : null;
+    logEvent(db, "import-capture", r.status);
     res.json({ ...r, op });
   });
   app.post("/api/convs/file", express.raw({ type: "*/*", limit: "600mb" }), async (req, res) => {

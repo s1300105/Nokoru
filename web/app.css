@@ -369,3 +369,8 @@ a.shd:hover{background:#ECE7DC}
 .s-home .fmm a.nw{font-weight:600}
 .s-home .fmm a.nw>span:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#B8432F;margin:0 6px 2px 0;vertical-align:middle}
 .s-home .fmd{font-size:12px;font-weight:400;color:#8E887C}
+/* 共有されたもの（スマホの「共有」から） */
+.rcv{display:flex;flex-direction:column;gap:14px;max-width:640px}
+.rcv textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;line-height:1.7;padding:10px 12px;border:1px solid #D6D0C2;border-radius:8px;background:#FBF9F4;color:#1E1B17;resize:vertical}
+.rcv input{padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FBF9F4;font:inherit}
+.rcv-a{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
