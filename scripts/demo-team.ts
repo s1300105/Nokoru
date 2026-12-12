@@ -9,7 +9,6 @@
  * - 共有の棚：まとめたもの・まとめ中のもの・まだ誰もまとめていないもの
  * - チームの ？：調べて埋まったもの・調べているもの・まだのもの
  * - 決めたこと：チームの ？ で埋まったもの、自分のノートで埋めたもの
- * - B さんのテスト（結果は B さんだけに見える）
  * - 2つめのプロジェクト（家計簿アプリ）：お金の聞いたことと、家計簿アプリの設計図（seedProject2）
  */
 import { addDays, nowIso } from "../src/config.js";
@@ -194,13 +193,6 @@ export async function seedTeam(o: {
     await group.share(as("a", 1), "note", id, {});
     await group.share(as("a", 1), "note", ex, {});
   }
-
-  /* ───── B さんのテスト（結果は B さんだけ） ───── */
-  const firstNote = g.prepare("SELECT id FROM items WHERE kind = 'note' ORDER BY id LIMIT 1").get() as { id: number } | undefined;
-  if (!firstNote) return;
-  const q = await group.startTeamQuiz(as("b", 0), [firstNote.id]);
-  const first = group.getTeamQuiz(as("b", 0), q.id).items[0];
-  if (first) await group.answerTeamItem(as("b", 0), first.id, "会議の前に、決めたいことを共有しておく");
 }
 
 /** 2つめのプロジェクト：お金の聞いたこと（A・B・C さんから2つずつまで）と、C さんの家計簿アプリの設計図 */
