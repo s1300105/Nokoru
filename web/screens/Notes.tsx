@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md } from "../api";
+import { monthLabel, weekLabel } from "../when";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
 
@@ -22,27 +23,6 @@ const VIEWS: [View, string][] = [
   ["week", "週"],
   ["month", "月"],
 ];
-
-const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
-
-/** 月曜はじまりの週。「今週」「先週」、それより前は「12/1〜12/7」 */
-function weekLabel(day: string, today: string): string {
-  const start = (d: string) => {
-    const t = Date.parse(d);
-    return t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000;
-  };
-  const s = start(day);
-  const w = Math.round((start(today) - s) / (7 * 86400000));
-  if (w === 0) return "今週";
-  if (w === 1) return "先週";
-  return `${md(ymd(s))}〜${md(ymd(s + 6 * 86400000))}`;
-}
-
-function monthLabel(day: string, today: string): string {
-  if (day.slice(0, 7) === today.slice(0, 7)) return "今月";
-  const m = Number(day.slice(5, 7));
-  return day.slice(0, 4) === today.slice(0, 4) ? `${m}月` : `${day.slice(0, 4)}年${m}月`;
-}
 
 export function Notes({ route }: { route: Route }) {
   const [q, setQ] = useState(route.q.get("q") ?? "");

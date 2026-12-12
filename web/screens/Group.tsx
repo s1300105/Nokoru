@@ -4,6 +4,7 @@ import { api, md } from "../api";
 import { go, type Route } from "../route";
 import { KIND_LABEL } from "../Share";
 import { Busy, Crumb, Tip, toast } from "../ui";
+import { monthLabel, useToday, weekLabel } from "../when";
 
 /**
  * グループ（プロジェクト）の画面：共有の棚・出したものの中身・チームの ？。
@@ -58,6 +59,49 @@ interface Gap {
   taker: string | null;
   takenByMe: boolean;
   answer: Ref | null;
+  day: string;
+}
+
+/** 棚とチームの？のまとめ方（ノート一覧と同じく、週・月でも見られる） */
+type GView = "cat" | "week" | "month";
+const GVIEWS: [GView, string][] = [
+  ["cat", "カテゴリ"],
+  ["week", "週"],
+  ["month", "月"],
+];
+
+function useGView(key: string) {
+  const [view, setView] = useState<GView>(() => {
+    const v = localStorage.getItem(key);
+    return v === "week" || v === "month" ? v : "cat";
+  });
+  const today = useToday();
+  const pick = (v: GView) => {
+    setView(v);
+    localStorage.setItem(key, v);
+  };
+  const tools = (
+    <div class="vw" role="group" aria-label="まとめ方">
+      {GVIEWS.map(([v, name]) => (
+        <button key={v} type="button" aria-pressed={view === v} onClick={() => pick(v)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+  /** 週・月のときは、カテゴリをほどいて新しい順に並べ直す（各行にカテゴリ名を添える） */
+  const group = <T extends { day: string }>(cats: Cat<T>[]): Cat<{ x: T; cat: string }>[] => {
+    if (view === "cat") return cats.map((c) => ({ name: c.name, items: c.items.map((x) => ({ x, cat: "" })) }));
+    const all = cats.flatMap((c) => c.items.map((x) => ({ x, cat: c.name })));
+    all.sort((a, b) => (a.x.day < b.x.day ? 1 : a.x.day > b.x.day ? -1 : 0));
+    const by = new Map<string, { x: T; cat: string }[]>();
+    for (const r of all) {
+      const k = view === "week" ? weekLabel(r.x.day, today) : monthLabel(r.x.day, today);
+      by.set(k, [...(by.get(k) ?? []), r]);
+    }
+    return [...by].map(([name, items]) => ({ name, items }));
+  };
+  return { tools, group };
 }
 
 export function useLoad<T>(url: string) {
@@ -82,11 +126,19 @@ export const frame = (
   title: string,
   body: ComponentChildren,
   up?: [string, string],
+  tools?: ComponentChildren,
 ) => (
   <>
     <Crumb up={up} here={up ? title : undefined} />
     <div class="wpage">
-      <h1 class="h1">{title}</h1>
+      {tools ? (
+        <div class="ghd">
+          <h1 class="h1">{title}</h1>
+          {tools}
+        </div>
+      ) : (
+        <h1 class="h1">{title}</h1>
+      )}
       {body}
     </div>
   </>
@@ -174,6 +226,7 @@ function Badges({ r }: { r: Row }) {
 /* ───────── 共有の棚 ───────── */
 export function Shelf() {
   const { data, err, load } = useLoad<Cat<Row>[]>("/api/group/shelf");
+  const { tools, group } = useGView("shelfView");
   if (err) return frame("共有の棚", <p class="err">{err}</p>);
   if (!data) return frame("共有の棚", <Busy text="読み込んでいます" />);
   return frame(
@@ -183,11 +236,11 @@ export function Shelf() {
         まだ誰も出していません。聞いたことやノートの「出す」から出せます
       </p>
     ) : (
-      data.map((c) => (
+      group(data).map((c) => (
         <section key={c.name} class="gsec gcat" aria-label={c.name}>
           <h2 class="h2">{c.name}</h2>
           <ul class="gl">
-            {c.items.map((r) => (
+            {c.items.map(({ x: r, cat }) => (
               <li key={r.id}>
                 <div class="gt">
                   <span class="gh">
@@ -197,6 +250,7 @@ export function Shelf() {
                   <span class="gm">
                     {r.by}・{md(r.day)}
                     {r.memo && `・「${r.memo}」`}
+                    {cat && `・${cat}`}
                   </span>
                 </div>
                 <TakeActs r={r} reload={load} />
@@ -206,6 +260,8 @@ export function Shelf() {
         </section>
       ))
     ),
+    undefined,
+    data.length > 0 && tools,
   );
 }
 
@@ -298,6 +354,7 @@ export function Item({ route }: { route: Route }) {
 /* ───────── チームの ？ ───────── */
 export function Gaps() {
   const { data, err, load } = useLoad<Cat<Gap>[]>("/api/group/gaps");
+  const { tools, group } = useGView("gapsView");
   if (err) return frame("チームの？", <p class="err">{err}</p>);
   if (!data) return frame("チームの？", <Busy text="集めています" />);
   return frame(
@@ -305,11 +362,11 @@ export function Gaps() {
     data.length === 0 ? (
       <p class="sub">出された問いの設計図に、まだ ？ はありません</p>
     ) : (
-      data.map((c) => (
+      group(data).map((c) => (
         <section key={c.name} class="gsec gcat" aria-label={c.name}>
           <h2 class="h2">{c.name}</h2>
           <ul class="gl">
-            {c.items.map((g) => (
+            {c.items.map(({ x: g, cat }) => (
               <li key={g.ref}>
                 <div class="gt">
                   <span class="gtx">
@@ -339,6 +396,7 @@ export function Gaps() {
                     {g.count > 1 &&
                       !g.answer &&
                       ` の ${g.count} 人が分からない`}
+                    {cat && `・${cat}`}
                   </span>
                 </div>
                 {g.answer ? (
@@ -413,5 +471,7 @@ export function Gaps() {
         </section>
       ))
     ),
+    undefined,
+    data.length > 0 && tools,
   );
 }
