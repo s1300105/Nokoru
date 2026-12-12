@@ -9,7 +9,7 @@ import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import { LlmError, type Llm } from "./llm/index.js";
 import { findConflict, gradeTeamAnswer, makeTeamQuiz } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
-import { UserError } from "./map.js";
+import { packCircles, spread, UserError } from "./map.js";
 import { BLUEPRINT, createNote, getNote, kindName, updateNote, type Bp } from "./notes.js";
 
 /**
@@ -659,7 +659,7 @@ export function teamMap(ctx: GCtx) {
     .map((t, i) => ({
       id: i + 1,
       name: t[0]!.title,
-      members: [...new Set(t.map((r) => r.by))].map(nameOf),
+      members: [...new Set(t.map((r) => r.by))].sort().map(nameOf),
       items: t.map((r) => ({ id: r.id, kind: r.kind, by: nameOf(r.by), title: r.title, day: r.day, mine: r.by === ctx.me })),
     }))
     .sort((a, b) => b.members.length - a.members.length || b.items.length - a.items.length);
@@ -667,7 +667,28 @@ export function teamMap(ctx: GCtx) {
     ...rows.filter((r) => r.answer).map((r) => ({ a: r.answer!, b: r.id, type: "answer" as const })),
     ...(ctx.g.prepare("SELECT a, b FROM conflicts WHERE verdict = ''").all() as { a: number; b: number }[]).map((c) => ({ ...c, type: "conflict" as const })),
   ];
-  return { clusters, links };
+  // 個人の地図と同じ形：まとまりを円にして並べ、点を円の中に広げる
+  const circles = packCircles(clusters.map((c) => ({ id: c.id, name: c.name, n: c.items.length, at: null })));
+  const byId = new Map(circles.map((c) => [c.id, c]));
+  const nodes = clusters.flatMap((c) => {
+    const o = byId.get(c.id)!;
+    return c.items.map((it, i) => {
+      // ひまわりの種の並び（円の中に均等に散らしてから、spread で離す）
+      const d = o.r * 0.6 * Math.sqrt((i + 0.5) / c.items.length);
+      const a = i * 2.39996;
+      return { ref: `g${it.id}`, kind: it.kind, label: it.title, by: it.by, mine: it.mine, day: it.day, theme: c.id, x: o.cx + d * Math.cos(a), y: o.cy + d * Math.sin(a) };
+    });
+  });
+  // 円の上には名前と人が2行あるので、点は少し下に寄せて広げる
+  spread(nodes, circles.map((c) => ({ ...c, cy: c.cy + 30, r: c.r - 30 })), new Set());
+  const members = new Map(clusters.map((c) => [c.id, c.members]));
+  const count = (k: string) => rows.filter((r) => r.kind === k).length;
+  return {
+    themes: circles.map((c) => ({ ...c, members: members.get(c.id)! })),
+    nodes,
+    rels: links.map((l) => ({ a: `g${l.a}`, b: `g${l.b}`, kind: l.type })),
+    counts: { notes: count("note"), convs: count("conv"), bps: count("bp") },
+  };
 }
 
 /** はじめての人へ：チームのノートを読む順番（近いものどうしのまとまりごとに、古いものから。人が多く出しているまとまりが先） */

@@ -9,6 +9,7 @@ import { Busy, Tip, toast } from "../ui";
 /**
  * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
  * 押すとメニュー。「分析」で、押した点からほかのすべての点への関係を線の色と太さで見せる。
+ * グループのホーム（共有の地図）も同じ形で見せる（team）。円はみんなが出したものの近いまとまり、◇ は設計図。
  */
 
 type Mode = "" | "an";
@@ -87,17 +88,44 @@ const CLUE_DESC: Record<string, string> = {
   似た考え: "同じ結論や見方のノートです",
   近い話題: "話題が近いノートです",
 };
+/** グループの地図の線（出したものどうし） */
+const TEAM_REL: Record<string, { label: string; d: string; c: string; dash?: string }> = {
+  answer: { label: "まとめた", d: "一方をもとに、もう一方のノートを書きました", c: "#8E887C" },
+  conflict: { label: "食い違い", d: "書いてあることが食い違っています", c: "#A8432A", dash: "5 4" },
+};
+const KIND_NAME: Record<MapNode["kind"], string> = { conv: "聞いたこと", note: "ノート", bp: "設計図" };
+/** グループの地図のデータに、個人の地図にしかない項目を足す */
+const fillTeam = (d: MapData): MapData => ({
+  ...d,
+  sources: d.sources ?? [],
+  clues: d.clues ?? {},
+  counts: { ...d.counts, noted: 0 },
+  nodes: d.nodes.map((n) => ({ ...n, ai: n.ai ?? "", parent: n.parent ?? null, folded: !!n.folded, made: !!n.made, merged: n.merged ?? 0, noted: !!n.noted })),
+});
+/** 円の上に出す人の名前。円の幅に入らなければ「A・B」のように短く */
+const teamWho = (ms: string[], w: number) => {
+  const full = ms.join("・");
+  return full.length * 11 <= w ? full : ms.map((m) => m.replace(/さん$/, "")).join("・");
+};
 const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const idOf = (r: string) => Number(r.slice(1));
 
 /** 縦長の画面では、地図を斜めに折り返して（x と y を入れ替えて）縦に並べる。見せ方だけで、保存はしない */
-const flip = (d: MapData): MapData => ({
-  ...d,
-  themes: d.themes.map((t) => ({ ...t, cx: t.cy, cy: t.cx })),
-  nodes: d.nodes.map((n) => ({ ...n, x: n.y, y: n.x })),
-});
+const flip = (d: MapData, team = false): MapData => {
+  const by = new Map(d.themes.map((t) => [t.id, t]));
+  return {
+    ...d,
+    themes: d.themes.map((t) => ({ ...t, cx: t.cy, cy: t.cx })),
+    // グループの地図は、円の中の並びはそのまま（点は円の名前の下に寄せてあるため）
+    nodes: d.nodes.map((n) => {
+      const t = team ? by.get(n.theme) : undefined;
+      return t ? { ...n, x: t.cy + n.x - t.cx, y: t.cx + n.y - t.cy } : { ...n, x: n.y, y: n.x };
+    }),
+  };
+};
 
-export function Home({ route }: { route: Route }) {
+/** team：グループのホーム（共有の地図）。見た目は同じで、動かす・まとめるなどの直しはしない */
+export function Home({ route, team = false }: { route: Route; team?: boolean }) {
   const [raw, setData] = useState<MapData | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState("");
@@ -131,7 +159,7 @@ export function Home({ route }: { route: Route }) {
   const moved = useRef(false);
   const portrait = size.w < size.h * 0.85;
   const data = useMemo(() => {
-    let d = raw && portrait ? flip(raw) : raw;
+    let d = raw && portrait ? flip(raw, team) : raw;
     const t0 = d && tHold ? d.themes.find((t) => t.id === tHold.id) : undefined;
     if (d && tHold && t0) {
       // 円を運んでいる間は、中の点も同じだけずらす
@@ -149,13 +177,14 @@ export function Home({ route }: { route: Route }) {
   const unflip = (p: { x: number; y: number }) => (portrait ? { x: p.y, y: p.x } : { x: p.x, y: p.y });
 
   const load = async () => {
-    const d = await api.get<MapData>("/api/map");
+    const d = team ? fillTeam(await api.get<MapData>("/api/group/map")) : await api.get<MapData>("/api/map");
     setData(d);
     return d;
   };
 
   useEffect(() => {
     load().catch((e: Error) => setErr(e.message));
+    if (team) return;
     api
       .get<{ running: number | null }>("/api/state")
       .then((s) => setRunning(s.running))
@@ -254,14 +283,14 @@ export function Home({ route }: { route: Route }) {
     if (!vb || nodeDrag.current || themeDrag.current || (e.target as Element).closest?.(KEEP)) return;
     const th = (e.target as Element).closest?.(".th") as HTMLElement | null;
     const tc = th ? data?.themes.find((t) => t.id === Number(th.dataset.theme)) : undefined;
-    if (tc && !hold && !tHold && !parFrom && pointers.current.size === 0) {
+    if (tc && !team && !hold && !tHold && !parFrom && pointers.current.size === 0) {
       themeDrag.current = { id: tc.id, pid: e.pointerId, sx: e.clientX, sy: e.clientY, cx: tc.cx, cy: tc.cy, on: false };
       moved.current = false;
       return;
     }
     const nd = (e.target as Element).closest?.(".nd") as HTMLElement | null;
     const n = nd ? g.byRef.get(nd.dataset.ref ?? "") : undefined;
-    if (n && !hold && !parFrom && pointers.current.size === 0) {
+    if (n && !team && !hold && !parFrom && pointers.current.size === 0) {
       nodeDrag.current = { ref: n.ref, id: e.pointerId, sx: e.clientX, sy: e.clientY, x: n.x, y: n.y, on: false };
       moved.current = false;
       return;
@@ -412,7 +441,7 @@ export function Home({ route }: { route: Route }) {
   const isConv = (n: MapNode) => n.kind === "conv";
   const anOn = mode === "an" && !!cur;
   const anMap = anOn && an?.ref === sel ? new Map(an.lines.map((l) => [l.ref, l])) : null;
-  const hp = !!cur && isConv(cur) && !anOn;
+  const hp = !team && !!cur && isConv(cur) && !anOn;
   const helps = hp ? (data?.clues[sel] ?? []).filter((h) => g.shownSet.has(h.note)) : [];
   const isHelper = (r: string) => helps.some((h) => h.note === r);
   /** まとめられる ○（Wakeline の説明ではない聞いたこと） */
@@ -691,6 +720,11 @@ export function Home({ route }: { route: Route }) {
       const b = g.byRef.get(e.b);
       if (!a || !b || !g.shownSet.has(a.ref) || !g.shownSet.has(b.ref)) continue;
       if (g.parOf(a.ref) === b.ref || g.parOf(b.ref) === a.ref) continue;
+      const tr = team ? TEAM_REL[e.kind] : undefined;
+      if (tr) {
+        lines.push({ a, b, c: tr.c, w: 1.5, dash: tr.dash, op: 0.75, tip: { t: tr.label, d: tr.d, ends: both(a, b) } });
+        continue;
+      }
       const k = REL_OF_KIND[e.kind];
       if (!k) continue;
       lines.push({
@@ -799,6 +833,7 @@ export function Home({ route }: { route: Route }) {
       .filter(([kind]) => relKinds.has(kind))
       .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, mark: REL_MARK[kind] })),
     ...(data.sources.length ? [{ label: "ノートの元の聞いたこと", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
+    ...(team ? Object.entries(TEAM_REL).filter(([kind]) => relKinds.has(kind)).map(([, t]) => ({ label: t.label, c: t.c, w: 2, dash: t.dash })) : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
   const dim = cur && (anOn || hp) ? 0.55 : 1;
@@ -819,6 +854,7 @@ export function Home({ route }: { route: Route }) {
       onPointerUp={onUp}
       onPointerCancel={onUp}
       onDragOver={(e) => {
+        if (team) return;
         e.preventDefault();
         if (!dragging) setDragging(true);
       }}
@@ -828,6 +864,7 @@ export function Home({ route }: { route: Route }) {
         setDragging(false);
       }}
       onDrop={(e) => {
+        if (team) return;
         e.preventDefault();
         setDragging(false);
         const f = e.dataTransfer?.files?.[0];
@@ -884,6 +921,19 @@ export function Home({ route }: { route: Route }) {
           ))}
           {N.map((n) => {
             const o = on(n);
+            if (n.kind === "bp") {
+              const r = dotR(n) + 1.5;
+              return (
+                <path
+                  key={n.ref}
+                  d={`M${n.x} ${n.y - r}L${n.x + r} ${n.y}L${n.x} ${n.y + r}L${n.x - r} ${n.y}Z`}
+                  fill={BG}
+                  stroke={o ? ACCENT : INK}
+                  stroke-width={1.6}
+                  opacity={nodeOp(n)}
+                />
+              );
+            }
             return isConv(n) ? (
               <circle
                 key={n.ref}
@@ -932,12 +982,13 @@ export function Home({ route }: { route: Route }) {
           return (
             <span
               key={`t${t.id}`}
-              class="ml serif th"
+              class={team ? "ml serif" : "ml serif th"}
               data-theme={t.id}
-              title="ドラッグで円ごと動かせます"
-              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}`}
+              title={team ? undefined : "ドラッグで円ごと動かせます"}
+              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}${team ? ";text-align:center" : ""}`}
             >
-              {t.name}
+              {team ? short(t.name, Math.max(5, Math.min(18, Math.floor((t.r * 2 * scale) / 14)))) : t.name}
+              {team && t.members && <span style="display:block;font-size:11px;font-weight:400">{teamWho(t.members, t.r * 2 * scale)}</span>}
             </span>
           );
         })}
@@ -945,7 +996,7 @@ export function Home({ route }: { route: Route }) {
         !empty &&
         N.map((n) => {
           const p = S(n.x, n.y);
-          const label = `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "聞いたこと") : "ノート"}）`;
+          const label = team ? `${n.label}（${n.by}・${KIND_NAME[n.kind]}）` : `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "聞いたこと") : "ノート"}）`;
           return (
             <Fragment key={n.ref}>
               <button
@@ -967,7 +1018,7 @@ export function Home({ route }: { route: Route }) {
                   class="ml"
                   style={`left:${p.left}px;top:${p.top + (dotR(n) + 6) * scale}px;font-size:12px;color:#4A4539;font-weight:${n.ref === sel || isHelper(n.ref) ? 700 : 400};opacity:${nodeOp(n)}`}
                 >
-                  {short(n.label, anOn && n.ref !== sel ? 11 : 18)}
+                  {team ? `${n.by}・${short(n.label, 16)}` : short(n.label, anOn && n.ref !== sel ? 11 : 18)}
                 </span>
               )}
             </Fragment>
@@ -998,9 +1049,9 @@ export function Home({ route }: { route: Route }) {
       {empty && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
-            <h1 class="pt">まだ地図に何もありません</h1>
-            <p class="sub">聞いたことを追加すると、テーマごとに並びます</p>
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+            <h1 class="pt">{team ? "まだ誰も出していません" : "まだ地図に何もありません"}</h1>
+            <p class="sub">{team ? "聞いたことやノートを「出す」と、ここに並びます" : "聞いたことを追加すると、テーマごとに並びます"}</p>
+            {!team && <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
               <a class="btn pri" href="#/start">
                 追加する
               </a>
@@ -1014,7 +1065,7 @@ export function Home({ route }: { route: Route }) {
               >
                 貼り付ける
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       )}
@@ -1024,7 +1075,12 @@ export function Home({ route }: { route: Route }) {
         <div class="menu" role="menu" aria-label={cur.label} style={menuStyle} onClick={(e) => e.stopPropagation()}>
           <span class="hd" style="white-space:normal;max-width:300px">
             {cur.label}
-            {isConv(cur) && (
+            {team && (
+              <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:2px">
+                {cur.by}・{KIND_NAME[cur.kind]}・{md(cur.day)}
+              </span>
+            )}
+            {!team && isConv(cur) && (
               <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:2px">
                 {cur.ai} ・ {md(cur.day)}
                 {cur.merged > 0 ? ` ・ ${cur.merged + 1} つをまとめた` : ""}
@@ -1045,7 +1101,11 @@ export function Home({ route }: { route: Route }) {
               </span>
             )}
           </span>
-          {!isConv(cur) ? (
+          {team ? (
+            <a role="menuitem" class="an" href={`#/g/item/${idOf(cur.ref)}`}>
+              開く
+            </a>
+          ) : !isConv(cur) ? (
             <>
               <a role="menuitem" href={`#/page/${idOf(cur.ref)}`}>
                 開く
@@ -1083,7 +1143,7 @@ export function Home({ route }: { route: Route }) {
               </div>
             </>
           )}
-          <div class="sub3">
+          {!team && <div class="sub3">
             <button
               role="menuitem"
               type="button"
@@ -1126,7 +1186,7 @@ export function Home({ route }: { route: Route }) {
                 {cur.folded ? "ひらく" : "たたむ"}
               </button>
             )}
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1201,7 +1261,29 @@ export function Home({ route }: { route: Route }) {
       {/* 凡例：1行目は点、2行目は線（地図に出ている種類だけ） */}
       {!empty && (
         <div class="lg" role="group" aria-label="凡例" onClick={(e) => e.stopPropagation()}>
-          <div class="lr">
+          {team ? (
+            <div class="lr">
+              <span>
+                <i style="background:#26231E" />
+                ノート {c.notes}
+              </span>
+              <span>
+                <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
+                聞いたこと {c.convs}
+              </span>
+              <span>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M7 1L13 7L7 13L1 7Z" fill="#F6F3EC" stroke="#26231E" stroke-width="1.4" />
+                </svg>
+                設計図 {c.bps ?? 0}
+              </span>
+              {lineKeys.length > 0 && (
+                <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>
+                  線の見方
+                </button>
+              )}
+            </div>
+          ) : <div class="lr">
             <span>
               <i style="background:#26231E" />
               ノート {c.notes}
@@ -1240,7 +1322,7 @@ export function Home({ route }: { route: Route }) {
                 線の見方
               </button>
             )}
-          </div>
+          </div>}
           {lineKeys.length > 0 && (
             <div class={`lr l2${lgOpen ? " open" : ""}`}>
               {lineKeys.map((k) => (
@@ -1257,7 +1339,7 @@ export function Home({ route }: { route: Route }) {
       )}
 
       {/* 会話の追加 */}
-      <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />
+      {!team && <Importer open={impOpen} setOpen={setImpOpen} busy={busy} onPaste={doPaste} btn="impb" toList />}
 
       {dragging && (
         <div class="drop" aria-hidden="true">

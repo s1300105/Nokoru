@@ -331,11 +331,6 @@ html,body{margin:0}
 @media(max-width:620px){.s-group .gvs{grid-template-columns:1fr}}
 .side .ws span{white-space:nowrap}
 .s-group .gkn{margin-left:8px;vertical-align:2px}
-.s-group .glg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:#4A4539}
-.s-group .glg span{display:inline-flex;align-items:center;gap:6px}
-.s-group .gmap{max-height:min(68vh,720px);overflow:auto;border:1px solid #E4DFD3;border-radius:10px;background:#FBF9F4;touch-action:pan-x pan-y}
-.s-group .gmap svg{display:block}
-.s-group .gmap a:focus-visible circle{stroke:#A8432A}
 .s-group .gpath>li{flex-wrap:nowrap;align-items:flex-start}
 .s-group .gno{flex:none;width:26px;height:26px;border-radius:50%;background:#26231E;color:#F6F3EC;font-size:12px;font-weight:600;display:grid;place-items:center;margin-top:1px}
 .s-group .gnum{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}

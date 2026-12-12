@@ -176,7 +176,7 @@ export function Shelf() {
 export function Item({ route }: { route: Route }) {
   const id = Number(route.path[2]);
   const { data: d, err, load } = useLoad<Detail>(`/api/group/items/${id}`);
-  const up: [string, string] = ["#/g", "共有の棚"];
+  const up: [string, string] = ["#/g/shelf", "共有の棚"];
   if (err) return frame("見つかりません", <p class="err">{err}</p>, up);
   if (!d) return frame("", <Busy text="読み込んでいます" />, up);
   const row: Row = { ...d, conflicts: 0 };

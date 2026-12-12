@@ -15,7 +15,7 @@ import { Start } from "./screens/Start";
 import { Ask } from "./screens/Blueprint";
 import { Quiz } from "./screens/Quiz";
 import { Conflicts, Gaps, Item, Shelf } from "./screens/Group";
-import { Decisions, Path, TeamMap, TeamTest, TeamWeek } from "./screens/Group2";
+import { Decisions, Path, TeamTest, TeamWeek } from "./screens/Group2";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -31,8 +31,8 @@ const NAV: [string, string, string][] = [
 
 /** グループ（プロジェクト）のメニュー */
 const NAV_G: [string, string, string][] = [
-  ["g", "共有の棚", "#/g"],
-  ["g/map", "共有の地図", "#/g/map"],
+  ["g", "共有の地図", "#/g"],
+  ["g/shelf", "共有の棚", "#/g/shelf"],
   ["g/gaps", "チームの？", "#/g/gaps"],
   ["g/conflicts", "食い違い", "#/g/conflicts"],
   ["g/decisions", "決めたこと", "#/g/decisions"],
@@ -99,7 +99,7 @@ const SKIN: Record<string, string> = {
 
 function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: () => void }) {
   const group = at === "g";
-  const gAt = sub === "test" ? "g/path" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
+  const gAt = sub === "test" ? "g/path" : sub === "item" ? "g/shelf" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
   const on = (k: string) =>
     group ? k === gAt : k === at || (k === "notes" && at === "compare") || (k === "parts" && (at === "template" || at === "part"));
   return (
@@ -166,6 +166,8 @@ function App() {
   const [fb, setFb] = useState(false);
   const [thanks, setThanks] = useState(false);
   const at = route.path[0] ?? "";
+  // グループのホームは共有の地図（個人の地図と同じ見た目）
+  const teamHome = at === "g" && !["item", "shelf", "gaps", "conflicts", "decisions", "path", "test", "week"].includes(route.path[1] ?? "");
   // ノート作成の紙で開いている問いの設計図（サイドバーでは「問いの設計図」にいることにする）
   const [bpOpen, setBpOpen] = useState<number | null>(null);
   const navAt = at === "page" && bpOpen !== null && String(bpOpen) === route.path[1] ? "ask" : at;
@@ -216,20 +218,20 @@ function App() {
     case "g":
       screen = {
         item: <Item route={route} />,
-        map: <TeamMap />,
+        shelf: <Shelf />,
         gaps: <Gaps />,
         conflicts: <Conflicts />,
         decisions: <Decisions />,
         path: <Path />,
         test: <TeamTest route={route} />,
         week: <TeamWeek />,
-      }[route.path[1] ?? ""] ?? <Shelf />;
+      }[route.path[1] ?? ""] ?? <Home key="team" route={route} team />;
       break;
     default:
       screen = <Home route={route} />;
   }
   return (
-    <div class={`app s-${SKIN[at] ?? "home"}`}>
+    <div class={`app s-${teamHome ? "home" : (SKIN[at] ?? "home")}`}>
       <Side at={navAt} sub={route.path[1] ?? ""} onFeedback={() => setFb(true)} />
       <main class="main" style={at === "page" ? "height:100vh;min-height:600px" : undefined}>
         {screen}

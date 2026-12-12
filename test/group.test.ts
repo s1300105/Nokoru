@@ -129,8 +129,15 @@ describe("グループ：決めたこと・地図・はじめての人へ・テ�
 
     // 共有の地図：近い設計図は同じ円に、2人ぶん
     const m = group.teamMap(t.as("a"));
-    expect(m.clusters[0]!.members).toEqual(expect.arrayContaining(["Aさん", "Bさん"]));
-    expect(m.clusters[0]!.items.filter((x) => x.kind === "bp").length).toBe(2);
+    const t0 = m.themes.find((c) => c.members.length > 1)!;
+    expect(t0.members).toEqual(expect.arrayContaining(["Aさん", "Bさん"]));
+    const inT0 = m.nodes.filter((x) => x.theme === t0.id);
+    expect(inT0.filter((x) => x.kind === "bp").length).toBe(2);
+    // 点は円の中に置く
+    for (const n of m.nodes) {
+      const c = m.themes.find((x) => x.id === n.theme)!;
+      expect(Math.hypot(n.x - c.cx, n.y - c.cy)).toBeLessThanOrEqual(c.r);
+    }
 
     // はじめての人へ：ノートだけを番号つきで
     const path = group.newcomerPath(t.as("b"));

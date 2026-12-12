@@ -129,7 +129,7 @@ export function mapView(db: DB) {
  * 近い話題ほど近くに置くので、そのままだと円の真ん中に集まってしまうため。
  * 自分で動かした点（pinned）は動かさず、ほかの点のほうをよける。
  */
-function spread(nodes: MapNode[], circles: { id: number; cx: number; cy: number; r: number }[], pinned: Set<string>): void {
+export function spread(nodes: { ref: string; theme: number; x: number; y: number }[], circles: { id: number; cx: number; cy: number; r: number }[], pinned: Set<string>): void {
   const GAP = 34;
   for (const c of circles) {
     const ns = nodes.filter((n) => n.theme === c.id);
@@ -199,7 +199,7 @@ const radiusOf = (n: number) => Math.round(46 + 30 * Math.sqrt(n));
  * テーマの塊を並べる。自分で動かした円（at）はその位置に置き、ほかは大きいものから順に、重ならないよう渦巻き状に並べる。
  * 動かした円も、点が増えて大きくなり重なったときは、見せるときだけ押し離す。
  */
-function packCircles(themes: { id: number; name: string; n: number; at: { x: number; y: number } | null }[]) {
+export function packCircles(themes: { id: number; name: string; n: number; at: { x: number; y: number } | null }[]) {
   const out: { id: number; name: string; n: number; cx: number; cy: number; r: number }[] = [];
   for (const t of themes) if (t.at) out.push({ id: t.id, name: t.name, n: t.n, cx: t.at.x, cy: t.at.y, r: radiusOf(t.n) });
   for (let it = 0; it < 100; it++) {
