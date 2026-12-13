@@ -73,7 +73,7 @@ describe("テーマ分けを AI に頼む", () => {
     await sortByAi(f.llm, [{ name: "その他", examples: [] }, { name: "運動", examples: ["走る距離"] }], ["英単語の覚え方"], { single: true });
     expect(f.calls[0]!.req.user).toContain("- 運動（例：走る距離）");
     expect(f.calls[0]!.req.user).not.toContain("- その他");
-    expect(f.calls[0]!.req.user).toContain("「その他」に入れるのは、話題がはっきりしないものだけ");
+    expect(f.calls[0]!.req.user).toContain("「その他」に入れるのは、あいさつや雑談など、話題のないものだけ");
     // テーマが「その他」だけなら、まだないと伝える
     await sortByAi(f.llm, [{ name: "その他", examples: [] }], ["英単語の覚え方"], { single: true });
     expect(f.calls[1]!.req.user).toContain("すでにあるテーマ:\n（まだない）");
@@ -84,7 +84,7 @@ describe("テーマ分けを AI に頼む", () => {
     const got = await sortByAi(f.llm, [], ["NISAの枠", "読書の続け方", "医療費控除"], { single: true });
     expect([...got!]).toEqual([[0, "その他"], [1, "その他"], [2, "お金"]]);
     // 指示には、名前の付け方を例で示す（「新しいテーマ名」という言葉は、そのまま返されやすいので書かない）
-    expect(f.calls[0]!.req.system).toContain("例：お金、仕事、運動、家事");
+    expect(f.calls[0]!.req.system).toContain("例：お金、仕事、健康、家事、学習など");
     expect(f.calls[0]!.req.system).not.toContain("新しいテーマ名");
   });
 
@@ -182,7 +182,7 @@ describe("AI が決めたテーマに置く", () => {
     expect(await themesOf(base.db)).toEqual({ その他: 1 });
     expect(((await base.db.prepare("SELECT title FROM convs").get()) as { title: string }).title).toBe("題");
     const sys = f.calls.find((c) => c.kind === "name")!.req.system;
-    expect(sys).toContain("例：お金、仕事、運動、家事");
+    expect(sys).toContain("例：お金、仕事、健康、家事、学習など");
     expect(sys).not.toContain("新しいテーマ名");
     await base.backend.close();
   });

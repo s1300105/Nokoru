@@ -63,7 +63,7 @@ const themeName = (v: unknown): string => {
   return NOT_A_NAME.test(s.replace(/[（）()\s]/g, "")) ? "" : s;
 };
 /** 新しいテーマ名の付け方（会話1件のときも、まとめて分けるときも同じ広さにそろえる） */
-const NEW_THEME = "話題を表す6字以内の名詞を考えて付ける（例：お金、仕事、運動、家事。話題の広さも、このくらいにそろえる）";
+const NEW_THEME = "話題を表す6字以内の名詞を自分で決めて付ける（例：お金、仕事、健康、家事、学習など。例にない名前でもよい。話題の広さは、このくらいにそろえる）";
 
 export interface NameConvIn {
   /** 自分の発言は全文、AI の返答は短くした会話（個人情報は伏せ済み） */
@@ -80,7 +80,7 @@ export interface NameConvOut {
 
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
-  version: "name-conv/5",
+  version: "name-conv/6",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -88,7 +88,8 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     "会話を分けたり、評価したりはしません。",
     "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
     "- summary: 何を聞き、何がわかったかを1〜2文で。です・ます調。本人が読むので、「本人は」「ユーザーは」などの主語は書かない。",
-    `- theme: この会話のテーマ。既存のテーマに入るなら、その名前をそのまま書く。どれにも入らなければ、${NEW_THEME}。「その他」と書くのは、あいさつや雑談など、話題がはっきりしない会話だけ。`,
+    `- theme: この会話のテーマ。既存のテーマに入るなら、その名前をそのまま書く。どれにも入らなければ、${NEW_THEME}。`,
+    "  「その他」と書くのは、あいさつや雑談など、話題のない会話だけ。聞きたいことがはっきりしている会話は「その他」にしない。",
     "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
     "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
     "  助けにならないノートは入れない。",
@@ -168,7 +169,7 @@ export interface SortThemesOut {
  */
 export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
   id: "sort-themes",
-  version: "sort-themes/3",
+  version: "sort-themes/4",
   effort: "low",
   maxTokens: 6000,
   system: [
@@ -184,7 +185,7 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
       ...themeLines(i.themes),
       "",
       i.single
-        ? "新しいテーマは、1件だけでも作ってかまいません。「その他」に入れるのは、話題がはっきりしないものだけにしてください。"
+        ? "新しいテーマは、1件だけでも作ってかまいません。「その他」に入れるのは、あいさつや雑談など、話題のないものだけにしてください。"
         : "1件だけのために新しいテーマは作らず、「その他」に入れてください。話題がはっきりしないものも「その他」に入れてください。",
       "",
       "分けるもの:",
