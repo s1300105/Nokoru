@@ -164,7 +164,10 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   // はじめの1件のカード（出ているあいだ、地図はその分をよける）
   const [card, setCard] = useState<{ w: number; h: number } | null>(null);
   const moved = useRef(false);
-  const portrait = size.w < size.h * 0.85;
+  // 縦長の画面（スマホ）。下に凡例とボタンがある
+  const tall = size.w < size.h * 0.85;
+  // 縦長なら地図を縦に並べる。はじめの1件のカードが上に出ているあいだは、その下の空きの形で決める
+  const portrait = size.w < (size.h - (card && size.w - card.w < 420 ? card.h + 8 : 0)) * 0.85;
   const data = useMemo(() => {
     let d = raw && portrait ? flip(raw, team) : raw;
     const t0 = d && tHold ? d.themes.find((t) => t.id === tHold.id) : undefined;
@@ -248,7 +251,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     const y1 = Math.max(...d.themes.map((t) => t.cy + t.r)) + pad + 40;
     let w = (x1 - x0) / (1 - side);
     // 縦長の画面では、下の凡例とボタンの分だけ下をあける
-    const keep = portrait ? Math.min(0.3, 150 / size.h) : 0;
+    const keep = tall ? Math.min(0.3, 150 / size.h) : 0;
     // グループのホームでは、上のプロジェクトの切り替えの分だけ上をあける
     // 上の端にプロジェクトの切り替え・自分あてを置くので、その分あける
     const top = Math.max(Math.min(0.15, 60 / size.h), above);

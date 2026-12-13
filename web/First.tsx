@@ -13,6 +13,8 @@ export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: n
   const key = `firstDone:${MEMBER}`;
   const [gone, setGone] = useState(() => localStorage.getItem(key) === "1");
   const [busy, setBusy] = useState(false);
+  // 狭い画面では、要約を2行まで出す。押すと全部出す
+  const [all, setAll] = useState(false);
   const convs = data.nodes.filter((n) => n.kind === "conv");
   const id = !gone && data.counts.notes === 0 && convs.length ? Math.max(...convs.map((n) => Number(n.ref.slice(1)))) : 0;
   const [c, setC] = useState<{ id: number; title: string; summary: string } | null>(null);
@@ -57,7 +59,11 @@ export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: n
     <section class="first" aria-label="はじめの1件" ref={el}>
       <span class="first-k">はじめの1件</span>
       <b class="first-t">{c.title}</b>
-      {c.summary && <p class="first-s">{c.summary}</p>}
+      {c.summary && (
+        <p class={all ? "first-s all" : "first-s"} onClick={() => setAll((a) => !a)}>
+          {c.summary}
+        </p>
+      )}
       <div class="first-a">
         {busy ? (
           <Busy text="問いを作っています" />
