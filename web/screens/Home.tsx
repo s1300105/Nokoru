@@ -160,6 +160,8 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const [edge, setEdge] = useState<{ x: number; y: number; t: string; d: string; ends: string; c: string; dash?: string; mark?: Mark } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fitKey = useRef("");
+  // はじめの1件のカード（出ているあいだ、地図はその分をよける）
+  const [card, setCard] = useState<{ w: number; h: number } | null>(null);
   const moved = useRef(false);
   const portrait = size.w < size.h * 0.85;
   const data = useMemo(() => {
@@ -208,7 +210,10 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
   // テーマの並びが変わったら、全体が見えるように合わせる
   const fit = (d: MapData, force = false) => {
-    const key = `${portrait}|` + d.themes.map((t) => `${t.id}:${t.r}`).join(",");
+    // はじめの1件のカードが出ているあいだは、テーマの名前が隠れないよう、その分をあける。横に並ぶ広さなら左を、狭ければ上を
+    const side = card && size.w - card.w >= 420 ? Math.min(0.45, (card.w + 12) / size.w) : 0;
+    const above = card && !side ? Math.min(0.42, (card.h + 8) / size.h) : 0;
+    const key = `${portrait}|${side.toFixed(2)}|${above.toFixed(2)}|` + d.themes.map((t) => `${t.id}:${t.r}`).join(",");
     if (!force && key === fitKey.current && vb) return;
     fitKey.current = key;
     if (!d.themes.length) return;
@@ -217,22 +222,22 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     const x1 = Math.max(...d.themes.map((t) => t.cx + t.r)) + pad;
     const y0 = Math.min(...d.themes.map((t) => t.cy - t.r)) - pad - 10;
     const y1 = Math.max(...d.themes.map((t) => t.cy + t.r)) + pad + 40;
-    let w = x1 - x0;
+    let w = (x1 - x0) / (1 - side);
     // 縦長の画面では、下の凡例とボタンの分だけ下をあける
     const keep = portrait ? Math.min(0.3, 150 / size.h) : 0;
     // グループのホームでは、上のプロジェクトの切り替えの分だけ上をあける
     // 上の端にプロジェクトの切り替え・自分あてを置くので、その分あける
-    const top = Math.min(0.15, 60 / size.h);
+    const top = Math.max(Math.min(0.15, 60 / size.h), above);
     const use = 1 - keep - top;
     let h = (y1 - y0) / use;
     const aspect = size.w / size.h;
     if (w / h < aspect) w = h * aspect;
     else h = w / aspect;
-    setVb({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - (h * use) / 2 - h * top, w, h });
+    setVb({ x: (x0 + x1) / 2 - (w * (1 + side)) / 2, y: (y0 + y1) / 2 - (h * use) / 2 - h * top, w, h });
   };
   useEffect(() => {
     if (data) fit(data);
-  }, [data]);
+  }, [data, card?.w, card?.h]);
   // 画面の形が変わったら、横幅はそのまま縦を合わせる
   useEffect(() => {
     setVb((v) => (v ? { ...v, h: v.w / (size.w / size.h) } : v));
@@ -1384,7 +1389,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {/* グループ：プロジェクトの切り替え */}
       {team ? <ProjectSwitch /> : <ForMe />}
-      {!team && <FirstCard data={data} />}
+      {!team && <FirstCard data={data} onBox={setCard} />}
       {extOpen && <ExtGuide onClose={() => setExtOpen(false)} />}
 
       {/* 会話の追加 */}

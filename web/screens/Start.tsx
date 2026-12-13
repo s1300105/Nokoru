@@ -289,7 +289,7 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                {job.status === "done" ? "処理が終わりました" : job.status === "failed" ? "途中で止まりました" : "追加しています"}
+                {job.status === "done" ? "追加が終わりました" : job.status === "failed" ? "途中で止まりました" : "追加しています"}
               </h1>
               {job.status === "running" && (
                 <p class="sub" style="font-size: 14px">

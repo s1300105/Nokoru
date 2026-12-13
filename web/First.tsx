@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ME, MEMBER, type MapData } from "./api";
 import { ExtKey } from "./Login";
 import { go } from "./route";
@@ -7,8 +7,9 @@ import { Busy, Tip, toast } from "./ui";
 /**
  * はじめの1件：まだノートがない人のホームに、いちばん新しい聞いたことを出し、
  * その会話だけで「思い出せるか試す」へ進める。試すか「あとで」を押すと、もう出さない。
+ * onBox には、出ているあいだのカードの右端と下端（地図の左上から）を知らせる。地図がその分をよける。
  */
-export function FirstCard({ data }: { data: MapData }) {
+export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: number; h: number } | null) => void }) {
   const key = `firstDone:${MEMBER}`;
   const [gone, setGone] = useState(() => localStorage.getItem(key) === "1");
   const [busy, setBusy] = useState(false);
@@ -22,7 +23,21 @@ export function FirstCard({ data }: { data: MapData }) {
       .then(setC)
       .catch(() => {});
   }, [id]);
-  if (!id || !c || c.id !== id) return null;
+  const shown = !!id && c?.id === id;
+  const el = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const e = el.current;
+    if (!shown || !e || !onBox) return;
+    const tell = () => onBox({ w: e.offsetLeft + e.offsetWidth, h: e.offsetTop + e.offsetHeight });
+    tell();
+    const ro = new ResizeObserver(tell);
+    ro.observe(e);
+    return () => {
+      ro.disconnect();
+      onBox(null);
+    };
+  }, [shown]);
+  if (!shown || !c) return null;
   const done = () => {
     localStorage.setItem(key, "1");
     setGone(true);
@@ -39,7 +54,7 @@ export function FirstCard({ data }: { data: MapData }) {
     }
   };
   return (
-    <section class="first" aria-label="はじめの1件">
+    <section class="first" aria-label="はじめの1件" ref={el}>
       <span class="first-k">はじめの1件</span>
       <b class="first-t">{c.title}</b>
       {c.summary && <p class="first-s">{c.summary}</p>}
