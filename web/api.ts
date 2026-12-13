@@ -14,6 +14,8 @@ export interface Me {
   member: string;
   projects: number;
   extKey: boolean;
+  /** まだ誰も登録していない（最初の人は招待リンクなしで登録できる） */
+  open?: boolean;
 }
 /** 起動したときに読んだ、ログインしている人 */
 export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false };

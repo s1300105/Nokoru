@@ -34,6 +34,14 @@ beforeAll(async () => {
   });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }, 60_000);
+/** 最初の人（田中）が、最初のプロジェクトの招待リンクの印をもらう */
+async function inviteToken() {
+  const a = browser();
+  await a.call("POST", "/api/auth/login", { email: "t@example.com", password: "password-1" });
+  const pid = (await a.call("GET", "/api/projects")).json.projects[0].id as number;
+  return { pid, a, token: (await a.call("GET", `/api/projects/${pid}/invite`)).json.token as string };
+}
+
 afterAll(() => {
   server?.close();
   void ctx?.backend.close();
@@ -52,7 +60,8 @@ describe("ログイン", () => {
   it("ログインしていなければ 401。登録・ログイン・ログアウト", async () => {
     const b = browser();
     expect((await b.call("GET", "/api/state")).status).toBe(401);
-    expect((await b.call("GET", "/api/auth/me")).json).toMatchObject({ auth: true, user: null });
+    // まだ誰もいないので、招待リンクなしで登録できる
+    expect((await b.call("GET", "/api/auth/me")).json).toMatchObject({ auth: true, user: null, open: true });
     // 短いパスワード・おかしなメールは断る
     expect((await b.call("POST", "/api/auth/register", { name: "田中", email: "t@example.com", password: "short" })).json.error).toMatch(/8文字/);
     expect((await b.call("POST", "/api/auth/register", { name: "田中", email: "nope", password: "password-1" })).status).toBe(400);
@@ -65,6 +74,10 @@ describe("ログイン", () => {
     expect(r.setCookie).toMatch(/SameSite=Lax/i);
     expect((await b.call("GET", "/api/auth/me")).json).toMatchObject({ user: { name: "田中", email: "t@example.com" }, member: "a", projects: 1 });
     expect((await b.call("GET", "/api/state")).status).toBe(200);
+    expect((await browser().call("GET", "/api/auth/me")).json.open).toBe(false);
+    // 2人目からは、招待リンクからだけ
+    expect((await browser().call("POST", "/api/auth/register", { name: "x", email: "x@example.com", password: "password-x" })).json.error).toMatch(/招待リンクからだけ/);
+    expect((await browser().call("POST", "/api/auth/register", { name: "x", email: "x@example.com", password: "password-x", invite: "nope" })).json.error).toMatch(/使えません/);
     // 同じメールは2回登録できない
     expect((await browser().call("POST", "/api/auth/register", { name: "x", email: "t@example.com", password: "password-2" })).json.error).toMatch(/登録されています/);
 
@@ -77,22 +90,22 @@ describe("ログイン", () => {
 
   it("間違いが続くと、しばらく受け付けない", async () => {
     const b = browser();
-    await b.call("POST", "/api/auth/register", { name: "鈴木", email: "s@example.com", password: "password-s" });
+    const { token } = await inviteToken();
+    expect((await b.call("POST", "/api/auth/register", { name: "鈴木", email: "s@example.com", password: "password-s", invite: token })).status).toBe(200);
     for (let i = 0; i < 5; i++) await b.call("POST", "/api/auth/login", { email: "s@example.com", password: "nope-nope" });
     expect((await b.call("POST", "/api/auth/login", { email: "s@example.com", password: "password-s" })).json.error).toMatch(/10分/);
   });
 
   it("招待リンクで入ったプロジェクトだけ見える。個人のデータは人ごと", async () => {
-    const a = browser();
-    await a.call("POST", "/api/auth/login", { email: "t@example.com", password: "password-1" });
+    const { pid, a, token } = await inviteToken();
     const b = browser();
-    const rb = await b.call("POST", "/api/auth/register", { name: "佐藤", email: "sato@example.com", password: "password-b" });
+    // 招待リンクから登録しても、「入る」まではプロジェクトに入らない
+    const rb = await b.call("POST", "/api/auth/register", { name: "佐藤", email: "sato@example.com", password: "password-b", invite: token });
     expect(rb.json.member).toMatch(/^u\d+$/);
     // あとから来た人は、まだどのプロジェクトにも入っていない
     expect((await b.call("GET", "/api/projects")).json).toMatchObject({ projects: [], current: 0 });
     expect((await b.call("GET", "/api/group/shelf")).json.error).toMatch(/プロジェクト/);
     // 入っていないプロジェクトの招待リンクは作れない
-    const pid = (await a.call("GET", "/api/projects")).json.projects[0].id as number;
     expect((await b.call("GET", `/api/projects/${pid}/invite`)).json.error).toMatch(/入っていません/);
 
     // 個人のデータは分かれている

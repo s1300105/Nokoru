@@ -17,13 +17,16 @@ export function Login() {
   const [pass, setPass] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const join = location.hash.startsWith("#/join/");
+  // 招待リンクの印（#/join/<印>）。登録は招待リンクからだけ（最初の人だけはリンクなしで）
+  const invite = location.hash.startsWith("#/join/") ? decodeURIComponent(location.hash.slice(7).split(/[/?]/)[0] ?? "") : "";
+  const join = !!invite;
+  const canNew = join || !!ME.open;
   const send = async (e: Event) => {
     e.preventDefault();
     setErr("");
     setBusy(true);
     try {
-      const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass });
+      const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass, invite });
       localStorage.setItem("member", r.member);
       location.reload();
     } catch (x) {
@@ -40,15 +43,19 @@ export function Login() {
           </span>
           <span>Wakeline</span>
         </div>
-        {join && <p class="sub">招待されたプロジェクトに入るには、ログインしてください</p>}
-        <div class="sg login-t" role="tablist" aria-label="ログインか登録か">
-          <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => setMode("in")}>
-            ログイン
-          </button>
-          <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => setMode("new")}>
-            新しく登録
-          </button>
-        </div>
+        {join && <p class="sub">招待されたプロジェクトに入るには、ログインか登録をしてください</p>}
+        {canNew ? (
+          <div class="sg login-t" role="tablist" aria-label="ログインか登録か">
+            <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => setMode("in")}>
+              ログイン
+            </button>
+            <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => setMode("new")}>
+              新しく登録
+            </button>
+          </div>
+        ) : (
+          <p class="sub">登録は招待リンクからだけできます</p>
+        )}
         {mode === "new" && (
           <label class="shr-l">
             <span>名前</span>
@@ -188,7 +195,7 @@ export function InviteDialog({ project, name, onClose }: { project: number; name
         {d && (
           <>
             <input type="text" class="inv-l" readOnly value={link} aria-label="招待リンク" onFocus={(e) => e.currentTarget.select()} />
-            <p class="sub">このリンクを開いてログインした人が入れます</p>
+            <p class="sub">このリンクから登録・ログインした人が入れます</p>
             {d.members.length > 0 && <p class="inv-m">メンバー：{d.members.join("、")}</p>}
           </>
         )}

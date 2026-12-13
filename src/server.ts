@@ -147,7 +147,7 @@ export async function createApp(deps: AppDeps) {
   };
   app.get("/api/auth/me", async (_req, res) => {
     const u = als.getStore()?.user ?? null;
-    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false });
+    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false, open: !u && authOn && (await auth.noUsers(pdb)) });
   });
   app.post("/api/auth/register", async (req, res) => {
     needAuth();
