@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api, setProject, type Project } from "./api";
 import { InviteDialog } from "./Login";
 import { Tip, toast } from "./ui";
+import { t } from "./i18n";
 
 let nameP: Promise<string> | null = null;
 /** 今のプロジェクトの名前（共有の棚・出したものの画面の上に出す）。プロジェクトを切り替えると読み込み直すので、1回読めば足りる */
@@ -54,8 +55,8 @@ export function ProjectSwitch() {
   };
   return (
     <div class="pj" ref={box} onClick={(e) => e.stopPropagation()}>
-      <Tip text="プロジェクトを切り替える" down off={open}>
-        <button type="button" class="pjb" aria-haspopup="menu" aria-expanded={open} aria-label={`プロジェクト：${cur?.name ?? ""}（切り替える）`} onClick={() => setOpen(!open)}>
+      <Tip text={t("プロジェクトを切り替える")} down off={open}>
+        <button type="button" class="pjb" aria-haspopup="menu" aria-expanded={open} aria-label={t("プロジェクト：{0}（切り替える）", cur?.name ?? "")} onClick={() => setOpen(!open)}>
           <span class="pjn">{cur?.name}</span>
           <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
             <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -63,7 +64,7 @@ export function ProjectSwitch() {
         </button>
       </Tip>
       {open && (
-        <div class="menu pjm" role="menu" aria-label="プロジェクト">
+        <div class="menu pjm" role="menu" aria-label={t("プロジェクト")}>
           {data.projects.map((p) => (
             <button
               key={p.id}
@@ -86,7 +87,7 @@ export function ProjectSwitch() {
                 setInv(true);
               }}
             >
-              招待リンク
+              {t("招待リンク")}
             </button>
           )}
           {adding ? (
@@ -97,14 +98,14 @@ export function ProjectSwitch() {
                 void make();
               }}
             >
-              <input type="text" value={name} maxLength={40} placeholder="プロジェクトの名前" aria-label="プロジェクトの名前" ref={(el) => el?.focus()} onInput={(e) => setName(e.currentTarget.value)} />
+              <input type="text" value={name} maxLength={40} placeholder={t("プロジェクトの名前")} aria-label={t("プロジェクトの名前")} ref={(el) => el?.focus()} onInput={(e) => setName(e.currentTarget.value)} />
               <button type="submit" class="an" disabled={!name.trim()}>
-                作る
+                {t("作る")}
               </button>
             </form>
           ) : (
             <button type="button" role="menuitem" class="an" onClick={() => setAdding(true)}>
-              ＋ 新しいプロジェクト
+              {t("＋ 新しいプロジェクト")}
             </button>
           )}
         </div>

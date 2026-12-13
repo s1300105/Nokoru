@@ -1,5 +1,9 @@
 import { unzipSync } from "fflate";
 import { markFiller, type HideReason } from "./filler.js";
+import { t } from "../i18n.js";
+
+/** ファイルが読めなかったときの失敗。説明を画面にそのまま出せる */
+export class ParseError extends Error {}
 
 export interface RawTurn {
   role: "user" | "ai";
@@ -63,7 +67,7 @@ export function parsePaste(text: string, day: string): RawConv {
 export function parseShared(text: string, title: string, day: string): RawConv {
   const p = parsePaste(text, day);
   if (p.turns.some((t) => t.role === "ai")) return p;
-  const q = title.replace(/\s+/g, " ").trim().slice(0, 200) || "共有したもの";
+  const q = title.replace(/\s+/g, " ").trim().slice(0, 200) || t("共有したもの");
   return { ...p, turns: markFiller([{ role: "user", text: q }, { role: "ai", text: text.trim() }]) };
 }
 
@@ -83,7 +87,7 @@ export function parseFile(name: string, data: Uint8Array, today: string): Parsed
   if (data[0] === 0x50 && data[1] === 0x4b) {
     const files = unzipSync(data, { filter: (f) => /(^|\/)conversations\.json$/.test(f.name) });
     const entry = Object.values(files)[0];
-    if (!entry) throw new Error("ZIP の中に conversations.json が見つかりません。");
+    if (!entry) throw new ParseError(t("ZIP の中に conversations.json が見つかりません。"));
     json = JSON.parse(new TextDecoder().decode(entry));
   } else {
     const text = new TextDecoder().decode(data);
@@ -91,7 +95,7 @@ export function parseFile(name: string, data: Uint8Array, today: string): Parsed
       try {
         json = JSON.parse(text);
       } catch {
-        throw new Error("JSON として読めませんでした。");
+        throw new ParseError(t("JSON として読めませんでした。"));
       }
     } else {
       return { source: "paste", convs: [parsePaste(text, today)] };
@@ -104,7 +108,7 @@ export function parseFile(name: string, data: Uint8Array, today: string): Parsed
   if (list.some((c) => c && typeof c === "object" && "chat_messages" in c)) {
     return { source: "claude", convs: list.map(fromClaude).filter((c): c is RawConv => !!c) };
   }
-  throw new Error("ChatGPT か Claude のエクスポートの形ではないようです。");
+  throw new ParseError(t("ChatGPT か Claude のエクスポートの形ではないようです。"));
 }
 
 interface GptNode {

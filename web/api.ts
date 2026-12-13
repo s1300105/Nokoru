@@ -1,3 +1,4 @@
+import { LANG, t, type Lang } from "./i18n";
 /** 今のメンバー（ログインした人の個人のデータの名前。試しのデータでは A・B・C さん） */
 export const MEMBER = (() => {
   try {
@@ -14,9 +15,11 @@ export interface Me {
   member: string;
   projects: number;
   extKey: boolean;
+  /** その人が前に選んだ言語（ログインしていないときは null） */
+  lang: Lang | null;
 }
 /** 起動したときに読んだ、ログインしている人 */
-export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false };
+export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false, lang: null };
 export const setMe = (m: Me) => {
   ME = m;
 };
@@ -38,16 +41,17 @@ export interface Project {
   id: number;
   name: string;
 }
-/** サーバーに送る見出し（どのメンバーの個人のデータと、どのプロジェクトを使うか） */
+/** サーバーに送る見出し（どのメンバーの個人のデータと、どのプロジェクトを使うか。文言の言語） */
 export const headers = (json: boolean): Record<string, string> => ({
   "x-member": MEMBER,
+  "x-lang": LANG,
   ...(PROJECT ? { "x-project": PROJECT } : {}),
   ...(json ? { "Content-Type": "application/json" } : {}),
 });
 /** グループの中身へのリンク（今と違うプロジェクトなら、開いたときに切り替える） */
 export const itemHref = (id: number, project?: number) => `#/g/item/${id}${project && String(project) !== PROJECT ? `?p=${project}` : ""}`;
 
-/** サーバーとのやりとり。失敗したら、画面に出せる日本語の理由つきで投げる */
+/** サーバーとのやりとり。失敗したら、画面に出せる理由つきで投げる */
 async function call<T>(method: string, url: string, body?: unknown, raw?: Blob | ArrayBuffer): Promise<T> {
   let res: Response;
   try {
@@ -57,12 +61,12 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob |
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch {
-    throw new Error("Wakeline のサーバーにつながりません。起動しているか確かめてください。");
+    throw new Error(t("Wakeline のサーバーにつながりません。起動しているか確かめてください。"));
   }
   const data = await res.json().catch(() => null);
   // ログインが切れたら、読み込み直してログインの画面へ
   if (res.status === 401 && !url.startsWith("/api/auth/")) location.reload();
-  if (!res.ok) throw new Error((data && (data as { error?: string }).error) || `うまくいきませんでした（${res.status}）`);
+  if (!res.ok) throw new Error((data && (data as { error?: string }).error) || t("うまくいきませんでした（{0}）", res.status));
   return data as T;
 }
 
@@ -151,11 +155,15 @@ export interface Template {
   links: Link<number>[];
 }
 
-/** 日付の見せ方：今年は「12/04」、それより前は「2025/12/04」 */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** 日付の見せ方：今年は「12/04」、それより前は「2025/12/04」。英語では「Dec 4」「Dec 4, 2025」 */
 export function md(day: string): string {
   if (!/^\d{4}-\d{2}-\d{2}/.test(day)) return day;
+  const year = day.slice(0, 4);
+  const thisYear = year === String(new Date().getFullYear());
+  if (LANG === "en") return `${MONTHS[Number(day.slice(5, 7)) - 1] ?? ""} ${Number(day.slice(8, 10))}${thisYear ? "" : `, ${year}`}`;
   const d = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
-  return day.slice(0, 4) === String(new Date().getFullYear()) ? d : `${day.slice(0, 4)}/${d}`;
+  return thisYear ? d : `${year}/${d}`;
 }
 
 /** 使われ方の記録（この PC の中だけ） */

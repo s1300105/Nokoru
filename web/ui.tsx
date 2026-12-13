@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, type ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { styleOf, type CustomKind } from "./kinds";
+import { t } from "./i18n";
 
 /* ───── 知らせ（元に戻すつき） ───── */
 interface ToastMsg {
@@ -15,12 +16,12 @@ interface ToastMsg {
 let push: ((t: ToastMsg | null) => void) | null = null;
 let seq = 0;
 
-export function toast(text: string, undo?: () => void | Promise<void>, label = "元に戻す", stay = false): void {
+export function toast(text: string, undo?: () => void | Promise<void>, label = t("元に戻す"), stay = false): void {
   push?.({ id: ++seq, text, undo, label, stay });
 }
 
 export function Toaster() {
-  const [t, setT] = useState<ToastMsg | null>(null);
+  const [msg, setT] = useState<ToastMsg | null>(null);
   useEffect(() => {
     push = setT;
     return () => {
@@ -28,27 +29,27 @@ export function Toaster() {
     };
   }, []);
   useEffect(() => {
-    if (!t || t.stay) return;
-    const h = setTimeout(() => setT((cur) => (cur?.id === t.id ? null : cur)), t.undo ? 9000 : 3500);
+    if (!msg || msg.stay) return;
+    const h = setTimeout(() => setT((cur) => (cur?.id === msg.id ? null : cur)), msg.undo ? 9000 : 3500);
     return () => clearTimeout(h);
-  }, [t]);
-  if (!t) return null;
+  }, [msg]);
+  if (!msg) return null;
   return (
     <div class="toast" role="status">
-      <span>{t.text}</span>
-      {t.undo && (
+      <span>{msg.text}</span>
+      {msg.undo && (
         <button
           type="button"
           class="btn q undo"
           onClick={async () => {
             setT(null);
-            await t.undo!();
+            await msg.undo!();
           }}
         >
-          {t.label}
+          {msg.label}
         </button>
       )}
-      <button type="button" class="btn q" aria-label="閉じる" onClick={() => setT(null)}>
+      <button type="button" class="btn q" aria-label={t("閉じる")} onClick={() => setT(null)}>
         ×
       </button>
     </div>
@@ -93,7 +94,7 @@ export function Asker() {
         <p style="margin:0;font-size:15px;line-height:1.7;color:#1E1B17">{a.text}</p>
         <div class="dlg-acts">
           <button class="btn q" type="button" onClick={() => close(false)}>
-            やめる
+            {t("やめる")}
           </button>
           <button class="btn dng" type="button" autoFocus onClick={() => close(true)}>
             {a.ok}

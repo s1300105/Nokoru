@@ -1,0 +1,21 @@
+{
+  "name": { "message": "Wakeline に送る", "description": "拡張の名前。Wakeline の中の案内で、ツールバーのこの名前を押すように伝えている。" },
+  "description": { "message": "開いているAIとの会話を Wakeline の「AIに聞いたこと」に追加します。" },
+  "actionTitle": { "message": "Wakeline に送る（選んだ文だけでも送れます）" },
+  "optionsTitle": { "message": "Wakeline に送る：設定" },
+  "optBase": { "message": "送り先（Wakeline の「拡張を入れる」に出るアドレス）" },
+  "optKey": { "message": "鍵（同じ画面の「鍵を作る」で作る）" },
+  "optSave": { "message": "保存" },
+  "optSaved": { "message": "保存しました" },
+  "optHelp": { "message": "AI の会話のページで、ツールバーの「Wakeline に送る」を押すと追加されます。" },
+  "nothing": { "message": "送るものが見つかりません。送りたい文を選んでから押してください。" },
+  "sendFailed": { "message": "送れませんでした（$STATUS$）", "placeholders": { "status": { "content": "$1", "example": "500" } } },
+  "dup": { "message": "もう入っています" },
+  "extended": { "message": "続きを $COUNT$ 件足しました", "placeholders": { "count": { "content": "$1", "example": "2" } } },
+  "added": { "message": "追加しました" },
+  "done": { "message": "Wakeline：$MESSAGE$", "placeholders": { "message": { "content": "$1", "example": "追加しました" } } },
+  "failed": {
+    "message": "Wakeline：$MESSAGE$（設定の送り先と鍵を確かめてください）",
+    "placeholders": { "message": { "content": "$1", "example": "送れませんでした（500）" } }
+  }
+}

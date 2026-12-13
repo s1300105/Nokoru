@@ -6,12 +6,13 @@ import { nameThemes } from "../llm/tasks.js";
 import { UserError } from "../map.js";
 import { seal, unseal } from "../secret.js";
 import { repeatGroups } from "../analysis/repeats.js";
-import { HIDE_LABEL, markFiller, type HideReason } from "./filler.js";
+import { HIDE_REASONS, hideLabel, markFiller, type HideReason } from "./filler.js";
 import { fingerprint } from "./fingerprint.js";
 import { convEmbedText, importConv, type Ctx } from "./importer.js";
 import type { RawConv, RawTurn } from "./parse.js";
 import { sortByAi } from "./sort.js";
 import { OTHER, themeByName, themeCentroids, themeHints } from "./store.js";
+import { lang, t } from "../i18n.js";
 
 /**
  * はじめての取り込み。サーバーは一度に大きなものを受け取れず、返事のあとに処理を続けられないので、小分けにする。
@@ -36,7 +37,8 @@ interface Staged {
   progress?: { placed: number; masked: number; warning: string };
 }
 
-export const STEPS = ["聞いたことを読み込む", "相づちなどを隠し、個人情報を伏せる", "テーマに分けて、地図に置く", "つまずきと聞き直しを探す"];
+/** 進み具合の段の名前（その人の言語で） */
+const steps = () => [t("聞いたことを読み込む"), t("相づちなどを隠し、個人情報を伏せる"), t("テーマに分けて、地図に置く"), t("つまずきと聞き直しを探す")];
 
 async function save(db: DB, jobId: number, staged: Staged): Promise<void> {
   await db.prepare("UPDATE jobs SET staged = ?, updated_at = ? WHERE id = ?").run(seal(JSON.stringify(staged)).toString("base64"), nowIso(), jobId);
@@ -44,7 +46,7 @@ async function save(db: DB, jobId: number, staged: Staged): Promise<void> {
 
 async function load(db: DB, jobId: number): Promise<Staged> {
   const r = (await db.prepare("SELECT staged FROM jobs WHERE id = ?").get(jobId)) as { staged: string } | undefined;
-  if (!r) throw new UserError("追加の処理が見つかりません。");
+  if (!r) throw new UserError(t("追加の処理が見つかりません。"));
   return JSON.parse(unseal(Buffer.from(r.staged, "base64")));
 }
 
@@ -61,7 +63,7 @@ function sampleTitle(c: RawConv): string {
   return (c.title || c.turns.find((t) => t.role === "user")?.text || "").replace(/\s+/g, " ").slice(0, 40);
 }
 
-const HIDES = new Set<string>(Object.keys(HIDE_LABEL));
+const HIDES = new Set<string>(HIDE_REASONS);
 const SOURCES = new Set(["chatgpt", "claude"]);
 /** 画面がファイルから読んだ会話の出どころ（paste：テキストのファイル） */
 const CONV_SOURCES = new Set([...SOURCES, "paste"]);
@@ -97,12 +99,12 @@ export function cleanConv(v: unknown): RawConv | null {
  * 1回に送るのは、画面の側で数 MB までに分けてある。
  */
 export async function upload(db: DB, job: number | null, source: unknown, convs: unknown): Promise<{ id: number; received: number }> {
-  if (!Array.isArray(convs)) throw new UserError("送られた会話の形が違います。");
+  if (!Array.isArray(convs)) throw new UserError(t("送られた会話の形が違います。"));
   const now = nowIso();
   let id = job;
   if (id) {
     const j = (await db.prepare("SELECT status FROM jobs WHERE id = ?").get(id)) as { status: string } | undefined;
-    if (j?.status !== "uploading") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+    if (j?.status !== "uploading") throw new UserError(t("追加の処理が見つかりません。はじめからやり直してください。"));
   } else {
     await db.prepare("DELETE FROM jobs WHERE status IN ('uploading', 'staged')").run();
     const src = SOURCES.has(String(source)) ? String(source) : "chatgpt";
@@ -125,9 +127,9 @@ export async function upload(db: DB, job: number | null, source: unknown, convs:
 export async function stage(ctx: Ctx, jobId: number) {
   const { db, llm } = ctx;
   const j = (await db.prepare("SELECT status, source FROM jobs WHERE id = ?").get(jobId)) as { status: string; source: string } | undefined;
-  if (j?.status !== "uploading") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+  if (j?.status !== "uploading") throw new UserError(t("追加の処理が見つかりません。はじめからやり直してください。"));
   const all = await convsOf(db, jobId);
-  if (!all.size) throw new UserError("ファイルに会話が見つかりませんでした。");
+  if (!all.size) throw new UserError(t("ファイルに会話が見つかりませんでした。"));
   const days: string[] = [];
   const freshIdx: number[] = [];
   for (const [i, c] of all) {
@@ -181,7 +183,8 @@ export async function stage(ctx: Ctx, jobId: number) {
     ).map((c) => ({ idx: c.map((x) => freshIdx[rest[x]!]!) }));
     const big = clusters.filter((c) => c.idx.length >= 2);
     loose.push(...clusters.filter((c) => c.idx.length < 2).flatMap((c) => c.idx));
-    let names: string[] = big.map((c) => sampleTitle(all.get(c.idx[0]!)!).slice(0, 8));
+    // AI に名前を付けてもらえなかったときの仮の名前（最初の題の頭。英語は同じ中身に字数が要るので長めに取る）
+    let names: string[] = big.map((c) => sampleTitle(all.get(c.idx[0]!)!).slice(0, lang() === "en" ? 24 : 8));
     if (big.length) {
       try {
         names = (await llm.run(nameThemes, { groups: big.map((c) => c.idx.slice(0, 6).map((i) => sampleTitle(all.get(i)!))) })).names;
@@ -189,7 +192,7 @@ export async function stage(ctx: Ctx, jobId: number) {
         if (!(err instanceof LlmError)) throw err;
       }
     }
-    big.forEach((c, k) => made.push({ name: names[k] || `まとまり${k + 1}`, idx: c.idx }));
+    big.forEach((c, k) => made.push({ name: names[k] || t("まとまり{0}", k + 1), idx: c.idx }));
   }
   made.forEach((c, k) => {
     const same = groups.find((g) => g.name === c.name);
@@ -222,7 +225,7 @@ export async function jobView(db: DB, jobId: number) {
     status: j.status,
     source: j.source,
     step: j.step,
-    steps: STEPS,
+    steps: steps(),
     done: j.done,
     total: j.total,
     count: days.length,
@@ -239,7 +242,7 @@ export async function jobView(db: DB, jobId: number) {
 export async function start(ctx: Ctx, jobId: number, options: { keys: string[]; period: string; mask: boolean }) {
   const { db } = ctx;
   const j = (await db.prepare("SELECT status FROM jobs WHERE id = ?").get(jobId)) as { status: string } | undefined;
-  if (j?.status !== "staged") throw new UserError("追加の処理が見つかりません。はじめからやり直してください。");
+  if (j?.status !== "staged") throw new UserError(t("追加の処理が見つかりません。はじめからやり直してください。"));
   const st = await load(db, jobId);
   st.options = options;
   st.progress = { placed: 0, masked: 0, warning: "" };
@@ -337,10 +340,10 @@ async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr:
   const inTheme = top?.themeId
     ? Number(((await db.prepare("SELECT COUNT(*) n FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL").get(top.themeId)) as { n: number }).n)
     : 0;
-  const same = (title: string, n: number) => `「${title}」と、ほぼ同じことを ${n} 回聞いています`;
+  const same = (title: string, n: number) => t("「{0}」と、ほぼ同じことを {1} 回聞いています", title, n);
   return {
     placed: pr.placed,
-    hidden: Object.entries(reasons).map(([k, n]) => ({ name: HIDE_LABEL[k as HideReason], n })),
+    hidden: Object.entries(reasons).map(([k, n]) => ({ name: hideLabel(k as HideReason), n })),
     hiddenTotal: Object.values(reasons).reduce((a, b) => a + (b ?? 0), 0),
     masked: pr.masked,
     mask,
@@ -353,16 +356,16 @@ async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr:
       ...(firstConv && top
         ? [
             {
-              kind: "聞き直し",
+              kind: t("聞き直し"),
               text:
                 topTheme && topTheme !== OTHER
-                  ? `「${topTheme}」で ${inTheme} 回聞き、そのうち ${top.items.length} 回はほぼ同じことを聞いています`
+                  ? t("「{0}」で {1} 回聞き、そのうち {2} 回はほぼ同じことを聞いています", topTheme, inTheme, top.items.length)
                   : same(firstConv.title, top.items.length),
               to: "#/quiz",
             },
           ]
         : []),
-      ...groups.slice(1, 3).map((g) => ({ kind: "聞き直し", text: same(g.items[g.items.length - 1]!.title, g.items.length), to: "#/quiz" })),
+      ...groups.slice(1, 3).map((g) => ({ kind: t("聞き直し"), text: same(g.items[g.items.length - 1]!.title, g.items.length), to: "#/quiz" })),
     ],
   };
 }

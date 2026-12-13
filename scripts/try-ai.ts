@@ -13,6 +13,7 @@ import { config, ROOT, today } from "../src/config.js";
 import { parseFile, parsePaste, type RawConv } from "../src/convs/parse.js";
 import { maskPii } from "../src/convs/pii.js";
 import { convForAi } from "../src/convs/store.js";
+import { setDefaultLang } from "../src/lang.js";
 import { createLlm } from "../src/llm/index.js";
 import { AnthropicProvider } from "../src/llm/anthropic.js";
 import { gradeAnswer, makeQuiz, nameConv, nameThemes, relate, sortThemes, type Task } from "../src/llm/tasks.js";
@@ -20,6 +21,8 @@ import type { LlmProvider } from "../src/llm/types.js";
 import { SAMPLE } from "./make-sample.js";
 
 const mock = process.argv.includes("--mock");
+// 材料が日本語なので、AI への指示も日本語のものを使う（--en を付けると、英語の指示で試す）
+setDefaultLang(process.argv.includes("--en") ? "en" : "ja");
 
 /** 100 万トークンあたりの料金（ドル）。2026 年 12 月の Anthropic の資料の値 */
 const PRICE: Record<string, { input: number; output: number }> = {

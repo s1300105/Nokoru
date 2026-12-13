@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { go } from "./route";
 import { toast } from "./ui";
+import { t } from "./i18n";
 
 /**
  * まとめて追加の進み具合。サーバーは返事のあとに処理を続けられないので、画面が様子を聞きに行くたびに少し進む。
@@ -65,8 +66,8 @@ async function tick(w: Watch): Promise<void> {
   for (const f of ends) f();
   // 追加の画面を見ていないときに終わったら、知らせる（席を外していても気づけるよう、押すまで出しておく）
   if (w.subs.size) return;
-  if (j.status === "done") toast(`追加が終わりました（${j.result?.placed ?? j.done} 件）`, () => go(`#/start?job=${w.id}&r`), "結果を見る", true);
-  else if (j.status === "failed") toast("追加が途中で止まりました", () => go(`#/start?job=${w.id}`), "確かめる", true);
+  if (j.status === "done") toast(t("追加が終わりました（{0} 件）", j.result?.placed ?? j.done), () => go(`#/start?job=${w.id}&r`), t("結果を見る"), true);
+  else if (j.status === "failed") toast(t("追加が途中で止まりました"), () => go(`#/start?job=${w.id}`), t("確かめる"), true);
 }
 
 function begin(id: number): Watch {

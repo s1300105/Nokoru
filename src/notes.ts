@@ -5,11 +5,13 @@ import { nearestTheme, OTHER, placeIn, ref, themeByName, themeHints } from "./co
 import type { DB } from "./db.js";
 import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import { LlmError } from "./llm/index.js";
-import { relate } from "./llm/tasks.js";
+import { relate, versionOf } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { UserError } from "./map.js";
+import { sameWord, t } from "./i18n.js";
 
-export const KIND_NAME: Record<string, string> = {
+/** 部品の種類の名前（日本語）。出すときは kindLabel で、その人の言語にする */
+const KIND_NAME: Record<string, string> = {
   goal: "ゴール",
   reason: "理由",
   basis: "根拠",
@@ -24,6 +26,9 @@ export const KIND_NAME: Record<string, string> = {
   gap: "まだ分からない",
   ans: "答え",
 };
+const kindLabel = (kind: string): string | undefined => (KIND_NAME[kind] ? t(KIND_NAME[kind]!) : undefined);
+/** 出したときの写しに残っている部品の名前を、見る人の言語にする（最初からある部品の名前だけ。自分で付けた名前はそのまま） */
+export const kindNameNow = (kind: string, name: string): string => (KIND_NAME[kind] && sameWord(KIND_NAME[kind]!, name) ? t(KIND_NAME[kind]!) : name);
 
 /** 線の種類。dir は向き（'' なし、'>' a→b、'<' b→a、'<>' 両向き）、dash は点線、label は線の上の言葉 */
 export interface LinkStyle {
@@ -138,16 +143,17 @@ export interface NoteIn {
 
 export async function kindName(db: DB, kind: string, label = ""): Promise<string> {
   if (label) return label;
-  if (KIND_NAME[kind]) return KIND_NAME[kind]!;
+  const fixed = kindLabel(kind);
+  if (fixed) return fixed;
   const m = /^u(\d+)$/.exec(kind);
-  if (m) return ((await db.prepare("SELECT name FROM custom_kinds WHERE id = ?").get(Number(m[1]))) as { name: string } | undefined)?.name ?? "部品";
-  return "部品";
+  if (m) return ((await db.prepare("SELECT name FROM custom_kinds WHERE id = ?").get(Number(m[1]))) as { name: string } | undefined)?.name ?? t("部品");
+  return t("部品");
 }
 
 /** 部品の名前の引き方（自分で作った部品の名前をまとめて読んでおく） */
 export async function kindNamer(db: DB): Promise<(kind: string, label?: string) => string> {
   const custom = new Map(((await db.prepare("SELECT id, name FROM custom_kinds").all()) as { id: number; name: string }[]).map((k) => [`u${k.id}`, k.name]));
-  return (kind, label = "") => label || KIND_NAME[kind] || custom.get(kind) || "部品";
+  return (kind, label = "") => label || kindLabel(kind) || custom.get(kind) || t("部品");
 }
 
 export async function createNote(db: DB, day: string, init: Partial<NoteIn> = {}): Promise<number> {
@@ -165,7 +171,7 @@ export async function createNote(db: DB, day: string, init: Partial<NoteIn> = {}
 
 export async function updateNote(db: DB, id: number, n: NoteIn): Promise<void> {
   const exists = await db.prepare("SELECT id FROM notes WHERE id = ?").get(id);
-  if (!exists) throw new UserError("ノートが見つかりません。");
+  if (!exists) throw new UserError(t("ノートが見つかりません。"));
   await db.tx(async () => {
     // 中身が変わらない部品は、埋め込みをそのまま残す
     const old = new Map(
@@ -244,7 +250,7 @@ async function sourcesOf(db: DB, ids: number[]): Promise<Map<number, Source[]>> 
     )
     .all(...ids)) as { note_id: number; conv_id: number; id: number | null; title: string; ai: string; day: string }[];
   for (const r of rows)
-    out.get(r.note_id)!.push(r.id ? { id: r.id, title: r.title, ai: r.ai, day: r.day, deleted: false } : { id: r.conv_id, title: "元の聞いたことは削除済み", ai: "", day: "", deleted: true });
+    out.get(r.note_id)!.push(r.id ? { id: r.id, title: r.title, ai: r.ai, day: r.day, deleted: false } : { id: r.conv_id, title: t("元の聞いたことは削除済み"), ai: "", day: "", deleted: true });
   return out;
 }
 
@@ -277,8 +283,8 @@ export async function noteFullText(db: DB, id: number): Promise<string> {
 export async function saveNote(ctx: Ctx, id: number) {
   const { db, llm } = ctx;
   const note = await getNote(db, id);
-  if (!note) throw new UserError("ノートが見つかりません。");
-  if (!note.title.trim() && !note.parts.some((p) => p.text.trim())) throw new UserError("書いてから保存してください。");
+  if (!note) throw new UserError(t("ノートが見つかりません。"));
+  if (!note.title.trim() && !note.parts.some((p) => p.text.trim())) throw new UserError(t("書いてから保存してください。"));
   const first = note.status !== "saved";
   const e = embedder();
   const textParts = note.parts.filter((p) => p.text.trim());
@@ -300,7 +306,7 @@ export async function saveNote(ctx: Ctx, id: number) {
   const day = first ? ctx.today : note.day;
   // 元の聞いたことがないノートのテーマは、AI に選んでもらう（データベースの処理の外で頼む）
   const place = first || !note.theme;
-  const picked = place && !src?.theme_id ? (await sortByAi(llm, await themeHints(db), [[note.title, textParts[0]?.text ?? ""].filter((t) => t.trim()).join("：")], { single: true }))?.get(0) : undefined;
+  const picked = place && !src?.theme_id ? (await sortByAi(llm, await themeHints(db), [[note.title, textParts[0]?.text ?? ""].filter((t) => t.trim()).join(t("："))], { single: true }))?.get(0) : undefined;
 
   await db.tx(async () => {
     let themeId = note.theme;
@@ -344,11 +350,11 @@ export async function saveNote(ctx: Ctx, id: number) {
           .prepare(
             "INSERT INTO note_rels(a, b, kind, score, method, model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET kind = excluded.kind, score = excluded.score, method = excluded.method, model = excluded.model, prompt_version = excluded.prompt_version",
           )
-          .run(id, r.id, r.kind, score.get(r.id)!, "embedding+llm", llm.modelFor(relate as never), relate.version);
+          .run(id, r.id, r.kind, score.get(r.id)!, "embedding+llm", llm.modelFor(relate as never), versionOf(relate));
       }
     } catch (err) {
       if (!(err instanceof LlmError)) throw err;
-      warning = `ほかのノートとのつながりは、あとで作ります（${err.message}）`;
+      warning = t("ほかのノートとのつながりは、あとで作ります（{0}）", err.message);
     }
   }
   await logReaction(db, { stype: "note", target: ref("n", id), reaction: first ? "saved" : "resaved" });
@@ -385,7 +391,7 @@ export async function listNotes(db: DB, q = "", drafts = false) {
       const parts = partsOf.get(n.id) ?? [];
       return {
         id: n.id,
-        title: n.title || "（題なし）",
+        title: n.title || t("（題なし）"),
         day: n.day,
         theme: n.theme_id ? themes.get(n.theme_id) ?? "" : "",
         sum: (parts.find((p) => p.kind === "sum") ?? parts[0])?.text ?? "",

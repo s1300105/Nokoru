@@ -2,6 +2,7 @@
  * 試し用の会話（ChatGPT のエクスポートと同じ形）を作る。
  *   npx tsx scripts/make-sample.ts
  * → public/samples/chatgpt-export.json（「サンプルで試す」と npm run demo が使う）
+ * → public/samples/chatgpt-export.en.json（英語の画面の「サンプルで試す」が使う。中身は sample-en.ts）
  *
  * 中身は作り話です。テーマは 日経株価・仕事・運動・家事。
  * 同じことを別の会話で聞き直しているところをわざと入れてあります。
@@ -12,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "../src/config.js";
 
 type T = [role: "u" | "a", text: string, regen?: string];
-interface C {
+export interface C {
   title: string;
   theme: string;
   /** いちばん新しい会話から何日前か */
@@ -234,10 +235,10 @@ export const SAMPLE: C[] = [
 ];
 
 /** ChatGPT のエクスポートの形（conversations.json）にする */
-export function toChatGptExport(latest: Date) {
+export function toChatGptExport(latest: Date, sample: C[] = SAMPLE) {
   let n = 0;
   const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
-  return SAMPLE.map((c) => {
+  return sample.map((c) => {
     const t0 = latest.getTime() / 1000 - c.d * 86400;
     const mapping: Record<string, unknown> = {};
     const root = id();
@@ -273,8 +274,12 @@ export function toChatGptExport(latest: Date) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const out = path.join(ROOT, "public", "samples", "chatgpt-export.json");
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, JSON.stringify(toChatGptExport(new Date("2026-12-01T12:00:00Z")), null, 1));
-  console.log(`書き出しました: ${path.relative(ROOT, out)}（${SAMPLE.length} 件）`);
+  const { SAMPLE_EN } = await import("./sample-en.js");
+  const dir = path.join(ROOT, "public", "samples");
+  mkdirSync(dir, { recursive: true });
+  for (const [name, sample] of [["chatgpt-export.json", SAMPLE], ["chatgpt-export.en.json", SAMPLE_EN]] as const) {
+    const out = path.join(dir, name);
+    writeFileSync(out, JSON.stringify(toChatGptExport(new Date("2026-12-01T12:00:00Z"), sample), null, 1));
+    console.log(`書き出しました: ${path.relative(ROOT, out)}（${sample.length} 件）`);
+  }
 }

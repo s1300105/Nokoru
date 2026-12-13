@@ -1,0 +1,21 @@
+{
+  "name": { "message": "Send to Wakeline", "description": "Name of the extension. The guide inside Wakeline tells people to press this name in the toolbar." },
+  "description": { "message": "Adds the AI chat you have open to “AI chats” in Wakeline." },
+  "actionTitle": { "message": "Send to Wakeline (you can also send only the text you selected)" },
+  "optionsTitle": { "message": "Send to Wakeline: Settings" },
+  "optBase": { "message": "Wakeline URL (shown under “Install extension” in Wakeline)" },
+  "optKey": { "message": "Key (create it with “Create key” on the same screen)" },
+  "optSave": { "message": "Save" },
+  "optSaved": { "message": "Saved" },
+  "optHelp": { "message": "On an AI chat page, press “Send to Wakeline” in the toolbar to add the chat." },
+  "nothing": { "message": "Nothing to send was found. Select the text you want to send, then press the button." },
+  "sendFailed": { "message": "Couldn't send ($STATUS$)", "placeholders": { "status": { "content": "$1", "example": "500" } } },
+  "dup": { "message": "Already added" },
+  "extended": { "message": "New messages added: $COUNT$", "placeholders": { "count": { "content": "$1", "example": "2" } } },
+  "added": { "message": "Added" },
+  "done": { "message": "Wakeline: $MESSAGE$", "placeholders": { "message": { "content": "$1", "example": "Added" } } },
+  "failed": {
+    "message": "Wakeline: $MESSAGE$ (check the Wakeline URL and the key in the settings)",
+    "placeholders": { "message": { "content": "$1", "example": "Couldn't send (500)" } }
+  }
+}

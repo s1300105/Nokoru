@@ -10,6 +10,7 @@ import { ForMe } from "../Mine";
 import { ProjectSwitch } from "../Projects";
 import { go, type Route } from "../route";
 import { ask as confirmAsk, Busy, Tip, toast } from "../ui";
+import { t, themeNames, tk } from "../i18n";
 
 /**
  * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
@@ -51,8 +52,6 @@ const overlaps = (x: number, y: number, r: number, others: Circle[]) => others.s
  */
 type Mark = "check" | "eq";
 const REL_MARK: Record<string, Mark> = { 解決の手がかり: "check", 似たまとめ: "eq" };
-/** 凡例では短く出す（カーソルで元の名前） */
-const LINE_SHORT: Record<string, string> = { 解決の手がかり: "答えになりそう", 似たまとめ: "似ている", ノートの元の聞いたこと: "ノートの元" };
 
 /** 印の記号（10×10 の中に線で描く。文字は使わない） */
 function markPaths(m: Mark, c: string) {
@@ -80,27 +79,27 @@ function Swatch({ c, dash, mark, w = 2 }: { c: string; dash?: string; mark?: Mar
 
 /** 線を押したときに出す意味（サーバーの関係の決め方と同じ言い方） */
 const REL_DESC: Record<string, string> = {
-  解決の手がかり: "一方の疑問に、もう一方が答えています",
-  似たまとめ: "同じ結論や見方のノートです",
+  解決の手がかり: t("一方の疑問に、もう一方が答えています"),
+  似たまとめ: t("同じ結論や見方のノートです"),
 };
 const AN_DESC: Record<string, string> = {
-  答えになりそう: "一方の疑問に、もう一方が答えていそうです",
-  似ている: "同じ結論や見方です",
+  答えになりそう: t("一方の疑問に、もう一方が答えていそうです"),
+  似ている: t("同じ結論や見方です"),
 };
 const CLUE_DESC: Record<string, string> = {
-  前提: "先に知っておくと、この聞いたことが分かりやすくなるノートです",
-  似た例: "同じ形の具体例が書いてあるノートです",
-  似た考え: "同じ結論や見方のノートです",
-  近い話題: "話題が近いノートです",
+  前提: t("先に知っておくと、この聞いたことが分かりやすくなるノートです"),
+  似た例: t("同じ形の具体例が書いてあるノートです"),
+  似た考え: t("同じ結論や見方のノートです"),
+  近い話題: t("話題が近いノートです"),
 };
 /** グループの地図の線（出したものどうし） */
 const TEAM_REL: Record<string, { label: string; d: string; c: string; dash?: string }> = {
-  answer: { label: "まとめた", d: "一方をもとに、もう一方のノートを書きました", c: "#8E887C" },
-  add: { label: "補足", d: "一方に、もう一方が付け足しています", c: "#3E8A4C" },
-  against: { label: "反対", d: "一方に、もう一方が違う意見を出しています", c: "#B8432F" },
-  ask: { label: "質問", d: "一方に、もう一方が質問しています", c: "#2D6CB0", dash: "4 3" },
+  answer: { label: t("まとめた"), d: t("一方をもとに、もう一方のノートを書きました"), c: "#8E887C" },
+  add: { label: t("補足"), d: t("一方に、もう一方が付け足しています"), c: "#3E8A4C" },
+  against: { label: t("反対"), d: t("一方に、もう一方が違う意見を出しています"), c: "#B8432F" },
+  ask: { label: t("質問"), d: t("一方に、もう一方が質問しています"), c: "#2D6CB0", dash: "4 3" },
 };
-const KIND_NAME: Record<MapNode["kind"], string> = { conv: "聞いたこと", note: "ノート" };
+const KIND_NAME: Record<MapNode["kind"], string> = { conv: t("聞いたこと"), note: t("ノート") };
 /** グループの地図のデータに、個人の地図にしかない項目を足す */
 const fillTeam = (d: MapData): MapData => ({
   ...d,
@@ -187,7 +186,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const unflip = (p: { x: number; y: number }) => (portrait ? { x: p.y, y: p.x } : { x: p.x, y: p.y });
 
   const load = async () => {
-    const d = team ? fillTeam(await api.get<MapData>("/api/group/map")) : await api.get<MapData>("/api/map");
+    const got = team ? fillTeam(await api.get<MapData>("/api/group/map")) : await api.get<MapData>("/api/map");
+    // 「その他」は、出す言葉にしておく（テーマは番号で扱うので、名前は表示にだけ使う）
+    const d = { ...got, themes: themeNames(got.themes) };
     setData(d);
     return d;
   };
@@ -407,11 +408,11 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       if (!td.on) return;
       if (e.type === "pointercancel") return setTHold(null);
       const p = themeAt(td, e);
-      const t = data?.themes.find((c) => c.id === td.id);
+      const th = data?.themes.find((c) => c.id === td.id);
       // 落とした位置でほかの円と重なっていたら、元の位置に戻して知らせる
-      if (!t || overlaps(p.x, p.y, t.r, data!.themes.filter((c) => c.id !== td.id))) {
+      if (!th || overlaps(p.x, p.y, th.r, data!.themes.filter((c) => c.id !== td.id))) {
         setTHold(null);
-        if (t) toast("ほかのテーマと重なるので、元の位置に戻しました");
+        if (th) toast(t("ほかのテーマと重なるので、元の位置に戻しました"));
         return;
       }
       setTHold({ id: td.id, cx: p.x, cy: p.y });
@@ -516,16 +517,16 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     act(async () => {
       const id = idOf(n.ref);
       const conv = isConv(n);
-      let more = "中身も消えます。ノートは残ります。";
+      let more = t("中身も消えます。ノートは残ります。");
       if (!conv) {
         const ss = await api.get<{ kind: string; src: number }[]>("/api/me/shares").catch(() => []);
-        more = "元に戻せません。" + (ss.some((s) => s.kind === "note" && s.src === id) ? " グループに出した写しは残ります。" : "");
+        more = t("元に戻せません。") + (ss.some((s) => s.kind === "note" && s.src === id) ? t(" グループに出した写しは残ります。") : "");
       }
-      if (!(await confirmAsk(`「${n.label || "題なし"}」を削除しますか？ ${more}`, "削除"))) return;
+      if (!(await confirmAsk(t("「{0}」を削除しますか？ {1}", n.label || t("題なし"), more), t("削除")))) return;
       await api.del(conv ? `/api/convs/${id}` : `/api/notes/${id}`);
       closeAll();
       await load();
-      toast(conv ? "聞いたことを削除しました" : "ノートを削除しました");
+      toast(conv ? t("聞いたことを削除しました") : t("ノートを削除しました"));
     });
   const undoOp = (op: number | null, after?: () => void) =>
     op
@@ -561,19 +562,19 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       setMAsk({ from: r, to: m.ref });
       return;
     }
-    const t = data?.themes.find((c) => Math.hypot(x - c.cx, y - c.cy) <= c.r);
-    if (!n || !t) {
+    const th = data?.themes.find((c) => Math.hypot(x - c.cx, y - c.cy) <= c.r);
+    if (!n || !th) {
       setHold(null);
-      if (n) toast("テーマの円の中に置いてください");
+      if (n) toast(t("テーマの円の中に置いてください"));
       return;
     }
     // 縁にかかったら、少し内側へ寄せる
-    const lim = t.r * 0.8;
-    const d = Math.hypot(x - t.cx, y - t.cy);
-    const p = d > lim ? { x: t.cx + ((x - t.cx) * lim) / d, y: t.cy + ((y - t.cy) * lim) / d } : { x, y };
+    const lim = th.r * 0.8;
+    const d = Math.hypot(x - th.cx, y - th.cy);
+    const p = d > lim ? { x: th.cx + ((x - th.cx) * lim) / d, y: th.cy + ((y - th.cy) * lim) / d } : { x, y };
     setHold({ ref: r, ...p });
-    if (t.id !== n.theme) {
-      setAsk({ ref: r, theme: t.id });
+    if (th.id !== n.theme) {
+      setAsk({ ref: r, theme: th.id });
       return;
     }
     try {
@@ -597,7 +598,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     try {
       const { op } = await api.post<{ op: number }>("/api/map/merge", { from, to });
       await load();
-      toast("まとめました", undoOp(op));
+      toast(t("まとめました"), undoOp(op));
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -611,7 +612,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     try {
       const { op } = await api.post<{ op: number }>("/api/map/theme", { ref: ask.ref, theme: ask.theme, ...unflip(hold) });
       await load();
-      toast(`「${short(to.name, 14)}」に移しました`, undoOp(op));
+      toast(t("「{0}」に移しました", short(to.name, 14)), undoOp(op));
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -632,7 +633,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         await load();
         // つないだら、ふつうの表示に戻す（選んだままだと、関係のない点が薄いまま残る）
         closeAll();
-        toast(`「${short(n.label, 14)}」を親にしました`, undoOp(op));
+        toast(t("「{0}」を親にしました", short(n.label, 14)), undoOp(op));
       } catch (e) {
         toast((e as Error).message);
       }
@@ -691,8 +692,8 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     setMenu(true);
     setMode("");
     ring(r.ref);
-    if (r.status === "duplicate") toast("これはもう追加してあります");
-    else toast(r.warning ? `聞いたことを地図に置きました（${r.warning}）` : "聞いたことを地図に置きました", undoOp(r.op));
+    if (r.status === "duplicate") toast(t("これはもう追加してあります"));
+    else toast(r.warning ? t("聞いたことを地図に置きました（{0}）", r.warning) : t("聞いたことを地図に置きました"), undoOp(r.op));
   };
 
   const doPaste = async (text: string) => {
@@ -756,7 +757,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   // 線
   type Tip = { t: string; d: string; ends: string };
   type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip; mark?: Mark };
-  const both = (a: MapNode, b: MapNode) => `「${short(a.label, 14)}」と「${short(b.label, 14)}」`;
+  const both = (a: MapNode, b: MapNode) => t("「{0}」と「{1}」", short(a.label, 14), short(b.label, 14));
   // 地図に引く関係の線：両はしが出ていて、親子でないもの（親子はくさびで出す）。凡例もここから作る
   const relsDrawn = data.rels.filter((e) => g.shownSet.has(e.a) && g.shownSet.has(e.b) && g.parOf(e.a) !== e.b && g.parOf(e.b) !== e.a);
   const sourcesDrawn = data.sources.filter((s) => g.shownSet.has(s.note) && g.shownSet.has(s.conv));
@@ -772,7 +773,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         c: REL[r.g],
         w: 1 + r.s * 4,
         op: 0.35 + r.s * 0.6,
-        tip: { t: `分析：${r.g}`, d: `${AN_DESC[r.g] ?? ""}（線が太いほど強い）`, ends: both(cur, n) },
+        tip: { t: t("分析：{0}", tk(r.g)), d: t("{0}（線が太いほど強い）", AN_DESC[r.g] ?? ""), ends: both(cur, n) },
       });
     }
   } else if (!anOn) {
@@ -793,19 +794,19 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         w: 1.5,
         mark: REL_MARK[e.kind],
         op: hp ? 0.12 : 0.6,
-        tip: { t: LINE_SHORT[e.kind] ?? e.kind, d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
+        tip: { t: tk(REL_OF_KIND[e.kind] ?? e.kind), d: REL_DESC[e.kind] ?? "", ends: both(a, b) },
       });
     }
     if (!hp)
       for (const s of sourcesDrawn) {
         const a = g.byRef.get(s.note)!;
         const b = g.byRef.get(s.conv)!;
-        lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元の聞いたこと", d: "ここで聞いたことからノートを作りました", ends: both(a, b) } });
+        lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: t("ノートの元の聞いたこと"), d: t("ここで聞いたことからノートを作りました"), ends: both(a, b) } });
       }
     if (cur)
       for (const h of helps) {
         const b = g.byRef.get(h.note)!;
-        lines.push({ a: cur, b, c: INK, w: 2.5, dash: "6 5", op: 0.9, tip: { t: `手がかり：${h.kind}`, d: CLUE_DESC[h.kind] ?? "", ends: both(cur, b) } });
+        lines.push({ a: cur, b, c: INK, w: 2.5, dash: "6 5", op: 0.9, tip: { t: t("手がかり：{0}", tk(h.kind)), d: CLUE_DESC[h.kind] ?? "", ends: both(cur, b) } });
       }
   }
 
@@ -825,7 +826,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
           b: n,
           pts: `${p.x + hx},${p.y + hy} ${p.x - hx},${p.y - hy} ${n.x},${n.y}`,
           op: mine ? 0.62 : hp ? 0.1 : 0.26,
-          tip: { t: "親と子", d: "太いほうが親、細いほうが子です", ends: `親「${short(p.label, 14)}」→ 子「${short(n.label, 14)}」` },
+          tip: { t: t("親と子"), d: t("太いほうが親、細いほうが子です"), ends: t("親「{0}」→ 子「{1}」", short(p.label, 14), short(n.label, 14)) },
         };
       });
 
@@ -883,17 +884,18 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const overT = carried ? data.themes.find((t) => t.id !== carried.theme && Math.hypot(hold!.x - t.cx, hold!.y - t.cy) <= t.r) : undefined;
   const par = cur ? g.parOf(cur.ref) : "";
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
-  const lineage = cur ? [par ? `親 ${short(g.byRef.get(par)!.label, 14)}` : "", kidN ? `子 ${kidN}` : ""].filter(Boolean).join(" ・ ") : "";
+  const lineage = cur ? [par ? t("親 {0}", short(g.byRef.get(par)!.label, 14)) : "", kidN ? t("子 {0}", kidN) : ""].filter(Boolean).join(t(" ・ ")) : "";
   const c = data.counts;
   // 凡例に出す線：地図に引いている種類だけ
   const relKinds = new Set(relsDrawn.map((e) => e.kind));
   const hasKin = N.some((n) => g.parOf(n.ref) && g.shownSet.has(g.parOf(n.ref)));
-  const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: Mark }[] = [
+  // label は長い言い方（カーソルで出す）、short は凡例に出す短い言い方
+  const lineKeys: { label: string; short: string; c: string; w: number; dash?: string; mark?: Mark }[] = [
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
-      .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, mark: REL_MARK[kind] })),
-    ...(sourcesDrawn.length ? [{ label: "ノートの元の聞いたこと", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
-    ...(team ? Object.entries(TEAM_REL).filter(([kind]) => relKinds.has(kind)).map(([, t]) => ({ label: t.label, c: t.c, w: 2, dash: t.dash })) : []),
+      .map(([kind, g]) => ({ label: tk(kind), short: tk(g), c: REL[g], w: 2, mark: REL_MARK[kind] })),
+    ...(sourcesDrawn.length ? [{ label: t("ノートの元の聞いたこと"), short: t("ノートの元"), c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
+    ...(team ? Object.entries(TEAM_REL).filter(([kind]) => relKinds.has(kind)).map(([, r]) => ({ label: r.label, short: r.label, c: r.c, w: 2, dash: r.dash })) : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
   const dim = cur && (anOn || hp) ? 0.55 : 1;
@@ -1024,29 +1026,29 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {vb &&
         !empty &&
-        data.themes.map((t) => {
-          const p = S(t.cx, t.cy - t.r + 14);
+        data.themes.map((th) => {
+          const p = S(th.cx, th.cy - th.r + 14);
           return (
             <span
-              key={`t${t.id}`}
+              key={`t${th.id}`}
               class={team ? "ml serif" : "ml serif th"}
-              data-theme={t.id}
-              title={team ? undefined : "ドラッグで円ごと動かせます"}
-              aria-label={team ? t.name : undefined}
+              data-theme={th.id}
+              title={team ? undefined : t("ドラッグで円ごと動かせます")}
+              aria-label={team ? th.name : undefined}
               // 短くした名前は、カーソルを重ねる（スマホでは押す。ほかを押すと戻る）と全部出す
-              onPointerEnter={team && cutT(t) ? (e) => e.pointerType === "mouse" && setTHover(t.id) : undefined}
-              onPointerLeave={team && cutT(t) ? () => setTHover((h) => (h === t.id ? 0 : h)) : undefined}
+              onPointerEnter={team && cutT(th) ? (e) => e.pointerType === "mouse" && setTHover(th.id) : undefined}
+              onPointerLeave={team && cutT(th) ? () => setTHover((h) => (h === th.id ? 0 : h)) : undefined}
               onClick={
-                team && cutT(t)
+                team && cutT(th)
                   ? (e) => {
                       e.stopPropagation();
-                      setTHover(t.id);
+                      setTHover(th.id);
                     }
                   : undefined
               }
-              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}${team && cutT(t) ? `;pointer-events:auto;cursor:default;z-index:${tHover === t.id ? 4 : 2}` : ""}`}
+              style={`left:${p.left}px;top:${p.top}px;font-size:14px;font-weight:600;color:#6B665C;opacity:${dim}${team && cutT(th) ? `;pointer-events:auto;cursor:default;z-index:${tHover === th.id ? 4 : 2}` : ""}`}
             >
-              {team && tHover !== t.id ? short(t.name, nameN(t)) : t.name}
+              {team && tHover !== th.id ? short(th.name, nameN(th)) : th.name}
             </span>
           );
         })}
@@ -1054,7 +1056,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         !empty &&
         N.map((n) => {
           const p = S(n.x, n.y);
-          const label = team ? `${n.label}（${n.by}・${KIND_NAME[n.kind]}）` : `${n.label}（${isConv(n) ? (n.made ? "Wakeline が作った説明" : "聞いたこと") : "ノート"}）`;
+          const label = team ? t("{0}（{1}・{2}）", n.label, n.by, KIND_NAME[n.kind]) : t("{0}（{1}）", n.label, isConv(n) ? (n.made ? t("Wakeline が作った説明") : t("聞いたこと")) : t("ノート"));
           return (
             <Fragment key={n.ref}>
               <button
@@ -1076,7 +1078,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                   class="ml"
                   style={`left:${p.left}px;top:${p.top + (dotR(n) + 6) * scale}px;font-size:12px;color:#4A4539;font-weight:${n.ref === sel || isHelper(n.ref) ? 700 : 400};opacity:${nodeOp(n)}`}
                 >
-                  {team ? `${n.by}・${short(n.label, 16)}` : short(n.label, anOn && n.ref !== sel ? 11 : 18)}
+                  {team ? t("{0}・{1}", n.by, short(n.label, 16)) : short(n.label, anOn && n.ref !== sel ? 11 : 18)}
                 </span>
               )}
             </Fragment>
@@ -1099,7 +1101,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
           const p = S((cur.x + b.x) / 2, (cur.y + b.y) / 2);
           return (
             <span key={`h${h.note}`} class="hl" style={`left:${p.left}px;top:${p.top}px`}>
-              {h.kind}
+              {tk(h.kind)}
             </span>
           );
         })}
@@ -1107,10 +1109,10 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       {empty && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px">
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;max-width:440px;text-align:center">
-            <h1 class="pt">{team ? "まだ誰も出していません" : "AIに聞いて分かったつもりを、忘れない知識に。"}</h1>
-            {team && <p class="sub">聞いたことやノートを「出す」と、ここに並びます</p>}
+            <h1 class="pt">{team ? t("まだ誰も出していません") : t("AIに聞いて分かったつもりを、忘れない知識に。")}</h1>
+            {team && <p class="sub">{t("聞いたことやノートを「出す」と、ここに並びます")}</p>}
             {!team && <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
-              <Tip text="パソコンのブラウザで、AIの会話をボタン1つで入れる">
+              <Tip text={t("パソコンのブラウザで、AIの会話をボタン1つで入れる")}>
                 <button
                   type="button"
                   class="btn pri"
@@ -1119,10 +1121,10 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                     setExtOpen(true);
                   }}
                 >
-                  拡張を入れる
+                  {t("拡張を入れる")}
                 </button>
               </Tip>
-              <Tip text="AIの画面でコピーした会話を貼り付ける">
+              <Tip text={t("AIの画面でコピーした会話を貼り付ける")}>
                 <button
                   type="button"
                   class="btn q"
@@ -1131,12 +1133,12 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                     setImpOpen(true);
                   }}
                 >
-                  貼り付ける
+                  {t("貼り付ける")}
                 </button>
               </Tip>
-              <Tip text="各AIから書き出したファイルで、これまでの会話をまとめて入れる">
+              <Tip text={t("各AIから書き出したファイルで、これまでの会話をまとめて入れる")}>
                 <a class="btn q" href="#/start">
-                  まとめて入れる
+                  {t("まとめて入れる")}
                 </a>
               </Tip>
             </div>}
@@ -1151,19 +1153,18 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
             {cur.label}
             {team && (
               <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:2px">
-                {cur.by}・{KIND_NAME[cur.kind]}・{md(cur.day)}
+                {t("{0}・{1}・{2}", cur.by, KIND_NAME[cur.kind], md(cur.day))}
               </span>
             )}
             {!team && isConv(cur) && (
               <span style="display:block;font-size:12px;font-weight:400;color:#6B665C;padding-top:2px">
-                {cur.ai} ・ {md(cur.day)}
-                {cur.merged > 0 ? ` ・ ${cur.merged + 1} つをまとめた` : ""}
+                {t("{0} ・ {1}{2}", cur.ai, md(cur.day), cur.merged > 0 ? t(" ・ {0} つをまとめた", cur.merged + 1) : "")}
               </span>
             )}
             {isConv(cur) && helps.length > 0 && (
               <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#26231E;padding-top:6px">
                 <i aria-hidden="true" style="width:16px;border-top:2px dashed #26231E;display:block;flex:none" />
-                手がかり：{helps.map((h) => short(g.byRef.get(h.note)!.label, 14)).join("・")}
+                {t("手がかり：{0}", helps.map((h) => short(g.byRef.get(h.note)!.label, 14)).join(t("・")))}
               </span>
             )}
             {lineage && (
@@ -1177,29 +1178,29 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
           </span>
           {team ? (
             <a role="menuitem" class="an" href={`#/g/item/${idOf(cur.ref)}`}>
-              開く
+              {t("開く")}
             </a>
           ) : !isConv(cur) ? (
             <>
               <a role="menuitem" href={`#/page/${idOf(cur.ref)}`}>
-                開く
+                {t("開く")}
               </a>
               <button role="menuitem" type="button" class="an" onClick={() => showAn(cur.ref)}>
-                分析
+                {t("分析")}
               </button>
               <div class="sub3">
-                <button role="menuitem" type="button" aria-label="このノートを削除" onClick={() => void delNode(cur)}>
-                  削除
+                <button role="menuitem" type="button" aria-label={t("このノートを削除")} onClick={() => void delNode(cur)}>
+                  {t("削除")}
                 </button>
               </div>
             </>
           ) : (
             <>
               <a role="menuitem" class="an" href={`#/page/new?conv=${idOf(cur.ref)}`}>
-                ノートにする
+                {t("ノートにする")}
               </a>
               <button role="menuitem" type="button" onClick={() => showAn(cur.ref)}>
-                分析
+                {t("分析")}
               </button>
               <div class="sub3">
                 <button
@@ -1210,14 +1211,14 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                       const { op } = await api.post<{ op: number }>("/api/map/hide", { ref: cur.ref });
                       closeAll();
                       await load();
-                      toast("地図から外しました", undoOp(op));
+                      toast(t("地図から外しました"), undoOp(op));
                     })
                   }
                 >
-                  地図から外す
+                  {t("地図から外す")}
                 </button>
-                <button role="menuitem" type="button" aria-label="この聞いたことを削除" onClick={() => void delNode(cur)}>
-                  削除
+                <button role="menuitem" type="button" aria-label={t("この聞いたことを削除")} onClick={() => void delNode(cur)}>
+                  {t("削除")}
                 </button>
               </div>
             </>
@@ -1231,7 +1232,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                 setMenu(false);
               }}
             >
-              親を選ぶ
+              {t("親を選ぶ")}
             </button>
             {par && (
               <button
@@ -1242,11 +1243,11 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                     const { op } = await api.post<{ op: number }>("/api/map/parent", { ref: cur.ref, parent: null });
                     await load();
                     closeAll();
-                    toast("親から外しました", undoOp(op));
+                    toast(t("親から外しました"), undoOp(op));
                   })
                 }
               >
-                親から外す
+                {t("親から外す")}
               </button>
             )}
             {kidN > 0 && (
@@ -1262,7 +1263,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                   })
                 }
               >
-                {cur.folded ? "ひらく" : "たたむ"}
+                {cur.folded ? t("ひらく") : t("たたむ")}
               </button>
             )}
           </div>}
@@ -1271,7 +1272,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {/* 押した線の意味 */}
       {edge && vb && (
-        <div class="menu" role="dialog" aria-label="線の意味" style={popAt(edge.x, edge.y)} onClick={(e) => e.stopPropagation()}>
+        <div class="menu" role="dialog" aria-label={t("線の意味")} style={popAt(edge.x, edge.y)} onClick={(e) => e.stopPropagation()}>
           <span class="hd" style="white-space:normal;max-width:300px">
             <span style="display:flex;align-items:center;gap:8px">
               <Swatch c={edge.c} dash={edge.dash} mark={edge.mark} />
@@ -1285,36 +1286,36 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {/* ほかのテーマの円に落としたときの確かめ */}
       {ask && carried && overT && vb && (
-        <div class="menu" role="dialog" aria-label="テーマを移す" style={popAt(hold!.x, hold!.y)} onClick={(e) => e.stopPropagation()}>
+        <div class="menu" role="dialog" aria-label={t("テーマを移す")} style={popAt(hold!.x, hold!.y)} onClick={(e) => e.stopPropagation()}>
           <span class="hd" style="white-space:normal;max-width:300px">
-            「{short(carried.label, 16)}」を「{overT.name}」に移しますか？
+            {t("「{0}」を「{1}」に移しますか？", short(carried.label, 16), overT.name)}
           </span>
           <button type="button" class="an" onClick={moveTheme}>
-            移す
+            {t("移す")}
           </button>
           <button type="button" onClick={cancelMove}>
-            やめる
+            {t("やめる")}
           </button>
         </div>
       )}
 
       {/* ○ を別の ○ に落としたときの確かめ */}
       {mAsk && mFrom && mHit && vb && (
-        <div class="menu" role="dialog" aria-label="まとめる" style={popAt(mHit.x, mHit.y)} onClick={(e) => e.stopPropagation()}>
+        <div class="menu" role="dialog" aria-label={t("まとめる")} style={popAt(mHit.x, mHit.y)} onClick={(e) => e.stopPropagation()}>
           <span class="hd" style="white-space:normal;max-width:300px">
-            「{short(mFrom.label, 16)}」を「{short(mHit.label, 16)}」にまとめますか？
+            {t("「{0}」を「{1}」にまとめますか？", short(mFrom.label, 16), short(mHit.label, 16))}
           </span>
           <button type="button" class="an" onClick={doMerge}>
-            まとめる
+            {t("まとめる")}
           </button>
           <button type="button" onClick={cancelMove}>
-            やめる
+            {t("やめる")}
           </button>
         </div>
       )}
       {parFrom && (
         <div class="bar2" role="status" style={barAt} onClick={(e) => e.stopPropagation()}>
-          <span>親を選ぶ</span>
+          <span>{t("親を選ぶ")}</span>
           <button
             class="btn q"
             type="button"
@@ -1324,67 +1325,67 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
             }}
             style="min-height:30px;color:#F6F3EC"
           >
-            やめる
+            {t("やめる")}
           </button>
         </div>
       )}
       {!parFrom && running && (
         <div class="bar2" role="status" style={barAt} onClick={(e) => e.stopPropagation()}>
-          <span>聞いたことを追加しています</span>
+          <span>{t("聞いたことを追加しています")}</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
-            進み具合
+            {t("進み具合")}
           </a>
         </div>
       )}
 
       {/* 凡例：1行目は点、2行目は線（地図に出ている種類だけ） */}
       {!empty && (
-        <div class="lg" role="group" aria-label="凡例" onClick={(e) => e.stopPropagation()}>
+        <div class="lg" role="group" aria-label={t("凡例")} onClick={(e) => e.stopPropagation()}>
           {team ? (
             <div class="lr">
               <span>
                 <i style="background:#26231E" />
-                ノート {c.notes}
+                {t("ノート {0}", c.notes)}
               </span>
               <span>
                 <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-                聞いたこと {c.convs}
+                {t("聞いたこと {0}", c.convs)}
               </span>
               {lineKeys.length > 0 && (
                 <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>
-                  線の見方
+                  {t("線の見方")}
                 </button>
               )}
             </div>
           ) : <div class="lr">
             <span>
               <i style="background:#26231E" />
-              ノート {c.notes}
+              {t("ノート {0}", c.notes)}
             </span>
-            <Tip text="ふだん使っている AI に聞いたこと" left>
-              <span aria-label={`AIに聞いたこと ${c.convs}`}>
+            <Tip text={t("ふだん使っている AI に聞いたこと")} left>
+              <span aria-label={t("AIに聞いたこと {0}", c.convs)}>
                 <i style="background:#F6F3EC;box-shadow:inset 0 0 0 1.5px #8E887C" />
-                聞いたこと {c.convs}
+                {t("聞いたこと {0}", c.convs)}
               </span>
             </Tip>
             {madeN > 0 && (
               <span>
                 <i style="background:#F6F3EC;border:1.5px dashed #26231E;width:12px;height:12px;box-sizing:border-box" />
-                Wakeline の説明
+                {t("Wakeline の説明")}
               </span>
             )}
             {hasKin && (
               <span>
-                親
+                {t("親")}
                 <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
                   <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
                 </svg>
-                子
+                {t("子")}
               </span>
             )}
-            <Tip text="聞いたことのうち、ノートにした数">
-              <span role="img" aria-label={`ノートにした聞いたこと ${c.noted} / ${c.convs}`} style="display:inline-flex;align-items:center;gap:8px">
-                <span aria-hidden="true">ノートにした</span>
+            <Tip text={t("聞いたことのうち、ノートにした数")}>
+              <span role="img" aria-label={t("ノートにした聞いたこと {0} / {1}", c.noted, c.convs)} style="display:inline-flex;align-items:center;gap:8px">
+                <span aria-hidden="true">{t("ノートにした")}</span>
                 <span class="bar" aria-hidden="true">
                   <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
                 </span>
@@ -1395,7 +1396,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
             </Tip>
             {lineKeys.length > 0 && (
               <button type="button" class="lgt" aria-expanded={lgOpen} onClick={() => setLgOpen(!lgOpen)}>
-                線の見方
+                {t("線の見方")}
               </button>
             )}
           </div>}
@@ -1405,7 +1406,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                 <Tip key={k.label} text={k.label} left>
                   <span aria-label={k.label}>
                     <Swatch c={k.c} dash={k.dash} mark={k.mark} w={k.w} />
-                    {LINE_SHORT[k.label] ?? k.label}
+                    {k.short}
                   </span>
                 </Tip>
               ))}
@@ -1432,9 +1433,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
 
       {/* 親の候補の一覧（地図に名前を並べると重なって読めないため） */}
       {parFrom && parKid && (
-        <aside class="panel pl" aria-label="親の候補" onClick={(e) => e.stopPropagation()}>
+        <aside class="panel pl" aria-label={t("親の候補")} onClick={(e) => e.stopPropagation()}>
           <div style="display:flex;flex-direction:column;gap:4px">
-            <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">親を選ぶ</span>
+            <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">{t("親を選ぶ")}</span>
             <span class="serif" style="font-size:17px;font-weight:600;color:#1E1B17;line-height:1.4">
               {parKid.label}
             </span>
@@ -1443,7 +1444,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
             <div class="grp" key={gr.t.id}>
               <span class="gh">
                 {gr.t.name}
-                {gr.t.id === parKid.theme && <span style="font-weight:400;color:#6B665C">同じテーマ</span>}
+                {gr.t.id === parKid.theme && <span style="font-weight:400;color:#6B665C">{t("同じテーマ")}</span>}
               </span>
               <div class="pls">
                 {gr.items.map((n) => (
@@ -1467,31 +1468,31 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               </div>
             </div>
           ))}
-          {!parGroups.length && <span style="font-size:13px;color:#6B665C">親にできるノードがありません</span>}
+          {!parGroups.length && <span style="font-size:13px;color:#6B665C">{t("親にできるノードがありません")}</span>}
         </aside>
       )}
 
       {/* 分析 */}
       {anOn && cur && (
-        <aside class="panel" aria-label="分析" onClick={(e) => e.stopPropagation()}>
+        <aside class="panel" aria-label={t("分析")} onClick={(e) => e.stopPropagation()}>
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
             <div style="display:flex;flex-direction:column;gap:4px">
-              <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">分析</span>
+              <span style="font-size:12px;font-weight:600;letter-spacing:.06em;color:#A8432A">{t("分析")}</span>
               <span class="serif" style="font-size:19px;font-weight:600;color:#1E1B17;line-height:1.4">
                 {cur.label}
               </span>
             </div>
-            <button class="btn q" type="button" onClick={closeAll} aria-label="閉じる" style="min-height:32px;padding:0 8px">
+            <button class="btn q" type="button" onClick={closeAll} aria-label={t("閉じる")} style="min-height:32px;padding:0 8px">
               ×
             </button>
           </div>
           {anErr && <p class="err">{anErr}</p>}
-          {!anMap && !anErr && <Busy text="関係を調べています" />}
+          {!anMap && !anErr && <Busy text={t("関係を調べています")} />}
           {groups.map((gr) => (
             <div class="grp" key={gr.name}>
               <span class="gh">
                 <i style={`background:${REL[gr.name]}`} />
-                {gr.name}
+                {tk(gr.name)}
                 <span style="font-weight:400;color:#6B665C">{gr.items.length}</span>
               </span>
               <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -1512,7 +1513,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               </div>
             </div>
           ))}
-          {anMap && !groups.length && <span style="font-size:13px;color:#6B665C">近いものはありません</span>}
+          {anMap && !groups.length && <span style="font-size:13px;color:#6B665C">{t("近いものはありません")}</span>}
         </aside>
       )}
     </div>

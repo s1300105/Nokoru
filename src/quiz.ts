@@ -3,10 +3,11 @@ import type { Ctx } from "./convs/importer.js";
 import { maskPii } from "./convs/pii.js";
 import { OTHER, readTurns, ref } from "./convs/store.js";
 import { repeatGroups } from "./analysis/repeats.js";
-import { gradeAnswer, makeQuiz } from "./llm/tasks.js";
+import { gradeAnswer, makeQuiz, versionOf } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
 import { UserError } from "./map.js";
 import { createNote, noteFullText, type PartIn } from "./notes.js";
+import { t } from "./i18n.js";
 
 /**
  * テスト：テーマごとに、本当に理解しているかを確かめる。
@@ -109,8 +110,8 @@ export async function listQuiz(ctx: Ctx) {
 /** 1つの聞いたことから問いを作る（はじめの1件）。そのテーマのテストとして残る */
 export async function startConvQuiz(ctx: Ctx, convId: number): Promise<{ id: number }> {
   const c = (await ctx.db.prepare("SELECT theme_id FROM convs WHERE id = ? AND merged_into IS NULL").get(convId)) as { theme_id: number | null } | undefined;
-  if (!c) throw new UserError("聞いたことが見つかりません。");
-  if (!c.theme_id) throw new UserError("この聞いたことは、まだテーマに入っていません。");
+  if (!c) throw new UserError(t("聞いたことが見つかりません。"));
+  if (!c.theme_id) throw new UserError(t("この聞いたことは、まだテーマに入っていません。"));
   return startQuiz(ctx, c.theme_id, convId);
 }
 
@@ -118,9 +119,9 @@ export async function startConvQuiz(ctx: Ctx, convId: number): Promise<{ id: num
 export async function startQuiz(ctx: Ctx, themeId: number, only?: number): Promise<{ id: number }> {
   const { db, llm } = ctx;
   const theme = (await db.prepare("SELECT name FROM themes WHERE id = ?").get(themeId)) as { name: string } | undefined;
-  if (!theme) throw new UserError("テーマが見つかりません。");
+  if (!theme) throw new UserError(t("テーマが見つかりません。"));
   const convs = (await themeConvs(ctx, themeId)).filter((c) => only === undefined || c.id === only);
-  if (!convs.length) throw new UserError("このテーマには、まだ聞いたことがありません。");
+  if (!convs.length) throw new UserError(t("このテーマには、まだ聞いたことがありません。"));
   const days = await askedDays(ctx);
   const group = await sameAsk(ctx);
   const noted = new Set(((await db.prepare("SELECT DISTINCT conv_id FROM note_convs").all()) as { conv_id: number }[]).map((r) => r.conv_id));
@@ -147,20 +148,21 @@ export async function startQuiz(ctx: Ctx, themeId: number, only?: number): Promi
     .filter((c) => c.asks.length)
     .sort((a, b) => b.times - a.times || Number(a.noted) - Number(b.noted))
     .slice(0, 15);
-  if (!cands.length) throw new UserError("このテーマには、まだ聞いたことがありません。");
+  if (!cands.length) throw new UserError(t("このテーマには、まだ聞いたことがありません。"));
   const notes = [];
   for (const n of await themeNotes(ctx, themeId)) notes.push({ title: n.title, text: await noteFullText(db, n.id) });
-  const { items } = await llm.run(makeQuiz, { theme: theme.name, convs: cands, notes });
+  // 「その他」は、AI にも使う人の言語の言い方で伝える
+  const { items } = await llm.run(makeQuiz, { theme: theme.name === OTHER ? t(OTHER) : theme.name, convs: cands, notes });
   const ok = new Set(cands.map((c) => c.id));
   const qs = items.map((q) => ({ ...q, convs: q.convs.filter((c) => ok.has(c)) })).filter((q) => q.convs.length);
-  if (!qs.length) throw new UserError("問いを作れませんでした。もう一度お試しください。");
+  if (!qs.length) throw new UserError(t("問いを作れませんでした。もう一度お試しください。"));
   const id = await db.tx(async () => {
     const qid = Number((await db.prepare("INSERT INTO quizzes(theme_id, day, created_at) VALUES (?, ?, ?)").run(themeId, ctx.today, nowIso())).lastInsertRowid);
     for (const [i, q] of qs.entries())
       await db.prepare("INSERT INTO quiz_items(quiz_id, idx, question, convs) VALUES (?, ?, ?, ?)").run(qid, i, q.question, JSON.stringify(q.convs));
     return qid;
   });
-  await logReaction(db, { stype: "quiz", target: `t${themeId}`, reaction: "made", method: "llm", model: llm.modelFor(makeQuiz as never), promptVersion: makeQuiz.version });
+  await logReaction(db, { stype: "quiz", target: `t${themeId}`, reaction: "made", method: "llm", model: llm.modelFor(makeQuiz as never), promptVersion: versionOf(makeQuiz) });
   return { id };
 }
 
@@ -199,7 +201,7 @@ export async function getQuiz(ctx: Ctx, id: number) {
   const q = (await db.prepare("SELECT q.id, q.day, q.theme_id, t.name FROM quizzes q JOIN themes t ON t.id = q.theme_id WHERE q.id = ?").get(id)) as
     | { id: number; day: string; theme_id: number; name: string }
     | undefined;
-  if (!q) throw new UserError("テストが見つかりません。");
+  if (!q) throw new UserError(t("テストが見つかりません。"));
   const days = await askedDays(ctx);
   const items = [];
   for (const r of (await db.prepare("SELECT * FROM quiz_items WHERE quiz_id = ? ORDER BY idx").all(id)) as ItemRow[]) items.push(await itemOut(ctx, r, days));
@@ -220,7 +222,7 @@ export async function getQuiz(ctx: Ctx, id: number) {
 
 async function itemRow(ctx: Ctx, itemId: number): Promise<ItemRow> {
   const r = (await ctx.db.prepare("SELECT * FROM quiz_items WHERE id = ?").get(itemId)) as ItemRow | undefined;
-  if (!r) throw new UserError("問いが見つかりません。");
+  if (!r) throw new UserError(t("問いが見つかりません。"));
   return r;
 }
 
@@ -242,7 +244,7 @@ export async function answerItem(ctx: Ctx, itemId: number, answer: string) {
       .filter((t) => t.role === "ai" && !t.hide)
       .map((t) => maskPii(t.text).text)
       .join("\n");
-    if (body.length > 6000) body = body.slice(0, 6000) + "\n（以下略）";
+    if (body.length > 6000) body = body.slice(0, 6000) + "\n" + t("（以下略）");
     sources.push({ id: c.id, text: body });
   }
   const theme = ((await db.prepare("SELECT theme_id FROM quizzes WHERE id = ?").get(r.quiz_id)) as { theme_id: number }).theme_id;
@@ -269,7 +271,7 @@ export async function answerItem(ctx: Ctx, itemId: number, answer: string) {
     reaction: verdict,
     method: "llm",
     model: llm.modelFor(gradeAnswer as never),
-    promptVersion: gradeAnswer.version,
+    promptVersion: versionOf(gradeAnswer),
     userText: text,
   });
   return await itemOut(ctx, await itemRow(ctx, itemId), await askedDays(ctx));
@@ -285,7 +287,7 @@ export async function noteFromItem(ctx: Ctx, itemId: number): Promise<{ id: numb
   const parts: PartIn[] = [
     { key: "q", kind: "q", label: "", text: r.question, x: 40, y: 140, w: 340, fromConv: null },
     { key: "s", kind: "sum", label: "", text: r.answer ?? "", x: 40, y: 330, w: 340, fromConv: null },
-    ...pts.map((p, i): PartIn => ({ key: `c${i}`, kind: "none", label: "聞いたことから", text: p.quote, x: 420, y: 140 + i * 170, w: 340, fromConv: p.conv.id })),
+    ...pts.map((p, i): PartIn => ({ key: `c${i}`, kind: "none", label: t("聞いたことから"), text: p.quote, x: 420, y: 140 + i * 170, w: 340, fromConv: p.conv.id })),
   ];
   const side = pts[0]?.conv.id ?? (JSON.parse(r.convs) as number[])[0] ?? null;
   const id = await createNote(db, ctx.today, { title: r.question, sideConv: side, parts, links: [] });

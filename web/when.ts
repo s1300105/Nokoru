@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, md } from "./api";
+import { t } from "./i18n";
 
 /** 週・月でまとめるときの見出し（ノート一覧・共有の棚） */
 
@@ -13,15 +14,15 @@ export function weekLabel(day: string, today: string): string {
   };
   const s = start(day);
   const w = Math.round((start(today) - s) / (7 * 86400000));
-  if (w === 0) return "今週";
-  if (w === 1) return "先週";
-  return `${md(ymd(s))}〜${md(ymd(s + 6 * 86400000))}`;
+  if (w === 0) return t("今週");
+  if (w === 1) return t("先週");
+  return t("{0}〜{1}", md(ymd(s)), md(ymd(s + 6 * 86400000)));
 }
 
 export function monthLabel(day: string, today: string): string {
-  if (day.slice(0, 7) === today.slice(0, 7)) return "今月";
+  if (day.slice(0, 7) === today.slice(0, 7)) return t("今月");
   const m = Number(day.slice(5, 7));
-  return day.slice(0, 4) === today.slice(0, 4) ? `${m}月` : `${day.slice(0, 4)}年${m}月`;
+  return day.slice(0, 4) === today.slice(0, 4) ? t("{0}月", m) : t("{0}年{1}月", day.slice(0, 4), m);
 }
 
 /** アプリの今日（デモでは日付を決めて動かすので、サーバーに聞く） */

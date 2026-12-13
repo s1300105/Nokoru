@@ -2,11 +2,12 @@ import { nowIso } from "../config.js";
 import type { DB } from "../db.js";
 import { dot, embedder, fromBlob, toBlob } from "../embed.js";
 import { LlmError, type Llm } from "../llm/index.js";
-import { nameConv, type NameConvOut } from "../llm/tasks.js";
+import { nameConv, versionOf, type NameConvOut } from "../llm/tasks.js";
 import { fingerprint } from "./fingerprint.js";
 import type { RawConv } from "./parse.js";
 import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName, themeHints } from "./store.js";
 import { seal } from "../secret.js";
+import { t } from "../i18n.js";
 
 export interface Ctx {
   db: DB;
@@ -78,7 +79,7 @@ export async function importConv(
   } catch (err) {
     if (!(err instanceof LlmError)) throw err;
     out = nameConv.mock({ text, themes, notes: [] });
-    warning = `AI に名前を付けてもらえなかったので、仮の名前で置きました（${err.message}）`;
+    warning = t("AI に名前を付けてもらえなかったので、仮の名前で置きました（{0}）", err.message);
     namedBy = "";
   }
   if (raw.title && raw.source !== "paste" && !namedBy) out.title = raw.title;
@@ -96,7 +97,7 @@ export async function importConv(
           `INSERT INTO convs(source, ai, ext_id, fingerprint, title, summary, theme_id, day, imported_at, x, y, emb, named_by, prompt_version)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(raw.source, raw.ai, raw.extId ?? null, fp, out.title, out.summary, themeId, raw.day, now, pos.x, pos.y, toBlob(convEmb!), namedBy, nameConv.version))
+        .run(raw.source, raw.ai, raw.extId ?? null, fp, out.title, out.summary, themeId, raw.day, now, pos.x, pos.y, toBlob(convEmb!), namedBy, versionOf(nameConv)))
         .lastInsertRowid,
     );
     await insertTurns(db, id, raw.turns, embs);
@@ -111,7 +112,7 @@ export async function importConv(
         known.get(c.note)!,
         "embedding+llm",
         namedBy || "rule",
-        nameConv.version,
+        versionOf(nameConv),
       );
       // 前提になるノートがあれば、そのノートを親にする
       if (c.kind === "前提" && !parent) parent = ref("n", c.note);

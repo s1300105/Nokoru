@@ -8,7 +8,8 @@ import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import type { Llm } from "./llm/index.js";
 import { logReaction } from "./log.js";
 import { packCircles, spread, UserError } from "./map.js";
-import { createNote, deleteNote, getNote, kindName } from "./notes.js";
+import { createNote, deleteNote, getNote, kindName, kindNameNow } from "./notes.js";
+import { t, tc } from "./i18n.js";
 
 /**
  * グループ（プロジェクト）：メンバーが、自分の聞いたこと・ノートから選んだものだけを「出す」。
@@ -26,14 +27,19 @@ export type GDB = DB;
 
 /** ログインせずに使うときのメンバー（試しのデータ・試験用） */
 export const MEMBERS = [
-  { id: "a", name: "Aさん" },
-  { id: "b", name: "Bさん" },
-  { id: "c", name: "Cさん" },
+  { id: "a", name: "A" },
+  { id: "b", name: "B" },
+  { id: "c", name: "C" },
 ] as const;
 export const isMember = (v: unknown): v is string => MEMBERS.some((m) => m.id === v);
 /** ログインして使うとき：メンバーの名前の引き方（サーバーがリクエストごとに渡す） */
 export const names = new AsyncLocalStorage<(id: string) => string | undefined>();
-const nameOf = (id: string | null | undefined) => (id ? names.getStore()?.(id) : undefined) ?? MEMBERS.find((m) => m.id === id)?.name ?? "";
+const nameOf = (id: string | null | undefined) => (id ? names.getStore()?.(id) : undefined) ?? demoName(id);
+/** ログインせずに使うときの呼び名（A さん など） */
+const demoName = (id: string | null | undefined) => {
+  const m = MEMBERS.find((x) => x.id === id);
+  return m ? t("{0}さん", m.name) : "";
+};
 
 export async function listProjects(p: GDB) {
   return (await p.prepare("SELECT id, name FROM projects ORDER BY id").all()) as { id: number; name: string }[];
@@ -41,13 +47,13 @@ export async function listProjects(p: GDB) {
 
 export async function createProject(p: GDB, name: unknown): Promise<{ id: number }> {
   const n = String(name ?? "").replace(/\s+/g, " ").trim();
-  if (!n) throw new UserError("名前を入れてください。");
-  if (n.length > 40) throw new UserError("名前は40文字までにしてください。");
+  if (!n) throw new UserError(t("名前を入れてください。"));
+  if (n.length > 40) throw new UserError(t("名前は40文字までにしてください。"));
   return { id: Number((await p.prepare("INSERT INTO projects(name, created_at) VALUES (?, ?)").run(n, nowIso())).lastInsertRowid) };
 }
 
 /** プロジェクトが1つもなければ、1つ作る */
-export async function ensureProject(p: GDB, name = "最初のプロジェクト") {
+export async function ensureProject(p: GDB, name = t("最初のプロジェクト")) {
   if (!(await listProjects(p)).length) await createProject(p, name);
 }
 
@@ -111,7 +117,7 @@ const SKIP = new Set(["frame", "oval", "tl"]);
 async function snapshot(db: DB, kind: "conv" | "note", id: number) {
   if (kind === "conv") {
     const c = (await db.prepare("SELECT id, title, ai FROM convs WHERE id = ? AND merged_into IS NULL").get(id)) as { id: number; title: string; ai: string } | undefined;
-    if (!c) throw new UserError("聞いたことが見つかりません。");
+    if (!c) throw new UserError(t("聞いたことが見つかりません。"));
     let masked = 0;
     const turns = (await readTurns(db, id))
       .filter((t) => !t.hide)
@@ -127,12 +133,12 @@ async function snapshot(db: DB, kind: "conv" | "note", id: number) {
       title: title.text,
       body,
       text: turns.filter((t) => t.role === "ai").map((t) => t.text).join("\n").slice(0, 6000),
-      preview: turns.map((t) => `${t.role === "user" ? "あなた" : "AI"}：${t.text}`).join("\n"),
+      preview: turns.map((turn) => t("{0}：{1}", turn.role === "user" ? t("あなた") : "AI", turn.text)).join("\n"),
       masked: masked + title.count,
     };
   }
   const n = await getNote(db, id);
-  if (!n) throw new UserError("ノートが見つかりません。");
+  if (!n) throw new UserError(t("ノートが見つかりません。"));
   let masked = 0;
   const parts = await Promise.all(
     n.parts
@@ -143,7 +149,7 @@ async function snapshot(db: DB, kind: "conv" | "note", id: number) {
         return { key: p.key, kind: p.kind, name: await kindName(db, p.kind, p.label), text: m.text };
       }),
   );
-  if (!parts.length) throw new UserError("中身を書いてから出してください。");
+  if (!parts.length) throw new UserError(t("中身を書いてから出してください。"));
   const title = maskPii(n.title || parts[0]!.text);
   const body: NoteBody = { parts, links: n.links.map((l) => [l[0], l[1], l[2]?.label ?? ""]) };
   return {
@@ -151,7 +157,7 @@ async function snapshot(db: DB, kind: "conv" | "note", id: number) {
     title: title.text,
     body,
     text: parts.map((p) => p.text).join("\n").slice(0, 6000),
-    preview: parts.map((p) => `${p.name}：${p.text}`).join("\n"),
+    preview: parts.map((p) => t("{0}：{1}", p.name, p.text)).join("\n"),
     masked: masked + title.count,
   };
 }
@@ -280,11 +286,14 @@ export async function shelf(ctx: GCtx) {
 export async function itemDetail(ctx: GCtx, id: number) {
   const { g, me } = ctx;
   const r = await item(g, id);
-  if (!r) throw new UserError("見つかりません。");
+  if (!r) throw new UserError(t("見つかりません。"));
   const target = r.for_ref.startsWith("item:") ? await item(g, Number(r.for_ref.slice(5))) : undefined;
+  const body = JSON.parse(r.body) as ConvBody | NoteBody;
+  // 部品の名前は、出した人の言語で写しに残っている。最初からある部品は、見る人の言語にする
+  if ("parts" in body) body.parts = body.parts.map((p) => ({ ...p, name: kindNameNow(p.kind, p.name) }));
   return {
     ...(await rowView(g, me, r)),
-    body: JSON.parse(r.body) as ConvBody | NoteBody,
+    body,
     near: r.emb ? await nearItems(g, id, fromBlob(r.emb)!, () => true, 5) : [],
     answers: target ? { id: target.id, title: target.title, by: nameOf(target.by) } : null,
     links: await relsOf(ctx, id),
@@ -294,9 +303,9 @@ export async function itemDetail(ctx: GCtx, id: number) {
 /** 「私がまとめる」（聞いたこと）。もう一度押すとやめる */
 export async function take(ctx: GCtx, id: number, on: boolean) {
   const r = await item(ctx.g, id);
-  if (!r || r.kind !== "conv") throw new UserError("聞いたことが見つかりません。");
+  if (!r || r.kind !== "conv") throw new UserError(t("聞いたことが見つかりません。"));
   if (on) {
-    if (r.taker && r.taker !== ctx.me) throw new UserError(`${nameOf(r.taker)}がまとめています。`);
+    if (r.taker && r.taker !== ctx.me) throw new UserError(t("{0}がまとめています。", nameOf(r.taker)));
     await ctx.g.prepare("UPDATE items SET taker = ?, taken_day = ? WHERE id = ?").run(ctx.me, ctx.today, id);
   } else if (r.taker === ctx.me && !r.answer) (await ctx.g.prepare("UPDATE items SET taker = NULL WHERE id = ?").run(id));
   return { ok: true };
@@ -305,8 +314,8 @@ export async function take(ctx: GCtx, id: number, on: boolean) {
 /** まとめる人が、自分の個人のデータにノートの下書きを作る（保存すると、チームに出して答えにする） */
 export async function writeFor(ctx: GCtx, id: number): Promise<{ id: number }> {
   const r = await item(ctx.g, id);
-  if (!r || r.kind !== "conv") throw new UserError("聞いたことが見つかりません。");
-  if (r.taker !== ctx.me) throw new UserError("先に「私がまとめる」を押してください。");
+  if (!r || r.kind !== "conv") throw new UserError(t("聞いたことが見つかりません。"));
+  if (r.taker !== ctx.me) throw new UserError(t("先に「私がまとめる」を押してください。"));
   const db = ctx.personal(ctx.me);
   const body = JSON.parse(r.body) as ConvBody;
   const own = r.by === ctx.me && (await db.prepare("SELECT id FROM convs WHERE id = ?").get(r.src));
@@ -318,7 +327,7 @@ export async function writeFor(ctx: GCtx, id: number): Promise<{ id: number }> {
       { key: "q", kind: "q", label: "", text: r.title, x: 40, y: 140, w: 340, fromConv: null },
       { key: "s", kind: "sum", label: "", text: "", x: 40, y: 330, w: 340, fromConv: null },
       // ほかの人が聞いたことは、自分の「聞いたこと」には入れず、AI の答えの初めだけを部品にしておく
-      ...(own ? [] : [{ key: "c", kind: "none", label: `${nameOf(r.by)}が聞いたこと`, text: answer.slice(0, 400), x: 420, y: 140, w: 340, fromConv: null }]),
+      ...(own ? [] : [{ key: "c", kind: "none", label: t("{0}が聞いたこと", nameOf(r.by)), text: answer.slice(0, 400), x: 420, y: 140, w: 340, fromConv: null }]),
     ],
     links: [],
   });
@@ -335,7 +344,7 @@ export async function shareTeamNote(ctx: GCtx, noteId: number) {
   const ref = refOfTeamFor(n.teamFor);
   const free = ref === "new" || ref.startsWith("rel:");
   const ok = ref === "new" ? n.parts.some((p) => p.text.trim()) : free ? n.parts.some((p) => p.key !== "c" && p.text.trim()) : n.parts.some((p) => p.kind === "sum" && p.text.trim());
-  if (!ok) return { shared: false, project: ctx.pid, need: free ? "中身" : "まとめ" };
+  if (!ok) return { shared: false, project: ctx.pid, need: free ? t("中身") : tc("足りないもの", "まとめ") };
   const r = await share(ctx, "note", noteId, ref === "new" ? {} : { forRef: ref });
   return { shared: true, item: r.id, project: ctx.pid };
 }
@@ -354,16 +363,18 @@ async function answerRef(ctx: GCtx, ref: string, noteItem: number) {
 
 export const REL_KINDS = { add: "補足", against: "反対", ask: "質問" } as const;
 export type RelKind = keyof typeof REL_KINDS;
+/** 関係の名前（その人の言語で） */
+const relName = (k: RelKind): string => t(REL_KINDS[k] ?? REL_KINDS.add);
 const relKindOf = (v: unknown): RelKind => {
   if (typeof v === "string" && Object.hasOwn(REL_KINDS, v)) return v as RelKind;
-  throw new UserError("補足・反対・質問から選んでください。");
+  throw new UserError(t("補足・反対・質問から選んでください。"));
 };
 
 /** 補足・反対・質問をつけられる、ほかの人が出したもの */
 async function othersItem(ctx: GCtx, id: number) {
   const b = await item(ctx.g, id);
-  if (!b) throw new UserError("見つかりません。");
-  if (b.by === ctx.me) throw new UserError("自分が出したものには、つけられません。");
+  if (!b) throw new UserError(t("見つかりません。"));
+  if (b.by === ctx.me) throw new UserError(t("自分が出したものには、つけられません。"));
   return b;
 }
 
@@ -372,7 +383,7 @@ export async function relate(ctx: GCtx, a: number, b: number, kind: unknown) {
   const k = relKindOf(kind);
   await othersItem(ctx, b);
   const x = await item(ctx.g, a);
-  if (!x || x.by !== ctx.me) throw new UserError("自分が出したものから選んでください。");
+  if (!x || x.by !== ctx.me) throw new UserError(t("自分が出したものから選んでください。"));
   (await ctx.g
     .prepare("INSERT INTO rels(a, b, kind, by, day) VALUES (?, ?, ?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET kind = excluded.kind")
     .run(a, b, k, ctx.me, ctx.today));
@@ -382,7 +393,7 @@ export async function relate(ctx: GCtx, a: number, b: number, kind: unknown) {
 /** つないだ人だけが外せる */
 export async function unrelate(ctx: GCtx, relId: number) {
   const rel = (await ctx.g.prepare("SELECT a, b, kind FROM rels WHERE id = ? AND by = ?").get(relId, ctx.me)) as { a: number; b: number; kind: string } | undefined;
-  if (!rel) throw new UserError("外せませんでした。");
+  if (!rel) throw new UserError(t("外せませんでした。"));
   await ctx.g.prepare("DELETE FROM rels WHERE id = ?").run(relId);
   // 「新しく書く」で書いたノートなら、その印も消す（保存し直しても、またつながらないように）
   const a = await item(ctx.g, rel.a);
@@ -419,8 +430,8 @@ export async function relCandidates(ctx: GCtx, b: number) {
 /** 「新しく書く」：自分の個人のデータにノートの下書きを作る（保存すると、チームに出して b につながる） */
 export async function writeRel(ctx: GCtx, b: number, kind: unknown): Promise<{ id: number }> {
   const k = relKindOf(kind);
-  const t = await othersItem(ctx, b);
-  const body = JSON.parse(t.body) as ConvBody | NoteBody;
+  const it = await othersItem(ctx, b);
+  const body = JSON.parse(it.body) as ConvBody | NoteBody;
   const excerpt =
     "turns" in body
       ? (body.turns.find((x) => x.role === "ai")?.text ?? "")
@@ -428,11 +439,11 @@ export async function writeRel(ctx: GCtx, b: number, kind: unknown): Promise<{ i
   const db = ctx.personal(ctx.me);
   await dropEmptyDrafts(db);
   const nid = await createNote(db, ctx.today, {
-    title: `${t.title}への${REL_KINDS[k]}`,
+    title: t("{0}への{1}", it.title, relName(k)),
     parts: [
       // 元のもの（ほかの人のもの）は、初めだけを写しておく
-      { key: "c", kind: "none", label: `${nameOf(t.by)}の${t.kind === "conv" ? "聞いたこと" : "ノート"}`, text: `${t.title}\n${excerpt}`.slice(0, 400), x: 40, y: 140, w: 340, fromConv: null },
-      { key: "s", kind: k === "ask" ? "q" : "sum", label: REL_KINDS[k], text: "", x: 420, y: 140, w: 340, fromConv: null },
+      { key: "c", kind: "none", label: it.kind === "conv" ? t("{0}の聞いたこと", nameOf(it.by)) : t("{0}のノート", nameOf(it.by)), text: `${it.title}\n${excerpt}`.slice(0, 400), x: 40, y: 140, w: 340, fromConv: null },
+      { key: "s", kind: k === "ask" ? "q" : "sum", label: relName(k), text: "", x: 420, y: 140, w: 340, fromConv: null },
     ],
     links: [["c", "s", { dir: "<" }]],
   });
@@ -494,11 +505,11 @@ export async function forMe(ctx: GCtx, projectName: string) {
   const add = (e: Omit<Ev, "project" | "projectName">) => out.push({ ...e, project: ctx.pid, projectName });
   for (const r of (await g.prepare("SELECT * FROM items WHERE by = ? AND kind = 'conv' AND taker IS NOT NULL AND taker != ?").all(me, me)) as ItemRow[]) {
     const ans = r.answer ? await item(g, r.answer) : undefined;
-    if (ans) add({ key: `ans:${ctx.pid}:${r.id}`, day: ans.day, who: nameOf(ans.by), text: `「${r.title}」をまとめました`, item: ans.id });
-    else add({ key: `take:${ctx.pid}:${r.id}:${r.taker}`, day: r.taken_day, who: nameOf(r.taker), text: `「${r.title}」をまとめ始めました`, item: r.id });
+    if (ans) add({ key: `ans:${ctx.pid}:${r.id}`, day: ans.day, who: nameOf(ans.by), text: t("「{0}」をまとめました", r.title), item: ans.id });
+    else add({ key: `take:${ctx.pid}:${r.id}:${r.taker}`, day: r.taken_day, who: nameOf(r.taker), text: t("「{0}」をまとめ始めました", r.title), item: r.id });
   }
   for (const r of (await g.prepare("SELECT r.id, r.a, r.kind, r.by, r.day, i.title FROM rels r JOIN items i ON i.id = r.b WHERE i.by = ? AND r.by != ?").all(me, me)) as { id: number; a: number; kind: RelKind; by: string; day: string; title: string }[])
-    add({ key: `rel:${ctx.pid}:${r.id}`, day: r.day, who: nameOf(r.by), text: `「${r.title}」に${REL_KINDS[r.kind] ?? "補足"}をつけました`, item: r.a });
+    add({ key: `rel:${ctx.pid}:${r.id}`, day: r.day, who: nameOf(r.by), text: t("「{0}」に{1}をつけました", r.title, relName(r.kind)), item: r.a });
   return out;
 }
 

@@ -1,7 +1,9 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { nowIso } from "./config.js";
 import type { GDB } from "./group.js";
+import type { Lang } from "./i18n.js";
 import { UserError } from "./map.js";
+import { t } from "./i18n.js";
 
 /**
  * ログイン：メールとパスワード。プロジェクトには招待リンクで入る。
@@ -16,6 +18,8 @@ export interface User {
   email: string;
   name: string;
   member: string;
+  /** 選んだ言語（画面が言語を送らないときに使う） */
+  lang: Lang;
 }
 
 const COST = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 } satisfies ScryptOptions;
@@ -47,7 +51,7 @@ let dummy: Promise<string> | null = null;
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const token = () => randomBytes(32).toString("base64url");
 
-const userCols = "id, email, name, member";
+const userCols = "id, email, name, member, lang";
 
 /* ───────── 登録・ログイン ───────── */
 
@@ -55,14 +59,14 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function cleanEmail(v: unknown) {
   const e = String(v ?? "").trim().toLowerCase();
-  if (!EMAIL.test(e) || e.length > 200) throw new UserError("メールアドレスを確かめてください。");
+  if (!EMAIL.test(e) || e.length > 200) throw new UserError(t("メールアドレスを確かめてください。"));
   return e;
 }
 
 function cleanPassword(v: unknown) {
   const p = String(v ?? "");
-  if (p.length < 8) throw new UserError("パスワードは8文字以上にしてください。");
-  if (p.length > 200) throw new UserError("パスワードは200文字までにしてください。");
+  if (p.length < 8) throw new UserError(t("パスワードは8文字以上にしてください。"));
+  if (p.length > 200) throw new UserError(t("パスワードは200文字までにしてください。"));
   return p;
 }
 
@@ -70,27 +74,32 @@ function cleanPassword(v: unknown) {
 const noUsers = async (p: GDB) => !(await p.prepare("SELECT 1 FROM users").get());
 
 /** 誰でも登録できる（プロジェクトに入るのは、登録のあと招待リンクの「入る」で） */
-export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }): Promise<User> {
+export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }, lang: Lang): Promise<User> {
   const email = cleanEmail(input.email);
   const name = String(input.name ?? "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/さん$/, "");
-  if (!name) throw new UserError("名前を入れてください。");
-  if (name.length > 30) throw new UserError("名前は30文字までにしてください。");
+  if (!name) throw new UserError(t("名前を入れてください。"));
+  if (name.length > 30) throw new UserError(t("名前は30文字までにしてください。"));
   const password = cleanPassword(input.password);
-  if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+  if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError(t("このメールアドレスは登録されています。ログインしてください。"));
   const hash = await hashPassword(password);
   return p.tx(async () => {
-    if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
+    if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError(t("このメールアドレスは登録されています。ログインしてください。"));
     const first = await noUsers(p);
-    const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, created_at) VALUES (?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, nowIso())).lastInsertRowid);
+    const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, lang, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, lang, nowIso())).lastInsertRowid);
     // 最初の人は、前からのデータ（A さん）と、まだ誰もいないプロジェクトを引き継ぐ
     const member = first ? "a" : `u${id}`;
     await p.prepare("UPDATE users SET member = ? WHERE id = ?").run(member, id);
     if (first) (await p.prepare("INSERT INTO project_members(project_id, user_id) SELECT id, ? FROM projects WHERE id NOT IN (SELECT project_id FROM project_members)").run(id));
-    return { id, email, name, member };
+    return { id, email, name, member, lang };
   });
+}
+
+/** 選んだ言語を覚える */
+export async function setUserLang(p: GDB, userId: number, lang: Lang) {
+  await p.prepare("UPDATE users SET lang = ? WHERE id = ?").run(lang, userId);
 }
 
 /** 間違いが続いたら、しばらく受け付けない（メールアドレスごと） */
@@ -102,14 +111,14 @@ export async function login(p: GDB, input: { email?: unknown; password?: unknown
   const email = String(input.email ?? "").trim().toLowerCase();
   const password = String(input.password ?? "");
   const f = fails.get(email);
-  if (f && f.n >= MAX_FAILS && f.until > Date.now()) throw new UserError("何度も間違えたので、10分ほどしてからお試しください。");
+  if (f && f.n >= MAX_FAILS && f.until > Date.now()) throw new UserError(t("何度も間違えたので、10分ほどしてからお試しください。"));
   const row = (await p.prepare(`SELECT ${userCols}, pass_hash FROM users WHERE email = ?`).get(email)) as (User & { pass_hash: string }) | undefined;
   const ok = row ? await checkPassword(password, row.pass_hash) : (await checkPassword(password, await (dummy ??= hashPassword("dummy-password"))), false);
   if (!row || !ok) {
     const n = f && f.until > Date.now() ? f.n + 1 : 1;
     if (fails.size > 10_000) for (const [k, v] of fails) if (v.until <= Date.now()) fails.delete(k);
     fails.set(email, { n, until: Date.now() + LOCK_MS });
-    throw new UserError("メールアドレスかパスワードが違います。");
+    throw new UserError(t("メールアドレスかパスワードが違います。"));
   }
   fails.delete(email);
   const { pass_hash: _, ...user } = row;
@@ -202,9 +211,9 @@ export async function invite(p: GDB, projectId: number, userId: number, again = 
   return t;
 }
 
-export async function inviteOf(p: GDB, t: string) {
-  const r = (await p.prepare("SELECT p.id, p.name FROM invites i JOIN projects p ON p.id = i.project_id WHERE i.token = ?").get(String(t))) as { id: number; name: string } | undefined;
-  if (!r) throw new UserError("この招待リンクは使えません。新しいリンクをもらってください。");
+export async function inviteOf(p: GDB, token: string) {
+  const r = (await p.prepare("SELECT p.id, p.name FROM invites i JOIN projects p ON p.id = i.project_id WHERE i.token = ?").get(String(token))) as { id: number; name: string } | undefined;
+  if (!r) throw new UserError(t("この招待リンクは使えません。新しいリンクをもらってください。"));
   return r;
 }
 
@@ -214,6 +223,6 @@ export const allMembers = async (p: GDB) => ((await p.prepare("SELECT member FRO
 /** 名前の引き方（グループの「〜さん」）。リクエストのはじめに一度だけ読み、あとはその中から引く */
 export const nameResolver = async (p: GDB) => {
   const rows = (await p.prepare("SELECT member, name FROM users").all()) as { member: string; name: string }[];
-  const m = new Map(rows.map((r) => [r.member, `${r.name}さん`]));
+  const m = new Map(rows.map((r) => [r.member, t("{0}さん", r.name)]));
   return (member: string) => m.get(member);
 };

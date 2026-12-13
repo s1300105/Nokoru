@@ -2,12 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 import { api, ME, setMe, setProject } from "./api";
 import type { Route } from "./route";
 import { Busy, Tip, toast } from "./ui";
+import { LANG, setLang, t, type Lang } from "./i18n";
 
-const copy = (t: string) =>
+const copy = (text: string) =>
   navigator.clipboard
-    .writeText(t)
-    .then(() => toast("コピーしました"))
-    .catch(() => toast("コピーできませんでした"));
+    .writeText(text)
+    .then(() => toast(t("コピーしました")))
+    .catch(() => toast(t("コピーできませんでした")));
 
 /** ログイン・新しく登録（ログインしていないときは、この画面だけ） */
 export function Login() {
@@ -19,6 +20,11 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   // 招待リンク（#/join/<印>）から来た人。ログインか登録のあと、「入る」の画面が出る
   const join = location.hash.startsWith("#/join/");
+  // ログインと登録を切り替えたら、前のエラーは消す
+  const pick = (m: "in" | "new") => {
+    setMode(m);
+    setErr("");
+  };
   const send = async (e: Event) => {
     e.preventDefault();
     setErr("");
@@ -41,27 +47,27 @@ export function Login() {
           </span>
           <span>Wakeline</span>
         </div>
-        {join && <p class="sub">招待されたプロジェクトに入るには、ログインか登録をしてください</p>}
-        <div class="sg login-t" role="tablist" aria-label="ログインか登録か">
-          <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => setMode("in")}>
-            ログイン
+        {join && <p class="sub">{t("招待されたプロジェクトに入るには、ログインか登録をしてください")}</p>}
+        <div class="sg login-t" role="tablist" aria-label={t("ログインか登録か")}>
+          <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => pick("in")}>
+            {t("ログイン")}
           </button>
-          <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => setMode("new")}>
-            新しく登録
+          <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => pick("new")}>
+            {t("新しく登録")}
           </button>
         </div>
         {mode === "new" && (
           <label class="shr-l">
-            <span>名前</span>
+            <span>{t("名前")}</span>
             <input type="text" value={name} maxLength={30} autoComplete="name" required onInput={(e) => setName(e.currentTarget.value)} />
           </label>
         )}
         <label class="shr-l">
-          <span>メール</span>
+          <span>{t("メール")}</span>
           <input type="email" value={email} maxLength={200} autoComplete="email" required onInput={(e) => setEmail(e.currentTarget.value)} />
         </label>
         <label class="shr-l">
-          <span>パスワード{mode === "new" ? "（8文字以上）" : ""}</span>
+          <span>{mode === "new" ? t("パスワード（8文字以上）") : t("パスワード")}</span>
           <input
             type="password"
             value={pass}
@@ -78,14 +84,32 @@ export function Login() {
           </p>
         )}
         {busy ? (
-          <Busy text={mode === "in" ? "ログインしています" : "登録しています"} />
+          <Busy text={mode === "in" ? t("ログインしています") : t("登録しています")} />
         ) : (
           <button class="btn pri" type="submit">
-            {mode === "in" ? "ログイン" : "登録"}
+            {mode === "in" ? t("ログイン") : t("登録")}
           </button>
         )}
+        <LangSwitch />
       </form>
     </div>
+  );
+}
+
+/**
+ * 言語の切り替え（英語 ⇄ 日本語）。ボタンには、切り替える先の言語の名前をその言語で出す。
+ * 選んだ言語はこの端末に覚え、サーバーにも覚える（ほかの端末と、言語を送らないブラウザの拡張で使う）。ログインの前は、この端末だけ。
+ */
+export function LangSwitch() {
+  const to: Lang = LANG === "en" ? "ja" : "en";
+  const go = async () => {
+    if (ME.user || !ME.auth) await api.post("/api/lang", { lang: to }).catch(() => {});
+    setLang(to);
+  };
+  return (
+    <button class="si lang" type="button" lang={to} onClick={go}>
+      <span>{to === "ja" ? "日本語" : "English"}</span>
+    </button>
   );
 }
 
@@ -117,23 +141,23 @@ export function Join({ route }: { route: Route }) {
   };
   return (
     <div class="wrap rcv">
-      <h1 class="h1">招待</h1>
+      <h1 class="h1">{t("招待")}</h1>
       {err && <p class="err">{err}</p>}
       {inv && (
         <>
-          <p class="sub">「{inv.name}」{inv.joined ? "に入っています" : "に招待されました"}</p>
+          <p class="sub">{inv.joined ? t("「{0}」に入っています", inv.name) : t("「{0}」に招待されました", inv.name)}</p>
           <div class="rcv-a">
             {inv.joined ? (
               <button class="btn pri" type="button" onClick={() => setProject(inv.id, "/g")}>
-                開く
+                {t("開く")}
               </button>
             ) : (
               <button class="btn pri" type="button" onClick={join}>
-                入る
+                {t("入る")}
               </button>
             )}
             <a class="btn q" href="#/">
-              やめる
+              {t("やめる")}
             </a>
           </div>
         </>
@@ -156,12 +180,12 @@ export function NoProject() {
   };
   return (
     <div class="wrap rcv">
-      <h1 class="h1">グループ</h1>
-      <p class="sub">招待リンクを開くか、プロジェクトを作ってください</p>
+      <h1 class="h1">{t("グループ")}</h1>
+      <p class="sub">{t("招待リンクを開くか、プロジェクトを作ってください")}</p>
       <form class="rcv-a" onSubmit={make}>
-        <input type="text" value={name} maxLength={40} placeholder="プロジェクトの名前" aria-label="プロジェクトの名前" style="min-height:36px" onInput={(e) => setName(e.currentTarget.value)} />
+        <input type="text" value={name} maxLength={40} placeholder={t("プロジェクトの名前")} aria-label={t("プロジェクトの名前")} style="min-height:36px" onInput={(e) => setName(e.currentTarget.value)} />
         <button class="btn pri" type="submit" disabled={!name.trim()}>
-          作る
+          {t("作る")}
         </button>
       </form>
     </div>
@@ -182,7 +206,7 @@ export function InviteDialog({ project, name, onClose }: { project: number; name
     try {
       const r = await api.post<{ token: string }>(`/api/projects/${project}/invite`);
       setD((x) => (x ? { ...x, token: r.token } : x));
-      toast("作り直しました。前のリンクは使えません");
+      toast(t("作り直しました。前のリンクは使えません"));
     } catch (e) {
       toast((e as Error).message);
     }
@@ -191,26 +215,26 @@ export function InviteDialog({ project, name, onClose }: { project: number; name
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg inv" role="dialog" aria-labelledby="inv-h">
         <h2 id="inv-h" class="h2">
-          「{name}」に招待
+          {t("「{0}」に招待", name)}
         </h2>
         {d && (
           <>
-            <input type="text" class="inv-l" readOnly value={link} aria-label="招待リンク" onFocus={(e) => e.currentTarget.select()} />
-            <p class="sub">このリンクから登録・ログインした人が入れます</p>
-            {d.members.length > 0 && <p class="inv-m">メンバー：{d.members.join("、")}</p>}
+            <input type="text" class="inv-l" readOnly value={link} aria-label={t("招待リンク")} onFocus={(e) => e.currentTarget.select()} />
+            <p class="sub">{t("このリンクから登録・ログインした人が入れます")}</p>
+            {d.members.length > 0 && <p class="inv-m">{t("メンバー：{0}", d.members.join(t("、")))}</p>}
           </>
         )}
         <div class="dlg-acts">
-          <Tip text="新しいリンクにする（前のリンクは使えなくなる）">
+          <Tip text={t("新しいリンクにする（前のリンクは使えなくなる）")}>
             <button class="btn q" type="button" disabled={!d} onClick={again}>
-              作り直す
+              {t("作り直す")}
             </button>
           </Tip>
           <button class="btn q" type="button" onClick={onClose}>
-            閉じる
+            {t("閉じる")}
           </button>
           <button class="btn pri" type="button" disabled={!d} onClick={() => copy(link)}>
-            コピー
+            {t("コピー")}
           </button>
         </div>
       </div>
@@ -237,25 +261,25 @@ export function ExtKey() {
   return (
     <>
       <span class="ext-k">
-        <span class="ext-kl">鍵</span>
+        <span class="ext-kl">{t("鍵")}</span>
         {key ? (
           <>
-            <input type="text" readOnly value={key} aria-label="拡張の鍵" onFocus={(e) => e.currentTarget.select()} />
-            <Tip text="鍵をコピー">
-              <button class="btn q" type="button" aria-label="鍵をコピー" onClick={() => copy(key)}>
-                コピー
+            <input type="text" readOnly value={key} aria-label={t("拡張の鍵")} onFocus={(e) => e.currentTarget.select()} />
+            <Tip text={t("鍵をコピー")}>
+              <button class="btn q" type="button" aria-label={t("鍵をコピー")} onClick={() => copy(key)}>
+                {t("コピー")}
               </button>
             </Tip>
           </>
         ) : (
-          <Tip text={ME.extKey ? "新しい鍵を作る（前の鍵は使えなくなる）" : "拡張の鍵を作る"}>
+          <Tip text={ME.extKey ? t("新しい鍵を作る（前の鍵は使えなくなる）") : t("拡張の鍵を作る")}>
             <button class="btn q" type="button" onClick={make}>
-              {ME.extKey ? "作り直す" : "鍵を作る"}
+              {ME.extKey ? t("作り直す") : t("鍵を作る")}
             </button>
           </Tip>
         )}
       </span>
-      {!key && ME.extKey && <span class="ext-n">前に作った鍵は、もう表示できません。作り直すと、前の鍵は使えなくなります</span>}
+      {!key && ME.extKey && <span class="ext-n">{t("前に作った鍵は、もう表示できません。作り直すと、前の鍵は使えなくなります")}</span>}
     </>
   );
 }
@@ -277,7 +301,7 @@ export function Who() {
         {ME.user.name}
       </span>
       <button class="si who-o" type="button" onClick={out}>
-        <span>ログアウト</span>
+        <span>{t("ログアウト")}</span>
       </button>
     </div>
   );

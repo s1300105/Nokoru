@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { api } from "../api";
 import type { Route } from "../route";
 import { Busy, toast } from "../ui";
+import { t } from "../i18n";
 
 /**
  * スマホの「共有」から開いたとき：共有された文を確かめて、聞いたことに追加する。
@@ -28,39 +29,39 @@ export function Receive({ route }: { route: Route }) {
   };
   return (
     <div class="wrap rcv">
-      <h1 class="h1">共有されたもの</h1>
+      <h1 class="h1">{t("共有されたもの")}</h1>
       {done ? (
         <>
-          <p class="sub">{done.status === "duplicate" ? "もう入っています" : "聞いたことに追加しました"}</p>
+          <p class="sub">{done.status === "duplicate" ? t("もう入っています") : t("聞いたことに追加しました")}</p>
           <div class="rcv-a">
             <a class="btn pri" href={`#/page/new?conv=${done.id}`}>
-              ノートにする
+              {t("ノートにする")}
             </a>
             <a class="btn q" href="#/convs">
-              AIに聞いたこと
+              {t("AIに聞いたこと")}
             </a>
           </div>
         </>
       ) : (
         <>
           <label class="shr-l">
-            <span>題（自分が聞いたこと）</span>
-            <input type="text" value={title} maxLength={200} placeholder="例：円高で株価はどうなる？" onInput={(e) => setTitle(e.currentTarget.value)} />
+            <span>{t("題（自分が聞いたこと）")}</span>
+            <input type="text" value={title} maxLength={200} placeholder={t("例：円高で株価はどうなる？")} onInput={(e) => setTitle(e.currentTarget.value)} />
           </label>
           <label class="shr-l">
-            <span>中身</span>
+            <span>{t("中身")}</span>
             <textarea rows={10} value={text} onInput={(e) => setText(e.currentTarget.value)} />
           </label>
           <div class="rcv-a">
             {busy ? (
-              <Busy text="追加しています" />
+              <Busy text={t("追加しています")} />
             ) : (
               <button class="btn pri" type="button" disabled={!text.trim()} onClick={add}>
-                追加
+                {t("追加")}
               </button>
             )}
             <a class="btn q" href="#/">
-              やめる
+              {t("やめる")}
             </a>
           </div>
         </>

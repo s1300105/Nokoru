@@ -5,6 +5,7 @@ import { go, type Route } from "../route";
 import { Crumb, ShapeBg, shapeClass, ShapeIcon, toast } from "../ui";
 import { usePan, useZoom } from "./Board";
 import { useNarrow } from "./Page";
+import { t } from "../i18n";
 
 /**
  * 部品を作る・直す画面。雛形を作る画面（#/template）と同じ形：
@@ -34,7 +35,7 @@ export function PartEdit({ route }: { route: Route }) {
       .get<CustomKind[]>("/api/kinds")
       .then((ks) => {
         const k = ks.find((x) => x.id === id);
-        if (!k) return toast("この部品は見つかりません。");
+        if (!k) return toast(t("この部品は見つかりません。"));
         setName(k.name);
         setSw(k.swatch);
         setShape(k.shape);
@@ -56,12 +57,12 @@ export function PartEdit({ route }: { route: Route }) {
   };
 
   const st = SWATCH[sw] ?? SWATCH.gray!;
-  const shown = name.trim() || "部品の名前";
+  const shown = name.trim() || t("部品の名前");
   return (
     <>
-      <Crumb up={["#/parts?k", "部品と雛形"]} here={id ? "部品を直す" : "部品を作る"} />
+      <Crumb up={["#/parts?k", t("部品と雛形")]} here={id ? t("部品を直す") : t("部品を作る")} />
       <div class="bar">
-        <div role="radiogroup" aria-label="部品の色" style="display:flex;align-items:center;gap:10px;min-height:36px">
+        <div role="radiogroup" aria-label={t("部品の色")} style="display:flex;align-items:center;gap:10px;min-height:36px">
           {Object.entries(SWATCH).map(([k, w]) => (
             <button
               key={k}
@@ -76,7 +77,7 @@ export function PartEdit({ route }: { route: Route }) {
           ))}
         </div>
         <span aria-hidden="true" style="width:1px;height:22px;background:#DCD6C9;margin:0 6px" />
-        <div class="shps" role="radiogroup" aria-label="部品の形">
+        <div class="shps" role="radiogroup" aria-label={t("部品の形")}>
           {SHAPES.map(([k, n]) => (
             <button key={k} class="shb" type="button" role="radio" aria-checked={shape === k} aria-label={n} title={n} onClick={() => setShape(k)}>
               <ShapeIcon shape={k} />
@@ -85,10 +86,10 @@ export function PartEdit({ route }: { route: Route }) {
         </div>
         <span style="flex:1" />
         <a class="btn q" href="#/parts?k">
-          やめる
+          {t("やめる")}
         </a>
         <button class="btn pri" type="button" disabled={busy || !name.trim()} onClick={save}>
-          保存
+          {t("保存")}
         </button>
       </div>
       <div class="work">
@@ -103,13 +104,13 @@ export function PartEdit({ route }: { route: Route }) {
               onPointerCancel={pan.up}
             >
               <label for="pe-name" style={SR}>
-                部品の名前
+                {t("部品の名前")}
               </label>
               <input
                 id="pe-name"
                 class="ttl serif"
                 type="text"
-                placeholder="部品の名前"
+                placeholder={t("部品の名前")}
                 value={name}
                 autoFocus={!id}
                 maxLength={16}
@@ -127,7 +128,7 @@ export function PartEdit({ route }: { route: Route }) {
                   <div style="padding:8px 8px 2px">
                     <span style={`display:inline-block;font-size:12px;font-weight:500;padding:3px 6px;border-radius:4px;background:${st.bg};color:${st.ink}`}>{shown}</span>
                   </div>
-                  <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{shown}を書く</p>
+                  <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{t("{0}を書く", shown)}</p>
                 </div>
               </div>
             </div>

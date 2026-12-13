@@ -1,7 +1,7 @@
 {
   "name": "Wakeline",
   "short_name": "Wakeline",
-  "lang": "ja",
+  "lang": "en",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f3ec",

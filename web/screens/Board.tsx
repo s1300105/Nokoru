@@ -1,6 +1,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Link, LinkStyle } from "../api";
+import { t } from "../i18n";
 
 /**
  * 紙の上の線：部品の縁から縁へ引く（向きの矢印が部品に隠れないように）。
@@ -172,7 +173,7 @@ export function ArrowDefs() {
   );
 }
 
-const short = (s: string) => (s.length > 8 ? `${s.slice(0, 8)}…` : s || "部品");
+const short = (s: string) => (s.length > 8 ? `${s.slice(0, 8)}…` : s || t("部品"));
 
 /** 線を押したときの小窓：向き・点線・言葉・線を外す */
 export function LinkPop(props: {
@@ -196,14 +197,14 @@ export function LinkPop(props: {
   const a = short(props.aName);
   const b = short(props.bName);
   const dirs: [LinkStyle["dir"], string][] = [
-    ["", "向きなし"],
+    ["", t("向きなし")],
     [">", `${a} → ${b}`],
     ["<", `${b} → ${a}`],
-    ["<>", "両方向き"],
+    ["<>", t("両方向き")],
   ];
   return (
-    <div class="pop lpop" role="dialog" aria-label="線の種類" style={`left:${props.x}px;top:${props.y + below}px`} onPointerDown={(e) => e.stopPropagation()}>
-      <div class="lrow" role="radiogroup" aria-label="線の向き">
+    <div class="pop lpop" role="dialog" aria-label={t("線の種類")} style={`left:${props.x}px;top:${props.y + below}px`} onPointerDown={(e) => e.stopPropagation()}>
+      <div class="lrow" role="radiogroup" aria-label={t("線の向き")}>
         {dirs.map(([k, n]) => (
           <button key={k} class="pi" type="button" role="radio" aria-checked={dir === k} onClick={() => props.onChange({ dir: k })}>
             <span class="ck" aria-hidden="true" />
@@ -213,22 +214,22 @@ export function LinkPop(props: {
       </div>
       <button class="pi" type="button" role="switch" aria-checked={!!st.dash} onClick={() => props.onChange({ dash: !st.dash })}>
         <span class="ck sq" aria-hidden="true" />
-        <span>点線</span>
+        <span>{t("点線")}</span>
       </button>
       <label class="sh" for="lk-label">
-        線の上の言葉
+        {t("線の上の言葉")}
       </label>
       <textarea
         id="lk-label"
         rows={3}
         maxLength={60}
-        placeholder="だから・対立 など"
+        placeholder={t("だから・対立 など")}
         value={st.label ?? ""}
         onInput={(e) => props.onChange({ label: e.currentTarget.value.replace(/\n/g, "") })}
         style="margin:0 6px 6px;width:auto;font-size:14px;line-height:1.5;resize:none"
       />
       <button class="pi" type="button" style="color:#8A2B22" onClick={props.onRemove}>
-        線を外す
+        {t("線を外す")}
       </button>
     </div>
   );

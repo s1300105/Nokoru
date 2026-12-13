@@ -2,11 +2,12 @@ import type { Ctx } from "../convs/importer.js";
 import { parseRef, ref } from "../convs/store.js";
 import { dot, embedder, fromBlob } from "../embed.js";
 import { LlmError } from "../llm/index.js";
-import { relate } from "../llm/tasks.js";
+import { relate, versionOf } from "../llm/tasks.js";
 import { logReaction } from "../log.js";
 import { UserError } from "../map.js";
 import { noteFullText } from "../notes.js";
 import type { DB } from "../db.js";
+import { t } from "../i18n.js";
 
 async function cacheGet(db: DB, key: string, stamp: string): Promise<unknown> {
   const r = (await db.prepare("SELECT stamp, value FROM cache WHERE key = ?").get(key)) as { stamp: string; value: string } | undefined;
@@ -38,7 +39,7 @@ interface P {
 export async function nodeAnalysis(ctx: Ctx, r: string) {
   const { db, llm } = ctx;
   const target = parseRef(r);
-  if (!target) throw new UserError("ノードが見つかりません。");
+  if (!target) throw new UserError(t("ノードが見つかりません。"));
   const pts: P[] = [
     ...((await db.prepare("SELECT id, title, theme_id, emb FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL").all()) as {
       id: number;
@@ -54,7 +55,7 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
     }[]).map((n) => ({ ref: ref("n", n.id), label: n.title, theme: n.theme_id, v: fromBlob(n.emb) })),
   ];
   const me = pts.find((p) => p.ref === r);
-  if (!me) throw new UserError("ノードが見つかりません。");
+  if (!me) throw new UserError(t("ノードが見つかりません。"));
   const known = new Map<string, string>();
   if (target.kind === "n") {
     for (const x of (await db.prepare("SELECT a, b, kind FROM note_rels WHERE a = ? OR b = ?").all(target.id, target.id)) as { a: number; b: number; kind: string }[])
@@ -91,7 +92,7 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
       }
     }
     await cacheSet(db, `rel:${r}`, stamp, asked);
-    await logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: relate.version });
+    await logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: versionOf(relate) });
   }
   return pts.flatMap((p) => {
     const kind = p.ref === r ? undefined : (known.get(p.ref) ?? asked![p.ref]);

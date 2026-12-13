@@ -6,6 +6,7 @@ import { go, type Route } from "../route";
 import { KIND_LABEL } from "../Share";
 import { Busy, Crumb, Tip, toast } from "../ui";
 import { monthLabel, useToday, weekLabel } from "../when";
+import { t, tx } from "../i18n";
 
 /**
  * グループ（プロジェクト）の画面：共有の棚・出したものの中身。
@@ -33,7 +34,7 @@ interface Row {
   rels: Record<RelKind, number>;
 }
 type RelKind = "add" | "against" | "ask";
-export const REL_LABEL: Record<RelKind, string> = { add: "補足", against: "反対", ask: "質問" };
+export const REL_LABEL: Record<RelKind, string> = { add: t("補足"), against: t("反対"), ask: t("質問") };
 interface Link {
   id: number;
   dir: "in" | "out";
@@ -64,9 +65,9 @@ interface Cat<T> {
 /** 棚のまとめ方（ノート一覧と同じく、週・月でも見られる） */
 type GView = "cat" | "week" | "month";
 const GVIEWS: [GView, string][] = [
-  ["cat", "カテゴリ"],
-  ["week", "週"],
-  ["month", "月"],
+  ["cat", t("カテゴリ")],
+  ["week", t("週")],
+  ["month", t("月")],
 ];
 
 function useGView(key: string) {
@@ -80,7 +81,7 @@ function useGView(key: string) {
     localStorage.setItem(key, v);
   };
   const tools = (
-    <div class="vw" role="group" aria-label="まとめ方">
+    <div class="vw" role="group" aria-label={t("まとめ方")}>
       {GVIEWS.map(([v, name]) => (
         <button key={v} type="button" aria-pressed={view === v} onClick={() => pick(v)}>
           {name}
@@ -160,7 +161,7 @@ function TakeActs({ r, reload }: { r: Row; reload: () => unknown }) {
   if (r.answer)
     return (
       <a class="gok" href={`#/g/item/${r.answer.id}`}>
-        {r.answer.by}のノート
+        {t("{0}のノート", r.answer.by)}
       </a>
     );
   if (r.takenByMe)
@@ -177,13 +178,13 @@ function TakeActs({ r, reload }: { r: Row; reload: () => unknown }) {
             )
           }
         >
-          ノートを書く
+          {t("ノートを書く")}
         </button>
-        <Tip text="まとめるのをやめる">
+        <Tip text={t("まとめるのをやめる")}>
           <button
             class="btn q"
             type="button"
-            aria-label="まとめるのをやめる"
+            aria-label={t("まとめるのをやめる")}
             onClick={() =>
               run(
                 () => api.post(`/api/group/items/${r.id}/take`, { on: false }),
@@ -191,14 +192,14 @@ function TakeActs({ r, reload }: { r: Row; reload: () => unknown }) {
               )
             }
           >
-            やめる
+            {t("やめる")}
           </button>
         </Tip>
       </span>
     );
-  if (r.taker) return <span class="gm">{r.taker}がまとめ中</span>;
+  if (r.taker) return <span class="gm">{t("{0}がまとめ中", r.taker)}</span>;
   return (
-    <Tip text="この聞いたことを、私がノートにまとめる" left>
+    <Tip text={t("この聞いたことを、私がノートにまとめる")} left>
       <button
         class="btn"
         type="button"
@@ -209,7 +210,7 @@ function TakeActs({ r, reload }: { r: Row; reload: () => unknown }) {
           )
         }
       >
-        私がまとめる
+        {t("私がまとめる")}
       </button>
     </Tip>
   );
@@ -219,7 +220,7 @@ function Badges({ r }: { r: Row }) {
   return (
     <>
       <span class="gk">{KIND_LABEL[r.kind]}</span>
-      {r.unsure && <span class="gu">よく分かっていない</span>}
+      {r.unsure && <span class="gu">{t("よく分かっていない")}</span>}
     </>
   );
 }
@@ -228,7 +229,7 @@ function Badges({ r }: { r: Row }) {
 const relText = (n: Record<RelKind, number>) =>
   (Object.keys(REL_LABEL) as RelKind[])
     .filter((k) => n[k])
-    .map((k) => `・${REL_LABEL[k]} ${n[k]}`)
+    .map((k) => t("・{0} {1}", REL_LABEL[k], n[k]))
     .join("");
 
 /* ───────── 共有の棚 ───────── */
@@ -236,13 +237,13 @@ export function Shelf() {
   const { data, err, load } = useLoad<Cat<Row>[]>("/api/group/shelf");
   const { tools, group } = useGView("shelfView");
   const project = useProjectName();
-  if (err) return frame("共有の棚", <p class="err">{err}</p>, undefined, undefined, project);
-  if (!data) return frame("共有の棚", <Busy text="読み込んでいます" />, undefined, undefined, project);
+  if (err) return frame(t("共有の棚"), <p class="err">{err}</p>, undefined, undefined, project);
+  if (!data) return frame(t("共有の棚"), <Busy text={t("読み込んでいます")} />, undefined, undefined, project);
   return frame(
-    "共有の棚",
+    t("共有の棚"),
     data.length === 0 ? (
       <p class="sub">
-        まだ誰も出していません。聞いたことやノートの「出す」から出せます
+        {t("まだ誰も出していません。聞いたことやノートの「出す」から出せます")}
       </p>
     ) : (
       group(data).map((c) => (
@@ -257,10 +258,7 @@ export function Shelf() {
                   </span>
                   <a href={`#/g/item/${r.id}`}>{r.title}</a>
                   <span class="gm">
-                    {r.by}・{md(r.day)}
-                    {r.memo && `・「${r.memo}」`}
-                    {relText(r.rels)}
-                    {cat && `・${cat}`}
+                    {t("{0}・{1}{2}{3}{4}", r.by, md(r.day), r.memo && t("・「{0}」", r.memo), relText(r.rels), cat && t("・{0}", cat))}
                   </span>
                 </div>
                 <TakeActs r={r} reload={load} />
@@ -272,9 +270,9 @@ export function Shelf() {
     ),
     undefined,
     <div class="gtools">
-      <Tip text="ノートを書く。保存すると、このプロジェクトに出る">
+      <Tip text={t("ノートを書く。保存すると、このプロジェクトに出る")}>
         <button class="btn pri" type="button" onClick={() => run(async () => go(`#/page/${(await api.post<{ id: number }>("/api/group/write")).id}`))}>
-          書いて出す
+          {t("書いて出す")}
         </button>
       </Tip>
       {data.length > 0 && tools}
@@ -287,10 +285,10 @@ export function Shelf() {
 export function Item({ route }: { route: Route }) {
   const id = Number(route.path[2]);
   const { data: d, err, load } = useLoad<Detail>(`/api/group/items/${id}`);
-  const up: [string, string] = ["#/g/shelf", "共有の棚"];
+  const up: [string, string] = ["#/g/shelf", t("共有の棚")];
   const project = useProjectName();
-  if (err) return frame("見つかりません", <p class="err">{err}</p>, up, undefined, project);
-  if (!d) return frame("", <Busy text="読み込んでいます" />, up, undefined, project);
+  if (err) return frame(t("見つかりません"), <p class="err">{err}</p>, up, undefined, project);
+  if (!d) return frame("", <Busy text={t("読み込んでいます")} />, up, undefined, project);
   const row: Row = d;
   return frame(
     d.title,
@@ -300,33 +298,27 @@ export function Item({ route }: { route: Route }) {
           <Badges r={row} />
         </span>
         <span class="gm">
-          {d.by}・{md(d.day)}
+          {t("{0}・{1}", d.by, md(d.day))}
         </span>
         <span style="flex:1" />
         <TakeActs r={row} reload={load} />
         {!d.mine && <RelButton id={d.id} onDone={load} />}
       </div>
-      {d.memo && <p class="gmemo">「{d.memo}」</p>}
+      {d.memo && <p class="gmemo">{t("「{0}」", d.memo)}</p>}
       {d.links
         .filter((l) => l.dir === "out")
         .map((l) => (
           <p key={l.id} class="sub">
-            <a href={`#/g/item/${l.item.id}`}>
-              {l.item.by}の「{l.item.title}」
-            </a>
-            への{REL_LABEL[l.kind]}
+            {tx("{0}への{1}", <a href={`#/g/item/${l.item.id}`}>{t("{0}の「{1}」", l.item.by, l.item.title)}</a>, REL_LABEL[l.kind])}
             {l.mine && <Unlink id={l.id} onDone={load} />}
           </p>
         ))}
       {d.answers && (
         <p class="sub">
-          <a href={`#/g/item/${d.answers.id}`}>
-            {d.answers.by}の「{d.answers.title}」
-          </a>
-          のまとめ
+          {tx("{0}のまとめ", <a href={`#/g/item/${d.answers.id}`}>{t("{0}の「{1}」", d.answers.by, d.answers.title)}</a>)}
         </p>
       )}
-      <section class="gbody" aria-label="中身">
+      <section class="gbody" aria-label={t("中身")}>
         {d.body.turns?.map((t, i) => (
           <div key={i} class={t.role === "user" ? "gq-u" : "gq-a"}>
             <span class="gm">{t.role === "user" ? d.by : "AI"}</span>
@@ -343,8 +335,8 @@ export function Item({ route }: { route: Route }) {
         ))}
       </section>
       {d.links.some((l) => l.dir === "in") && (
-        <section class="gsec" aria-label="つけられたもの">
-          <h2 class="h2">補足・反対・質問</h2>
+        <section class="gsec" aria-label={t("つけられたもの")}>
+          <h2 class="h2">{t("補足・反対・質問")}</h2>
           <ul class="gl">
             {d.links
               .filter((l) => l.dir === "in")
@@ -356,7 +348,7 @@ export function Item({ route }: { route: Route }) {
                     </span>
                     <a href={`#/g/item/${l.item.id}`}>{l.item.title}</a>
                     <span class="gm">
-                      {l.item.by}・{KIND_LABEL[l.item.kind]}・{md(l.day)}
+                      {t("{0}・{1}・{2}", l.item.by, KIND_LABEL[l.item.kind], md(l.day))}
                     </span>
                   </div>
                   {l.mine && <Unlink id={l.id} onDone={load} />}
@@ -366,15 +358,15 @@ export function Item({ route }: { route: Route }) {
         </section>
       )}
       {d.near.length > 0 && (
-        <section class="gsec" aria-label="近いもの">
-          <h2 class="h2">近いもの</h2>
+        <section class="gsec" aria-label={t("近いもの")}>
+          <h2 class="h2">{t("近いもの")}</h2>
           <ul class="gl">
             {d.near.map((n) => (
               <li key={n.id}>
                 <div class="gt">
                   <a href={`#/g/item/${n.id}`}>{n.title}</a>
                   <span class="gm">
-                    {n.by}・{KIND_LABEL[n.kind]}・{md(n.day)}
+                    {t("{0}・{1}・{2}", n.by, KIND_LABEL[n.kind], md(n.day))}
                   </span>
                 </div>
               </li>
@@ -392,9 +384,9 @@ export function Item({ route }: { route: Route }) {
 /** つないだものを外す（つないだ人だけ） */
 function Unlink({ id, onDone }: { id: number; onDone: () => unknown }) {
   return (
-    <Tip text="このつながりを外す">
-      <button class="btn q" type="button" aria-label="つながりを外す" onClick={() => run(() => api.del(`/api/group/rels/${id}`), onDone)}>
-        外す
+    <Tip text={t("このつながりを外す")}>
+      <button class="btn q" type="button" aria-label={t("つながりを外す")} onClick={() => run(() => api.del(`/api/group/rels/${id}`), onDone)}>
+        {t("外す")}
       </button>
     </Tip>
   );
@@ -405,9 +397,9 @@ function RelButton({ id, onDone }: { id: number; onDone: () => unknown }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Tip text="補足・反対・質問をつける">
+      <Tip text={t("補足・反対・質問をつける")}>
         <button class="btn" type="button" onClick={() => setOpen(true)}>
-          つける
+          {t("つける")}
         </button>
       </Tip>
       {open && (
@@ -445,39 +437,39 @@ function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; o
   const link = (from: number) =>
     run(async () => {
       await api.post(`/api/group/items/${id}/rel`, { from, kind });
-      toast(`${REL_LABEL[kind]}としてつなぎました`);
+      toast(t("{0}としてつなぎました", REL_LABEL[kind]));
       onDone();
     });
   return (
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg shr grd" role="dialog" aria-labelledby="grd-h">
         <h2 id="grd-h" class="h2">
-          補足・反対・質問をつける
+          {t("補足・反対・質問をつける")}
         </h2>
-        <div class="vw" role="group" aria-label="種類">
+        <div class="vw" role="group" aria-label={t("種類")}>
           {(Object.keys(REL_LABEL) as RelKind[]).map((k) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
               {REL_LABEL[k]}
             </button>
           ))}
         </div>
-        <Tip text={`${REL_LABEL[kind]}をノートに書く。保存するとグループに出て、つながる`}>
+        <Tip text={t("{0}をノートに書く。保存するとグループに出て、つながる", REL_LABEL[kind])}>
           <button class="btn pri" type="button" onClick={write}>
-            新しく書く
+            {t("新しく書く")}
           </button>
         </Tip>
-        <span class="gm">自分が出したものから選ぶ</span>
-        {!cands && !err && <Busy text="読み込んでいます" />}
-        {cands && cands.length === 0 && <p class="sub">ほかに出したものが、まだありません</p>}
+        <span class="gm">{t("自分が出したものから選ぶ")}</span>
+        {!cands && !err && <Busy text={t("読み込んでいます")} />}
+        {cands && cands.length === 0 && <p class="sub">{t("ほかに出したものが、まだありません")}</p>}
         {cands && cands.length > 0 && (
           <ul class="grd-l">
             {cands.map((c) => (
               <li key={c.id}>
                 <span class="shr-k">{KIND_LABEL[c.kind]}</span>
                 <span class="grd-t">{c.title}</span>
-                <Tip text={`${REL_LABEL[kind]}としてつなぐ`}>
-                  <button class="btn q" type="button" aria-label={`「${c.title}」を${REL_LABEL[kind]}としてつなぐ`} onClick={() => link(c.id)}>
-                    つなぐ
+                <Tip text={t("{0}としてつなぐ", REL_LABEL[kind])}>
+                  <button class="btn q" type="button" aria-label={t("「{0}」を{1}としてつなぐ", c.title, REL_LABEL[kind])} onClick={() => link(c.id)}>
+                    {t("つなぐ")}
                   </button>
                 </Tip>
               </li>
@@ -487,7 +479,7 @@ function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; o
         {err && <p class="err">{err}</p>}
         <div class="dlg-acts">
           <button class="btn q" type="button" onClick={onClose}>
-            やめる
+            {t("やめる")}
           </button>
         </div>
       </div>

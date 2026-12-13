@@ -18,6 +18,7 @@ import { coreDb, groupDb, personalDb, type DB } from "../src/db.js";
 import { pgliteBackend } from "../src/sql.js";
 import * as group from "../src/group.js";
 import { embedder, prepareEmbedder } from "../src/embed.js";
+import { setDefaultLang } from "../src/lang.js";
 import { createLlm } from "../src/llm/index.js";
 import { chooseParent } from "../src/map.js";
 import { createNote, saveNote, type PartIn } from "../src/notes.js";
@@ -33,6 +34,8 @@ if (major < 22) {
   process.exit(1);
 }
 
+// 試し用のデータは日本語の作り話なので、準備は日本語で進める（画面の言語は、画面で選ぶ）
+setDefaultLang("ja");
 console.log("Wakeline（試し用）を準備しています…");
 // 試し用のデータだけに使う、決まった鍵（ふだんの鍵は .env にある）
 setDataKey("6e6f6b6f72752d64656d6f2d6b65792d6f6e6c792d666f722d64656d6f2d2121");

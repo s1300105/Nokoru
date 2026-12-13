@@ -5,6 +5,7 @@ import { isFrame, KINDS, shapeOf, STANDARD, styleOf, SWATCH, type CustomKind } f
 import { go, type Route } from "../route";
 import { Busy, Crumb, ShapeBg, shapeClass, Tip, toast } from "../ui";
 import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, useZoom, withStyle, type Box } from "./Board";
+import { t, tc } from "../i18n";
 
 /**
  * 新規ページ：白紙か雛形から、部品を置いて書く。会話を横に開いて、文を選んでノートに入れられる。
@@ -15,15 +16,15 @@ import { ArrowDefs, LinkPop, segment, styleOfLink, usePan, useZoom, withStyle, t
  */
 
 const PH: Record<string, string> = {
-  goal: "このページのゴールは…",
-  reason: "そう考えた理由は…",
-  basis: "事実・データ・出典",
-  q: "次に確かめたいこと",
-  sum: "ひとことでまとめると…",
-  ng: "今回できなかったこと・残った課題",
-  tl: "見出しを入力",
-  ts: "メモを入力",
-  none: "自分の言葉で1〜2行にまとめ直す",
+  goal: t("このページのゴールは…"),
+  reason: t("そう考えた理由は…"),
+  basis: t("事実・データ・出典"),
+  q: t("次に確かめたいこと"),
+  sum: t("ひとことでまとめると…"),
+  ng: t("今回できなかったこと・残った課題"),
+  tl: t("見出しを入力"),
+  ts: t("メモを入力"),
+  none: t("自分の言葉で1〜2行にまとめ直す"),
 };
 const SET_KINDS = ["sum", "basis", "q", "reason", "goal", "ng"];
 
@@ -134,7 +135,7 @@ export function Page({ route }: { route: Route }) {
   const [noteId, setNoteId] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [title, setTitle] = useState("");
-  const [titleHint, setTitleHint] = useState("タイトル");
+  const [titleHint, setTitleHint] = useState(t("タイトル"));
   const [tpl, setTpl] = useState("");
   const [parts, setParts] = useState<Part[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
@@ -239,7 +240,7 @@ export function Page({ route }: { route: Route }) {
     setErr("");
     if (!id) {
       setTitle("");
-      setTitleHint("タイトル");
+      setTitleHint(t("タイトル"));
       setTpl("");
       setParts([]);
       setLinks([]);
@@ -277,10 +278,10 @@ export function Page({ route }: { route: Route }) {
       .get<Template[]>("/api/templates")
       .then((all) => {
         setTemplates(all);
-        const t = all.find((x) => x.id === tplEdit && !x.builtin);
-        if (!t) return toast("この雛形は見つかりません。");
-        const { ps, ls } = fromTemplate(t);
-        setTitle(t.name);
+        const tp = all.find((x) => x.id === tplEdit && !x.builtin);
+        if (!tp) return toast(t("この雛形は見つかりません。"));
+        const { ps, ls } = fromTemplate(tp);
+        setTitle(tp.name);
         setParts(ps);
         setLinks(ls);
         setTpl("");
@@ -289,8 +290,8 @@ export function Page({ route }: { route: Route }) {
   }, [tplEdit]);
 
   useEffect(() => {
-    const t = templates.find((x) => x.id === tpl);
-    setTitleHint(tplMode ? "雛形の名前" : t?.titleHint || "タイトル");
+    const tp = templates.find((x) => x.id === tpl);
+    setTitleHint(tplMode ? t("雛形の名前") : tp?.titleHint || t("タイトル"));
   }, [tpl, templates, tplMode]);
 
   // 横の会話
@@ -428,7 +429,7 @@ export function Page({ route }: { route: Route }) {
     edit();
     setParts((ps) => {
       const pos = x == null ? free(ps.length) : { x, y: y! };
-      return [...ps, { key: newKey(), kind: "none", label: "聞いたことから", text, x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: 340, fromConv: sideConv }];
+      return [...ps, { key: newKey(), kind: "none", label: t("聞いたことから"), text, x: Math.max(0, pos.x), y: Math.max(90, pos.y), w: 340, fromConv: sideConv }];
     });
     track("quote");
   };
@@ -466,12 +467,12 @@ export function Page({ route }: { route: Route }) {
     const name = newTpl.trim();
     if (!name) return;
     try {
-      const t = await postTemplate(name);
-      setTemplates((ts) => [...ts, t]);
-      setTpl(t.id);
+      const tp = await postTemplate(name);
+      setTemplates((ts) => [...ts, tp]);
+      setTpl(tp.id);
       setNewTpl("");
       setPop("");
-      toast(`雛形「${t.name}」を作りました`);
+      toast(t("雛形「{0}」を作りました", tp.name));
     } catch (e) {
       toast((e as Error).message);
     }
@@ -587,7 +588,7 @@ export function Page({ route }: { route: Route }) {
     edit();
     setLinks((ls) => ls.filter((_, j) => j !== i));
     setLinkSel(null);
-    toast("線を外しました", () => {
+    toast(t("線を外しました"), () => {
       edit();
       setLinks((ls) => [...ls, gone]);
     });
@@ -611,14 +612,14 @@ export function Page({ route }: { route: Route }) {
       <div class="page">
         <p class="err">{err}</p>
         <a class="btn" href="#/page/new" style="align-self:flex-start">
-          ノート作成
+          {t("ノート作成")}
         </a>
       </div>
     );
 
-  const tplName = templates.find((t) => t.id === tpl)?.name ?? "白紙";
+  const tplName = templates.find((t) => t.id === tpl)?.name ?? t("白紙");
   const byKey = new Map(parts.map((p) => [p.key, p]));
-  const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? "囲み" : nameOf(p.kind));
+  const nameIn = (p: Part) => p.label || (isFrame(p.kind) ? t("囲み") : nameOf(p.kind));
   // 紙の広さ：置いた部品の右と下に余白を残して広げる
   const size = parts.reduce(
     (m, p) => {
@@ -634,13 +635,13 @@ export function Page({ route }: { route: Route }) {
     return (
       <>
         {!linkFrom && (
-          <button class="ib" type="button" aria-label="ほかの部品と線でつなぐ" onClick={() => setLinkFrom(p.key)}>
+          <button class="ib" type="button" aria-label={t("ほかの部品と線でつなぐ")} onClick={() => setLinkFrom(p.key)}>
             <IconLink />
           </button>
         )}
         {linkFrom && !me && (
           <button class="ib" type="button" style="background:#1E1B17;color:#FBF9F4;padding:0 8px" onClick={() => toggleLink(p.key)}>
-            {linked ? "線を外す" : "ここにつなぐ"}
+            {linked ? t("線を外す") : t("ここにつなぐ")}
           </button>
         )}
       </>
@@ -654,7 +655,7 @@ export function Page({ route }: { route: Route }) {
     setLinks(links.filter(([a, b]) => a !== p.key && b !== p.key));
     setLinkFrom("");
     setLinkSel(null);
-    toast(`「${nameIn(p)}」を削除しました`, () => {
+    toast(t("「{0}」を削除しました", nameIn(p)), () => {
       edit();
       setParts((ps) => [...ps.slice(0, at), p, ...ps.slice(at)]);
       setLinks((ls) => [...ls, ...gone]);
@@ -692,7 +693,7 @@ export function Page({ route }: { route: Route }) {
 
   return (
     <>
-      {tplMode && <Crumb up={["#/parts?t", "部品と雛形"]} here={tplEdit ? "雛形を直す" : "雛形を作る"} />}
+      {tplMode && <Crumb up={["#/parts?t", t("部品と雛形")]} here={tplEdit ? t("雛形を直す") : t("雛形を作る")} />}
       <div class="bar" style={narrow ? "position:relative" : ""}>
         <div style={anchor}>
           <button class="tb" type="button" aria-expanded={pop === "tpl"} onClick={() => toggle("tpl")}>
@@ -701,35 +702,35 @@ export function Page({ route }: { route: Route }) {
             <i class="cv" aria-hidden="true" />
           </button>
           {pop === "tpl" && (
-            <div role="menu" aria-label="白紙か雛形を選ぶ" class="pop" style={popAt}>
+            <div role="menu" aria-label={t("白紙か雛形を選ぶ")} class="pop" style={popAt}>
               <div class="popl">
                 <button class="pi" role="menuitem" type="button" onClick={() => useTemplate(null)}>
-                  白紙
+                  {t("白紙")}
                 </button>
-                <div class="sh">雛形</div>
-                {templates.map((t) => (
-                  <button key={t.id} class="pi" role="menuitem" type="button" onClick={() => useTemplate(t)}>
-                    {t.name}
-                    {!t.builtin && <span class="m">自分の雛形</span>}
+                <div class="sh">{t("雛形")}</div>
+                {templates.map((tp) => (
+                  <button key={tp.id} class="pi" role="menuitem" type="button" onClick={() => useTemplate(tp)}>
+                    {tp.name}
+                    {!tp.builtin && <span class="m">{t("自分の雛形")}</span>}
                   </button>
                 ))}
                 {!tplMode && (
                   <details class="fold" style="margin-top:6px;padding:0 10px 4px">
-                    <summary>今の形を雛形にする</summary>
+                    <summary>{t("今の形を雛形にする")}</summary>
                     <div style="display:flex;gap:6px;padding:6px 0 2px">
                       <label for="tp-name" style={SR}>
-                        雛形の名前
+                        {t("雛形の名前")}
                       </label>
                       <input
                         id="tp-name"
                         type="text"
-                        placeholder="雛形の名前"
+                        placeholder={t("雛形の名前")}
                         value={newTpl}
                         onInput={(e) => setNewTpl(e.currentTarget.value)}
                         style="flex:1;min-width:0;min-height:34px;font-size:14px"
                       />
                       <button class="btn" type="button" disabled={!newTpl.trim() || !parts.length} onClick={saveTemplate} style="min-height:34px">
-                        保存
+                        {t("保存")}
                       </button>
                     </div>
                   </details>
@@ -741,23 +742,23 @@ export function Page({ route }: { route: Route }) {
         <div style={anchor}>
           <button class="tb" type="button" aria-expanded={pop === "pal"} onClick={() => toggle("pal")}>
             <IconPlus />
-            <span>部品</span>
+            <span>{t("部品")}</span>
           </button>
           {pop === "pal" && (
-            <div role="dialog" aria-label="部品を追加" class="pop" style={popAt}>
+            <div role="dialog" aria-label={t("部品を追加")} class="pop" style={popAt}>
               <div class="popl">
                 {STANDARD.map((k) => (
                   <PalItem key={k} kind={k} name={KINDS[k]!.name} dot={KINDS[k]!.dot} onAdd={() => add(k)} />
                 ))}
-                <div class="sh">囲み</div>
-                <PalItem kind="frame" name="四角の囲み" dot="transparent" onAdd={() => add("frame")} />
-                <PalItem kind="oval" name="楕円の囲み" dot="transparent" onAdd={() => add("oval")} />
-                <div class="sh">自分で作った部品</div>
+                <div class="sh">{t("囲み")}</div>
+                <PalItem kind="frame" name={t("四角の囲み")} dot="transparent" onAdd={() => add("frame")} />
+                <PalItem kind="oval" name={t("楕円の囲み")} dot="transparent" onAdd={() => add("oval")} />
+                <div class="sh">{t("自分で作った部品")}</div>
                 {custom.map((c) => (
                   <PalItem key={c.id} kind={`u${c.id}`} name={c.name} dot={(SWATCH[c.swatch] ?? SWATCH.gray!).dot} onAdd={() => add(`u${c.id}`)} />
                 ))}
                 <a class="pi" href="#/parts" style="color:#6B665C;font-size:13px;text-decoration:underline">
-                  部品を作る・名前を変える・削除するのは「部品と雛形」で
+                  {t("部品を作る・名前を変える・削除するのは「部品と雛形」で")}
                 </a>
               </div>
             </div>
@@ -765,21 +766,21 @@ export function Page({ route }: { route: Route }) {
         </div>
         {!tplMode && (
           <div style={anchor}>
-            <Tip text="AIに聞いたことを横に開く" down left off={pop === "pick"}>
-              <button class="tb" type="button" aria-label="AIに聞いたことを横に開く" aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
+            <Tip text={t("AIに聞いたことを横に開く")} down left off={pop === "pick"}>
+              <button class="tb" type="button" aria-label={t("AIに聞いたことを横に開く")} aria-expanded={pop === "pick"} aria-pressed={convOn} onClick={() => toggle("pick")}>
                 <i class="hol" aria-hidden="true" />
-                <span>聞いたこと</span>
+                <span>{t("聞いたこと")}</span>
               </button>
             </Tip>
             {pop === "pick" && (
-              <div role="dialog" aria-label="聞いたことを選ぶ" class="pop" style={narrow ? popAt : "width:330px"}>
+              <div role="dialog" aria-label={t("聞いたことを選ぶ")} class="pop" style={narrow ? popAt : "width:330px"}>
                 <label for="cv-q" style={SR}>
-                  聞いたことを探す
+                  {t("聞いたことを探す")}
                 </label>
                 <input
                   id="cv-q"
                   type="search"
-                  placeholder="聞いたことを探す"
+                  placeholder={t("聞いたことを探す")}
                   value={pq}
                   onInput={(e) => setPq(e.currentTarget.value)}
                   style="width:100%;min-height:36px;font-size:14px;margin-bottom:6px"
@@ -787,12 +788,12 @@ export function Page({ route }: { route: Route }) {
                 <div class="popl">
                   {!convList && (
                     <div style="padding:0 10px">
-                      <Busy text="読み込んでいます" />
+                      <Busy text={t("読み込んでいます")} />
                     </div>
                   )}
                   {convList && !filtered.length && (
                     <p class="sub" style="padding:8px 10px">
-                      見つかりません
+                      {t("見つかりません")}
                     </p>
                   )}
                   {filtered.slice(0, 60).map((c) => (
@@ -810,7 +811,7 @@ export function Page({ route }: { route: Route }) {
                       <i class={made(c.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(c.source) ? "#26231E" : "#8E887C"}`} />
                       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{c.title}</span>
                       <span class="m">
-                        {c.ai} ・ {md(c.day)}
+                        {t("{0} ・ {1}", c.ai, md(c.day))}
                       </span>
                     </button>
                   ))}
@@ -823,21 +824,21 @@ export function Page({ route }: { route: Route }) {
         {tplMode ? (
           <>
             <a class="btn q" href="#/parts">
-              やめる
+              {t("やめる")}
             </a>
             <button class="btn pri" type="button" disabled={busy || !title.trim() || !parts.length} onClick={saveAsTemplate}>
-              保存
+              {t("保存")}
             </button>
           </>
         ) : (
           <>
             <span style="font-size:12px;color:#8E887C" aria-live="polite">
-              {saving === "saving" ? "保存中…" : ""}
+              {saving === "saving" ? t("保存中…") : ""}
             </span>
             {status === "saved" && noteId !== null && <ShareButton kind="note" id={noteId} />}
-            <Tip text={status === "saved" ? "変更を保存（下書きは自動で保存）" : "ノートとして保存（下書きは自動で保存）"} down>
-              <button class="btn pri" type="button" aria-label={status === "saved" ? "保存" : "ノートとして保存"} disabled={busy || !loaded} onClick={save}>
-                保存
+            <Tip text={status === "saved" ? t("変更を保存（下書きは自動で保存）") : t("ノートとして保存（下書きは自動で保存）")} down>
+              <button class="btn pri" type="button" aria-label={status === "saved" ? t("保存") : t("ノートとして保存")} disabled={busy || !loaded} onClick={save}>
+                {t("保存")}
               </button>
             </Tip>
           </>
@@ -846,7 +847,7 @@ export function Page({ route }: { route: Route }) {
 
       {teamTo && status !== "saved" && !savedInfo && (
         <p class="sub" role="note" style="margin:0;padding:8px 20px;border-bottom:1px solid #E4DFD3;font-size:13px;color:#4A4539">
-          保存すると、グループの「{teamTo}」に出ます
+          {t("保存すると、グループの「{0}」に出ます", teamTo)}
         </p>
       )}
       {savedInfo && (
@@ -864,26 +865,26 @@ export function Page({ route }: { route: Route }) {
               )}
               <circle cx="48" cy="10" r="7" fill="#26231E" />
             </svg>
-            {savedInfo.withConv ? "ノートになり、聞いたこととつながりました" : "ノートになりました"}
+            {savedInfo.withConv ? t("ノートになり、聞いたこととつながりました") : t("ノートになりました")}
           </span>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             {savedInfo.team?.shared && (
               <a class="btn pri" href={itemHref(savedInfo.team.item!, savedInfo.team.project)}>
-                棚で見る
+                {t("棚で見る")}
               </a>
             )}
             <a class="btn" href={`#/?focus=n${noteId}`}>
-              地図で見る
+              {t("地図で見る")}
             </a>
           </div>
           {savedInfo.team &&
             (savedInfo.team.shared ? (
               <span class="sub" style="flex-basis:100%">
-                グループに出しました
+                {t("グループに出しました")}
               </span>
             ) : (
               <span style="flex-basis:100%;font-size:14px;font-weight:600;color:#1E1B17">
-                まだグループには出ていません。{savedInfo.team.need ?? "まとめ"}を書いて保存すると出ます
+                {t("まだグループには出ていません。{0}を書いて保存すると出ます", savedInfo.team.need ?? tc("足りないもの", "まとめ"))}
               </span>
             ))}
           {savedInfo.warning && (
@@ -901,19 +902,19 @@ export function Page({ route }: { route: Route }) {
 
       <div class="work" style={narrow ? "flex-direction:column" : ""}>
         {convOn && (
-          <aside class="conv" aria-label="聞いたこと" style={narrow ? "flex:none;max-height:42vh;border-right:0;border-bottom:1px solid #E4DFD3" : ""}>
+          <aside class="conv" aria-label={t("聞いたこと")} style={narrow ? "flex:none;max-height:42vh;border-right:0;border-bottom:1px solid #E4DFD3" : ""}>
             <div style="display:flex;align-items:flex-start;gap:10px;padding:16px 12px 10px 20px">
               <i class={made(conv?.source) ? "hol dsh" : "hol"} aria-hidden="true" style={`color:${made(conv?.source) ? "#26231E" : "#8E887C"};margin-top:7px`} />
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
                 <span class="serif" style="font-size:17px;font-weight:600;color:#1E1B17;line-height:1.45">
                   {conv?.title ?? "…"}
                 </span>
-                <span style="font-size:12px;color:#6B665C">{conv ? `${conv.ai} ・ ${md(conv.day)}` : ""}</span>
+                <span style="font-size:12px;color:#6B665C">{conv ? t("{0} ・ {1}", conv.ai, md(conv.day)) : ""}</span>
               </div>
               <button
                 class="btn q"
                 type="button"
-                aria-label="聞いたことを閉じる"
+                aria-label={t("聞いたことを閉じる")}
                 style="min-height:32px;padding:0 8px"
                 onClick={() => {
                   edit();
@@ -925,50 +926,50 @@ export function Page({ route }: { route: Route }) {
             </div>
             {pasts.length > 0 && (
               <div style="padding:0 20px 10px">
-                <Tip text="前に自分で書いたことを探す" down left>
-                  <button class="mini" type="button" aria-label="前に自分で書いたことを探す" aria-pressed={look} onClick={() => setLook(!look)}>
-                    前に書いたこと
+                <Tip text={t("前に自分で書いたことを探す")} down left>
+                  <button class="mini" type="button" aria-label={t("前に自分で書いたことを探す")} aria-pressed={look} onClick={() => setLook(!look)}>
+                    {t("前に書いたこと")}
                   </button>
                 </Tip>
               </div>
             )}
-            <div class="log" role="log" aria-label="聞いたこと（そのまま）" onMouseUp={grabSel} onKeyUp={grabSel} onTouchEnd={() => setTimeout(grabSel, 50)}>
-              {!conv && <Busy text="読み込んでいます" />}
-              {conv?.turns.map((t) => {
-                const p = look ? pastOf.get(t.id) : undefined;
-                const me = t.role === "user";
+            <div class="log" role="log" aria-label={t("聞いたこと（そのまま）")} onMouseUp={grabSel} onKeyUp={grabSel} onTouchEnd={() => setTimeout(grabSel, 50)}>
+              {!conv && <Busy text={t("読み込んでいます")} />}
+              {conv?.turns.map((turn) => {
+                const p = look ? pastOf.get(turn.id) : undefined;
+                const me = turn.role === "user";
                 return (
-                  <div key={t.id} class="msg" style={`opacity:${t.hide ? 0.45 : 1}`}>
+                  <div key={turn.id} class="msg" style={`opacity:${turn.hide ? 0.45 : 1}`}>
                     <span class="who" style={`color:${me ? "#1E1B17" : "#6B665C"}`}>
-                      {me ? "あなた" : conv.ai}
+                      {me ? t("あなた") : conv.ai}
                     </span>
                     <p
                       style={`margin:0;font-size:${me ? "14px" : "13.5px"};line-height:1.75;color:${me ? "#1E1B17" : "#4A4539"};font-weight:${me ? 600 : 400};white-space:pre-wrap`}
                     >
-                      {t.text}
+                      {turn.text}
                     </p>
                     {p && (
                       <div style="display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:6px;background:#E8E2D5">
                         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
                           <span style="font-size:12px;color:#8A2B22">
-                            {p.day} の「{p.noteTitle}」に自分で書いています
+                            {t("{0} の「{1}」に自分で書いています", p.day, p.noteTitle)}
                           </span>
-                          {!shown[t.id] && (
+                          {!shown[turn.id] && (
                             <button
                               class="mini"
                               type="button"
                               onClick={() => {
-                                setShown({ ...shown, [t.id]: true });
+                                setShown({ ...shown, [turn.id]: true });
                                 track("past-reveal");
                               }}
                             >
-                              思い出してから開く
+                              {t("思い出してから開く")}
                             </button>
                           )}
                         </div>
-                        {shown[t.id] && (
+                        {shown[turn.id] && (
                           <p style="margin:0;font-size:13px;line-height:1.6;color:#4A4539">
-                            <b style="font-weight:600">{p.kind}：</b>
+                            <b style="font-weight:600">{t("{0}：", p.kind)}</b>
                             {p.text}
                           </p>
                         )}
@@ -980,7 +981,7 @@ export function Page({ route }: { route: Route }) {
             </div>
             {sel && (
               <div class="selbar" role="status">
-                <span>「{sel.length > 26 ? `${sel.slice(0, 26)}…` : sel}」</span>
+                <span>{t("「{0}」", sel.length > 26 ? `${sel.slice(0, 26)}…` : sel)}</span>
                 <button
                   class="btn"
                   type="button"
@@ -992,7 +993,7 @@ export function Page({ route }: { route: Route }) {
                     setSel(null);
                   }}
                 >
-                  ＋ ノートに入れる
+                  {t("＋ ノートに入れる")}
                 </button>
               </div>
             )}
@@ -1027,7 +1028,7 @@ export function Page({ route }: { route: Route }) {
               }}
             >
               <label for="pg-title" style={SR}>
-                タイトル
+                {t("タイトル")}
               </label>
               <input
                 id="pg-title"
@@ -1056,7 +1057,7 @@ export function Page({ route }: { route: Route }) {
                         <button
                           class="ib"
                           type="button"
-                          aria-label="この囲みを動かす（中の部品も一緒に動く）"
+                          aria-label={t("この囲みを動かす（中の部品も一緒に動く）")}
                           style="cursor:grab;touch-action:none;min-width:22px;padding:0 2px"
                           onPointerDown={(e) => startMove(p, e)}
                           onPointerMove={onMove}
@@ -1065,13 +1066,13 @@ export function Page({ route }: { route: Route }) {
                           <IconGrip />
                         </button>
                       )}
-                      <input class="fl" type="text" aria-label="囲みの名前" placeholder="囲みの名前" maxLength={40} value={p.label} onInput={(e) => upd(p.key, { label: e.currentTarget.value })} />
+                      <input class="fl" type="text" aria-label={t("囲みの名前")} placeholder={t("囲みの名前")} maxLength={40} value={p.label} onInput={(e) => upd(p.key, { label: e.currentTarget.value })} />
                       {linkBtns(p)}
-                      <button class="ib" type="button" aria-label="この囲みを削除" onClick={() => removePart(p)}>
+                      <button class="ib" type="button" aria-label={t("この囲みを削除")} onClick={() => removePart(p)}>
                         <IconX />
                       </button>
                     </div>
-                    {!narrow && <button class="rsz" type="button" aria-label="この囲みの大きさを変える" onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
+                    {!narrow && <button class="rsz" type="button" aria-label={t("この囲みの大きさを変える")} onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
                   </div>
                 ))}
               <svg width={size.w} height={size.h} aria-hidden="true" style={narrow ? "display:none" : "position:absolute;inset:0;pointer-events:none"}>
@@ -1103,11 +1104,11 @@ export function Page({ route }: { route: Route }) {
                 <>
                   <button class="ghost" type="button" style={narrow ? "position:static;width:auto;flex:none;order:1" : ""} onClick={() => toggle("pal")}>
                     <IconPlus />
-                    <span>部品</span>
+                    <span>{t("部品")}</span>
                   </button>
                   {convOn && (
                     <p class="sub" style={narrow ? "order:1" : "position:absolute;left:40px;top:228px;width:280px"}>
-                      聞いたことの文を選んで「＋ ノートに入れる」を押すと、ここに置かれます。
+                      {t("聞いたことの文を選んで「＋ ノートに入れる」を押すと、ここに置かれます。")}
                     </p>
                   )}
                 </>
@@ -1130,7 +1131,7 @@ export function Page({ route }: { route: Route }) {
                         : `left:${p.x}px;top:${p.y}px;width:${p.w}px;${p.h ? `min-height:${p.h}px;` : ""}${frame}`
                     }
                   >
-                    {!narrow && <button class="rsz" type="button" aria-label="この部品の大きさを変える" onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
+                    {!narrow && <button class="rsz" type="button" aria-label={t("この部品の大きさを変える")} onPointerDown={(e) => startSize(p, e)} onPointerMove={onMove} onPointerUp={onUp} />}
                     <ShapeBg shape={shape} stroke={me ? "#2F5D8C" : "#DCD6C9"} />
                     <div class="bin">
                     <div style="display:flex;align-items:center;gap:4px;padding:6px 6px 2px 4px">
@@ -1138,7 +1139,7 @@ export function Page({ route }: { route: Route }) {
                         <button
                           class="ib"
                           type="button"
-                          aria-label="この部品を動かす"
+                          aria-label={t("この部品を動かす")}
                           style="cursor:grab;touch-action:none;min-width:22px;padding:0 2px"
                           onPointerDown={(e) => startMove(p, e)}
                           onPointerMove={onMove}
@@ -1150,7 +1151,7 @@ export function Page({ route }: { route: Route }) {
                       <input
                         class="lab"
                         type="text"
-                        aria-label="部品の名前"
+                        aria-label={t("部品の名前")}
                         placeholder={st.name}
                         value={p.label}
                         style={`background:${st.bg};color:${st.ink}`}
@@ -1158,7 +1159,7 @@ export function Page({ route }: { route: Route }) {
                       />
                       {p.kind === "none" && (
                         <select
-                          aria-label="部品の種類"
+                          aria-label={t("部品の種類")}
                           value=""
                           style="min-height:26px;font-size:12px;padding:0 4px"
                           onChange={(e) => {
@@ -1166,7 +1167,7 @@ export function Page({ route }: { route: Route }) {
                             if (v) upd(p.key, { kind: v, label: nameOf(v) });
                           }}
                         >
-                          <option value="">種類を選ぶ</option>
+                          <option value="">{t("種類を選ぶ")}</option>
                           {kindOpts.map((o) => (
                             <option key={o.v} value={o.v}>
                               {o.name}
@@ -1176,17 +1177,17 @@ export function Page({ route }: { route: Route }) {
                       )}
                       <span style="flex:1" />
                       {linkBtns(p)}
-                      <button class="ib" type="button" aria-label="この部品を削除" onClick={() => removePart(p)}>
+                      <button class="ib" type="button" aria-label={t("この部品を削除")} onClick={() => removePart(p)}>
                         <IconX />
                       </button>
                     </div>
                     {tplMode ? (
-                      <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{PH[p.kind] ?? `${st.name}を書く`}</p>
+                      <p style="margin:0;padding:6px 12px 14px;font-size:14px;line-height:1.6;color:#A39D90">{PH[p.kind] ?? t("{0}を書く", st.name)}</p>
                     ) : (
                       <AutoText
-                        label={`${p.label || st.name}の内容`}
+                        label={t("{0}の内容", p.label || st.name)}
                         value={p.text}
-                        placeholder={PH[p.kind] ?? `${st.name}を書く`}
+                        placeholder={PH[p.kind] ?? t("{0}を書く", st.name)}
                         style={p.kind === "tl" ? { fontSize: "20px", fontWeight: 700 } : { fontSize: "15px", fontWeight: 400 }}
                         onInput={(v) => upd(p.key, { text: v })}
                       />
@@ -1194,7 +1195,7 @@ export function Page({ route }: { route: Route }) {
                     {p.fromConv && p.kind !== "none" && (
                       <span style="display:flex;align-items:center;gap:6px;padding:0 12px 10px;font-size:11px;color:#6B665C">
                         <i class="hol" aria-hidden="true" style="width:8px;height:8px" />
-                        聞いたことから
+                        {t("聞いたことから")}
                       </span>
                     )}
                     </div>
@@ -1214,7 +1215,7 @@ export function Page({ route }: { route: Route }) {
                       key={i}
                       class={`lnk${st.label ? " t" : ""}${linkSel === i ? " on" : ""}`}
                       type="button"
-                      aria-label={`「${nameIn(p)}」と「${nameIn(q)}」の線`}
+                      aria-label={t("「{0}」と「{1}」の線", nameIn(p), nameIn(q))}
                       aria-expanded={linkSel === i}
                       style={`left:${g.mx}px;top:${g.my}px`}
                       onClick={() => setLinkSel(linkSel === i ? null : i)}
@@ -1238,20 +1239,20 @@ export function Page({ route }: { route: Route }) {
           </div>
           {linkFrom && (
             <div class="flt" role="status">
-              <span>つなぐ相手を押す</span>
+              <span>{t("つなぐ相手を押す")}</span>
               <button class="btn q" type="button" style="min-height:30px;color:#F6F3EC" onClick={() => setLinkFrom("")}>
-                やめる
+                {t("やめる")}
               </button>
             </div>
           )}
           {showStart && (
-            <div class="start" role="dialog" aria-label="書きはじめ方を選ぶ" style={narrow ? "padding:16px;box-sizing:border-box" : ""}>
+            <div class="start" role="dialog" aria-label={t("書きはじめ方を選ぶ")} style={narrow ? "padding:16px;box-sizing:border-box" : ""}>
               <div class="slips">
                 <button class="slip" type="button" style={narrow ? "width:150px;height:120px" : ""} onClick={() => useTemplate(null)}>
                   <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="#26231E" stroke-width="1.4" aria-hidden="true">
                     <rect x="7" y="4" width="18" height="24" rx="2" />
                   </svg>
-                  白紙から書く
+                  {t("白紙から書く")}
                 </button>
                 <button class="slip" type="button" aria-expanded={startTpl} style={narrow ? "width:150px;height:120px" : ""} onClick={() => setStartTpl(!startTpl)}>
                   <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="#26231E" stroke-width="1.4" aria-hidden="true">
@@ -1260,7 +1261,7 @@ export function Page({ route }: { route: Route }) {
                     <rect x="10" y="15" width="5" height="9" rx="1" />
                     <rect x="17" y="15" width="5" height="9" rx="1" />
                   </svg>
-                  雛形を使う
+                  {t("雛形を使う")}
                 </button>
               </div>
               {startTpl && (

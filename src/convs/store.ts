@@ -5,6 +5,7 @@ import { hiddenStub, type HideReason } from "./filler.js";
 import { maskPii } from "./pii.js";
 import type { RawTurn } from "./parse.js";
 import type { ThemeHint } from "../llm/tasks.js";
+import { t } from "../i18n.js";
 
 export interface ConvRow {
   id: number;
@@ -71,24 +72,24 @@ export async function turnText(db: DB, turnId: number): Promise<string> {
 export function convForAi(turns: { role: "user" | "ai"; text: string; hide?: HideReason | null }[], ai: string, mask: boolean, limit = 7000) {
   let masked = 0;
   const lines: string[] = [];
-  for (const t of turns) {
-    if (t.hide && t.hide !== "paste") continue;
-    let text = t.hide ? hiddenStub(t.hide, t.text) : t.role === "ai" ? clip(t.text, 300) : t.text;
+  for (const turn of turns) {
+    if (turn.hide && turn.hide !== "paste") continue;
+    let text = turn.hide ? hiddenStub(turn.hide, turn.text) : turn.role === "ai" ? clip(turn.text, 300) : turn.text;
     if (mask) {
       const m = maskPii(text);
       text = m.text;
       masked += m.count;
     }
-    lines.push(`${t.role === "user" ? "あなた" : ai}：${text.replace(/\n+/g, " ")}`);
+    lines.push(t("{0}：{1}", turn.role === "user" ? t("あなた") : ai, text.replace(/\n+/g, " ")));
   }
   let text = lines.join("\n");
-  if (text.length > limit) text = text.slice(0, limit) + "\n（以下略）";
+  if (text.length > limit) text = text.slice(0, limit) + "\n" + t("（以下略）");
   return { text, masked };
 }
 
 function clip(s: string, n: number): string {
-  const t = s.replace(/\s+/g, " ").trim();
-  return t.length > n ? t.slice(0, n) + "…" : t;
+  const flat = s.replace(/\s+/g, " ").trim();
+  return flat.length > n ? flat.slice(0, n) + "…" : flat;
 }
 
 export function ref(kind: "c" | "n", id: number): string {
@@ -164,9 +165,14 @@ export async function themeHints(db: DB): Promise<ThemeHint[]> {
   return themes.map((t) => ({ name: t.name, examples: t.name === OTHER ? [] : rows.filter((r) => r.theme_id === t.id).map((r) => r.title) }));
 }
 
+/**
+ * 名前からテーマを探す（なければ作る）。大文字と小文字の違いは同じ名前とみなす（Money と money を別のテーマにしない）。
+ * 「その他」は、画面の言語の言い方（Other）で来ても、同じ入り先にする。
+ */
 export async function themeByName(db: DB, name: string, now: string): Promise<number> {
-  const n = name.trim() || OTHER;
-  const hit = (await db.prepare("SELECT id FROM themes WHERE name = ?").get(n)) as { id: number } | undefined;
+  const given = name.trim() || OTHER;
+  const n = given.toLowerCase() === t(OTHER).toLowerCase() ? OTHER : given;
+  const hit = (await db.prepare("SELECT id FROM themes WHERE lower(name) = lower(?) ORDER BY id LIMIT 1").get(n)) as { id: number } | undefined;
   if (hit) return hit.id;
   return Number((await db.prepare("INSERT INTO themes(name, created_at) VALUES (?, ?)").run(n, now)).lastInsertRowid);
 }

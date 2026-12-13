@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ExtGuide } from "./First";
 import { Busy, Tip } from "./ui";
+import { t } from "./i18n";
 
 /**
  * 「＋ 会話」（カーソルを合わせると「AIとの会話を追加」）と、その小窓。地図と「AIとの会話」で同じものを使う。
@@ -8,8 +9,8 @@ import { Busy, Tip } from "./ui";
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
-const TIP = "AIに聞いたことを追加";
-const TIP_LONG = "ふだん使っている AI に聞いたことを追加";
+const TIP = t("AIに聞いたことを追加");
+const TIP_LONG = t("ふだん使っている AI に聞いたことを追加");
 
 /** 小窓の外を押したら閉じる */
 function useOutside(open: boolean, setOpen: (v: boolean) => void) {
@@ -54,26 +55,26 @@ export function Importer(props: {
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
-          <span>追加</span>
+          <span>{t("追加")}</span>
         </button>
       </Tip>
       {props.open && (
         <div class={props.down ? "impp dn" : "impp"} role="dialog" aria-label={TIP}>
           <label for="imp-t" style={SR}>
-            AI とのやりとりを貼り付け
+            {t("AI とのやりとりを貼り付け")}
           </label>
           <textarea
             id="imp-t"
             value={text}
             onInput={(e) => setText(e.currentTarget.value)}
-            placeholder="AI の画面で全文をコピーして貼り付け"
+            placeholder={t("AI の画面で全文をコピーして貼り付け")}
             style="min-height:120px;font-size:14px"
           />
-          {props.busy && <Busy text="聞いたことを読んで、地図に置いています" />}
+          {props.busy && <Busy text={t("聞いたことを読んで、地図に置いています")} />}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <span style="display:flex;flex-wrap:wrap;gap:4px 14px">
               <a href="#/start" style="font-size:13px;color:#4A4539">
-                ファイルから
+                {t("ファイルから")}
               </a>
               <button
                 type="button"
@@ -83,16 +84,16 @@ export function Importer(props: {
                   setExt(true);
                 }}
               >
-                拡張を入れる
+                {t("拡張を入れる")}
               </button>
               {props.toList && (
                 <a href="#/convs" style="font-size:13px;color:#4A4539">
-                  AIに聞いたこと
+                  {t("AIに聞いたこと")}
                 </a>
               )}
             </span>
             <button class="btn pri" type="button" disabled={!text.trim() || props.busy} onClick={send}>
-              追加する
+              {t("追加する")}
             </button>
           </div>
         </div>

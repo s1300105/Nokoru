@@ -3,6 +3,7 @@ import { readTurns } from "./convs/store.js";
 import { kvGet, kvSet, type DB } from "./db.js";
 import { embedder, toBlob } from "./embed.js";
 import { noteFullText } from "./notes.js";
+import { t } from "./i18n.js";
 
 /**
  * 埋め込みの方式が前回と変わっていたら（簡易版 → 手元のモデルなど）、全部を埋め込み直す。
@@ -14,7 +15,7 @@ export async function syncEmbeddings(db: DB, log = console.log): Promise<void> {
   if (before === name) return;
   const hasData = ((await db.prepare("SELECT COUNT(*) n FROM convs").get()) as { n: number }).n > 0 || ((await db.prepare("SELECT COUNT(*) n FROM notes").get()) as { n: number }).n > 0;
   if (before && hasData) {
-    log(`  埋め込みの方式が変わったので（${before} → ${name}）、埋め込み直しています…`);
+    log(t("  埋め込みの方式が変わったので（{0} → {1}）、埋め込み直しています…", before, name));
     const e = embedder();
     for (const c of (await db.prepare("SELECT id, title FROM convs").all()) as { id: number; title: string }[]) {
       const turns = (await readTurns(db, c.id)).filter((t) => t.convId === c.id);

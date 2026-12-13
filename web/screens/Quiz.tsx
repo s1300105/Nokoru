@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { go, type Route } from "../route";
 import { Busy, Crumb, Tip, toast } from "../ui";
+import { t, tc, themeName } from "../i18n";
 
 /**
  * テスト：テーマごとに、本当に理解しているかを確かめる。
@@ -56,7 +57,7 @@ interface QuizData {
   prev: (Score & { day: string }) | null;
 }
 
-const VERDICT: Record<Verdict, string> = { ok: "できた", part: "一部できた", no: "まだ" };
+const VERDICT: Record<Verdict, string> = { ok: t("できた"), part: t("一部できた"), no: t("まだ") };
 
 /** できた・一部・まだ の数 */
 function ScoreLine({ s }: { s: Score }) {
@@ -64,15 +65,15 @@ function ScoreLine({ s }: { s: Score }) {
     <span class="qzs">
       <span>
         <i class="ok" aria-hidden="true" />
-        できた {s.ok}
+        {t("できた {0}", s.ok)}
       </span>
       <span>
         <i class="part" aria-hidden="true" />
-        一部 {s.part}
+        {t("一部 {0}", s.part)}
       </span>
       <span>
         <i class="no" aria-hidden="true" />
-        まだ {s.no}
+        {t("まだ {0}", s.no)}
       </span>
     </span>
   );
@@ -109,35 +110,35 @@ function QuizList() {
     <>
       <Crumb />
       <div class="wpage" style="max-width:760px">
-        <h1 class="h1">テスト</h1>
+        <h1 class="h1">{t("テスト")}</h1>
         {err && <p class="err">{err}</p>}
-        {!rows && !err && <Busy text="読み込んでいます" />}
+        {!rows && !err && <Busy text={t("読み込んでいます")} />}
         {rows && !rows.length && (
           <p class="sub">
-            まだ聞いたことがありません。<a href="#/convs">追加する</a>
+            {t("まだ聞いたことがありません。")}<a href="#/convs">{t("追加する")}</a>
           </p>
         )}
         {rows && rows.length > 0 && (
-          <section class="qzl" aria-label="テーマ">
-            {rows.map((t) => (
-              <div class="r" key={t.id}>
-                <span class="t">{t.name}</span>
+          <section class="qzl" aria-label={tc("一覧", "テーマ")}>
+            {rows.map((th) => (
+              <div class="r" key={th.id}>
+                <span class="t">{themeName(th.name)}</span>
                 <span class="m">
-                  {t.last ? (
-                    <a href={`#/quiz/${t.last.id}`} aria-label={`前回 ${md(t.last.day)} の結果`}>
-                      <span>前回 {md(t.last.day)}</span>
-                      <ScoreLine s={t.last} />
+                  {th.last ? (
+                    <a href={`#/quiz/${th.last.id}`} aria-label={t("前回 {0} の結果", md(th.last.day))}>
+                      <span>{t("前回 {0}", md(th.last.day))}</span>
+                      <ScoreLine s={th.last} />
                     </a>
                   ) : (
-                    <span>聞いたこと {t.convs}</span>
+                    <span>{t("聞いたこと {0}", th.convs)}</span>
                   )}
                 </span>
-                {busy === t.id ? (
-                  <Busy text="問いを作っています" />
+                {busy === th.id ? (
+                  <Busy text={t("問いを作っています")} />
                 ) : (
-                  <Tip text="このテーマで聞いたことから3問" down left>
-                    <button class="btn" type="button" disabled={!!busy} aria-label={`${t.name}をテストする`} onClick={() => void start(t.id, setBusy)}>
-                      テストする
+                  <Tip text={t("このテーマで聞いたことから3問")} down left>
+                    <button class="btn" type="button" disabled={!!busy} aria-label={t("{0}をテストする", themeName(th.name))} onClick={() => void start(th.id, setBusy)}>
+                      {t("テストする")}
                     </button>
                   </Tip>
                 )}
@@ -166,40 +167,40 @@ function QuizRun({ id }: { id: number }) {
   if (err)
     return (
       <>
-        <Crumb up={["#/quiz", "テスト"]} here="" />
+        <Crumb up={["#/quiz", t("テスト")]} here="" />
         <div class="wpage">
           <p class="err">{err}</p>
         </div>
       </>
     );
-  if (!d) return <Busy text="読み込んでいます" />;
+  if (!d) return <Busy text={t("読み込んでいます")} />;
   const all = d.score.done === d.score.total;
   return (
     <>
-      <Crumb up={["#/quiz", "テスト"]} here={d.theme.name} />
+      <Crumb up={["#/quiz", t("テスト")]} here={themeName(d.theme.name)} />
       <div class="wpage" style="max-width:760px">
-        <h1 class="h1">{d.theme.name}</h1>
+        <h1 class="h1">{themeName(d.theme.name)}</h1>
         {d.items.map((it, i) => (
           <QuizItem key={it.id} it={it} no={i + 1} n={d.items.length} onDone={() => void load()} />
         ))}
         {all && (
-          <section class="qzend" aria-label="結果">
+          <section class="qzend" aria-label={t("結果")}>
             <div>
-              <span class="lb">今回</span>
+              <span class="lb">{t("今回")}</span>
               <ScoreLine s={d.score} />
             </div>
             {d.prev && (
               <div>
-                <span class="lb">前回 {md(d.prev.day)}</span>
+                <span class="lb">{t("前回 {0}", md(d.prev.day))}</span>
                 <ScoreLine s={d.prev} />
               </div>
             )}
             {again ? (
-              <Busy text="問いを作っています" />
+              <Busy text={t("問いを作っています")} />
             ) : (
-              <Tip text="同じテーマで、新しい3問" left>
+              <Tip text={t("同じテーマで、新しい3問")} left>
                 <button class="btn" type="button" onClick={() => void start(d.theme.id, setAgain)}>
-                  もう一度
+                  {t("もう一度")}
                 </button>
               </Tip>
             )}
@@ -236,26 +237,26 @@ function QuizItem({ it, no, n, onDone }: { it: Item; no: number; n: number; onDo
   };
   const r = it.result;
   return (
-    <section class="qz" aria-label={`問${no}`}>
+    <section class="qz" aria-label={t("問{0}", no)}>
       <div class="qh">
         <span class="no">
-          問{no}
+          {t("問{0}", no)}
           <span class="of"> / {n}</span>
         </span>
         {it.verdict && <span class={`vd ${it.verdict}`}>{VERDICT[it.verdict]}</span>}
       </div>
       <p class="qt">{it.question}</p>
-      {it.asked.length > 0 && <p class="asked">{it.asked.map(md).join("・")} に聞いています</p>}
+      {it.asked.length > 0 && <p class="asked">{t("{0} に聞いています", it.asked.map(md).join(t("・")))}</p>}
       {it.answer === null ? (
         <div class="askf">
           <label for={`qa${it.id}`} style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">
-            問{no}の答え
+            {t("問{0}の答え", no)}
           </label>
           <textarea
             id={`qa${it.id}`}
             rows={3}
             maxLength={2000}
-            placeholder="自分の言葉で"
+            placeholder={t("自分の言葉で")}
             value={text}
             disabled={busy}
             onInput={(e) => setText(e.currentTarget.value)}
@@ -264,15 +265,15 @@ function QuizItem({ it, no, n, onDone }: { it: Item; no: number; n: number; onDo
             }}
           />
           {busy ? (
-            <Busy text="確かめています" />
+            <Busy text={t("確かめています")} />
           ) : (
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn pri" type="button" disabled={!text.trim()} onClick={() => void send(text.trim())}>
-                答える
+                {t("答える")}
               </button>
-              <Tip text="答えずに、要点を見る">
+              <Tip text={t("答えずに、要点を見る")}>
                 <button class="btn q" type="button" onClick={() => void send("")}>
-                  分からない
+                  {t("分からない")}
                 </button>
               </Tip>
             </div>
@@ -280,35 +281,35 @@ function QuizItem({ it, no, n, onDone }: { it: Item; no: number; n: number; onDo
         </div>
       ) : (
         <>
-          {it.answer ? <p class="ans">{it.answer}</p> : <p class="ans none">分からない</p>}
+          {it.answer ? <p class="ans">{it.answer}</p> : <p class="ans none">{t("分からない")}</p>}
           {r && r.said.length > 0 && (
             <div class="pt">
-              <span class="lb ok">言えている</span>
-              <span class="said">{r.said.join("・")}</span>
+              <span class="lb ok">{t("言えている")}</span>
+              <span class="said">{r.said.join(t("・"))}</span>
             </div>
           )}
-          {r?.missing.map((p, i) => <Evidence key={`m${i}`} label="足りない" cls="part" p={p} />)}
-          {r?.wrong.map((p, i) => <Evidence key={`w${i}`} label="違う" cls="no" p={p} />)}
+          {r?.missing.map((p, i) => <Evidence key={`m${i}`} label={t("足りない")} cls="part" p={p} />)}
+          {r?.wrong.map((p, i) => <Evidence key={`w${i}`} label={t("違う")} cls="no" p={p} />)}
           {r?.before && (
             <div class="pt">
-              <span class="lb bf">前のノートと違う</span>
+              <span class="lb bf">{t("前のノートと違う")}</span>
               <span>{r.before.point}</span>
               <blockquote>{r.before.quote}</blockquote>
               <a class="src" href={`#/page/${r.before.note.id}`}>
                 <i class="dot" aria-hidden="true" />
-                {md(r.before.note.day)} {r.before.note.title || "題なし"}
+                {md(r.before.note.day)} {r.before.note.title || t("題なし")}
               </a>
             </div>
           )}
           <div>
             {it.note ? (
               <a class="btn" href={`#/page/${it.note}`}>
-                ノートを開く
+                {t("ノートを開く")}
               </a>
             ) : (
-              <Tip text="問い・自分の答え・足りないところを置いたノートを作る">
+              <Tip text={t("問い・自分の答え・足りないところを置いたノートを作る")}>
                 <button class="btn" type="button" onClick={() => void toNote()}>
-                  ノートにする
+                  {t("ノートにする")}
                 </button>
               </Tip>
             )}
@@ -328,7 +329,7 @@ function Evidence({ label, cls, p }: { label: string; cls: string; p: Point }) {
       <blockquote>{p.quote}</blockquote>
       <span class="src">
         <i class="hol" aria-hidden="true" />
-        {p.conv.ai} ・ {md(p.conv.day)} {p.conv.title}
+        {t("{0} ・ {1}", p.conv.ai, md(p.conv.day))} {p.conv.title}
       </span>
     </div>
   );

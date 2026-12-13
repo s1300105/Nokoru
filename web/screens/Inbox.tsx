@@ -7,6 +7,7 @@ import { SharedMark, useMyShares } from "../Mine";
 import { ShareButton } from "../Share";
 import { go, type Route } from "../route";
 import { ask, Busy, Crumb, IconBin, Tip, toast } from "../ui";
+import { t, tc, themeNames } from "../i18n";
 
 /** AIに聞いたこと：テーマごとの一覧。貼り付け・ファイルからの追加、削除と書き出しもここ（UI案「取り込んだ会話」） */
 
@@ -46,10 +47,13 @@ export function Inbox({ route }: { route: Route }) {
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [confirmAll, setConfirmAll] = useState("");
+  // 全部を消す前に入れてもらう言葉（大文字と小文字は区別しない）
+  const allOk = confirmAll.trim().toLowerCase() === t("すべて").toLowerCase();
 
   const load = async () => {
     try {
-      const d = await api.get<Data>("/api/convs");
+      const got = await api.get<Data>("/api/convs");
+      const d = { ...got, themes: themeNames(got.themes) };
       setData(d);
       setErr("");
       setSel((s) => (s && d.themes.some((t) => t.id === s) ? s : (d.themes[0]?.id ?? null)));
@@ -68,9 +72,10 @@ export function Inbox({ route }: { route: Route }) {
     try {
       const r = await api.post<{ status: string; ref: string; id: number; op: number | null; warning?: string }>("/api/convs/paste", { text });
       track("import", "paste-inbox");
-      if (r.status === "duplicate") toast("これはもう追加してあります");
+      if (r.status === "duplicate") toast(t("これはもう追加してあります"));
       else if (r.warning) toast(r.warning);
-      const d = await api.get<Data>("/api/convs");
+      const got = await api.get<Data>("/api/convs");
+      const d = { ...got, themes: themeNames(got.themes) };
       setData(d);
       const c = d.convs.find((x) => x.id === r.id);
       if (c) {
@@ -88,11 +93,11 @@ export function Inbox({ route }: { route: Route }) {
   };
 
   const delConv = async (c: { id: number; title: string }) => {
-    if (!(await ask(`「${c.title}」を削除しますか？ 中身も消えます。ノートは残ります。`, "削除"))) return;
+    if (!(await ask(t("「{0}」を削除しますか？ 中身も消えます。ノートは残ります。", c.title), t("削除")))) return;
     try {
       await api.del(`/api/convs/${c.id}`);
       setPlaced(placed.filter((p) => p.id !== c.id));
-      toast("聞いたことを削除しました");
+      toast(t("聞いたことを削除しました"));
       await load();
     } catch (e) {
       toast((e as Error).message);
@@ -105,7 +110,7 @@ export function Inbox({ route }: { route: Route }) {
       <div class="wpage">
         <div style="display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
-            <h1 class="h1">AIに聞いたこと</h1>
+            <h1 class="h1">{t("AIに聞いたこと")}</h1>
             <Importer open={pasteOpen} setOpen={setPasteOpen} busy={busy} onPaste={importPaste} down />
           </div>
         </div>
@@ -115,7 +120,7 @@ export function Inbox({ route }: { route: Route }) {
   );
 
   if (err) return frame(<p class="err">{err}</p>);
-  if (!data) return frame(<Busy text="読み込んでいます" />);
+  if (!data) return frame(<Busy text={t("読み込んでいます")} />);
 
   const cur = data.themes.find((t) => t.id === sel) ?? null;
   const inTheme = data.convs.filter((c) => c.theme === sel);
@@ -125,16 +130,16 @@ export function Inbox({ route }: { route: Route }) {
   return frame(
     <>
       {placed.length > 0 && (
-        <section aria-label="地図に置いた聞いたこと" style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 14px 0">
+        <section aria-label={t("地図に置いた聞いたこと")} style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 14px 0">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px">
             <span class="serif" style="font-size: 17px; font-weight: 600; color: #1E1B17">
-              地図に置きました
+              {t("地図に置きました")}
             </span>
             <span style="display: flex; gap: 4px">
               <a class="btn" href={`#/?focus=${placed[0]!.ref}`}>
-                地図で見る
+                {t("地図で見る")}
               </a>
-              <button class="btn q" type="button" aria-label="閉じる" onClick={() => setPlaced([])}>
+              <button class="btn q" type="button" aria-label={t("閉じる")} onClick={() => setPlaced([])}>
                 ×
               </button>
             </span>
@@ -145,20 +150,20 @@ export function Inbox({ route }: { route: Route }) {
               <span style="flex: 1; min-width: 0; font-size: 15px">{p.title}</span>
               <span style="font-size: 12px; color: #6B665C">{p.theme}</span>
               <a class="btn q" href={`#/page/new?conv=${p.id}`} style="min-height: 30px">
-                ノートにする
+                {t("ノートにする")}
               </a>
-              <Tip text="地図から外す">
+              <Tip text={t("地図から外す")}>
               <button
                 class="btn q"
                 type="button"
-                aria-label="地図から外す"
+                aria-label={t("地図から外す")}
                 style="min-height: 30px"
                 onClick={async () => {
                   try {
                     const { op } = await api.post<{ op: number }>("/api/map/hide", { ref: p.ref });
                     setPlaced(placed.filter((x) => x.ref !== p.ref));
                     await load();
-                    toast("地図から外しました", async () => {
+                    toast(t("地図から外しました"), async () => {
                       await api.post(`/api/ops/${op}/undo`);
                       await load();
                     });
@@ -167,7 +172,7 @@ export function Inbox({ route }: { route: Route }) {
                   }
                 }}
               >
-                外す
+                {t("外す")}
               </button>
               </Tip>
             </div>
@@ -177,11 +182,11 @@ export function Inbox({ route }: { route: Route }) {
 
       {data.themes.length === 0 ? (
         <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
-          まだ何も追加していません。<a href="#/start">ファイルから追加</a>
+          {t("まだ何も追加していません。")}<a href="#/start">{t("ファイルから追加")}</a>
         </p>
       ) : (
         <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
-          <nav aria-label="テーマ" style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px">
+          <nav aria-label={tc("一覧", "テーマ")} style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px">
             {data.themes.map((t) => {
               const on = t.id === sel;
               return (
@@ -192,14 +197,14 @@ export function Inbox({ route }: { route: Route }) {
               );
             })}
           </nav>
-          <section aria-label="聞いたことの一覧" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+          <section aria-label={t("聞いたことの一覧")} style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <h2 class="h2">{cur?.name ?? ""}</h2>
-              <div role="group" aria-label="表示する聞いたこと" style="display: flex; gap: 4px">
+              <div role="group" aria-label={t("表示する聞いたこと")} style="display: flex; gap: 4px">
                 {(
                   [
-                    ["open", "ノートなし", openN, "まだノートにしていない聞いたこと"],
-                    ["all", "すべて", inTheme.length, "このテーマの聞いたことすべて"],
+                    ["open", t("ノートなし"), openN, t("まだノートにしていない聞いたこと")],
+                    ["all", t("すべて"), inTheme.length, t("このテーマの聞いたことすべて")],
                   ] as const
                 ).map(([k, name, n, tip]) => {
                   const on = filter === k;
@@ -209,7 +214,7 @@ export function Inbox({ route }: { route: Route }) {
                         class="btn q"
                         type="button"
                         aria-pressed={on}
-                        aria-label={`${tip}（${n} 件）`}
+                        aria-label={t("{0}（{1} 件）", tip, n)}
                         onClick={() => setFilter(k)}
                         style={`background: ${on ? "rgba(38,35,30,.08)" : "transparent"}; color: ${on ? "#1E1B17" : "#5E594F"}`}
                       >
@@ -226,12 +231,12 @@ export function Inbox({ route }: { route: Route }) {
                   <a class="cl" href={`#/page/new?conv=${r.id}`}>
                     {r.title}
                   </a>
-                  {!r.open && <span class="nt">ノートあり</span>}
+                  {!r.open && <span class="nt">{t("ノートあり")}</span>}
                   <SharedMark ss={shared("conv", r.id)} link />
                   <span class="dy">{md(r.day)}</span>
                   <ShareButton kind="conv" id={r.id} small />
-                  <Tip text="削除" left>
-                    <button class="btn q" type="button" aria-label={`「${r.title}」を削除`} style="min-height: 30px" onClick={() => delConv(r)}>
+                  <Tip text={t("削除")} left>
+                    <button class="btn q" type="button" aria-label={t("「{0}」を削除", r.title)} style="min-height: 30px" onClick={() => delConv(r)}>
                       <IconBin />
                     </button>
                   </Tip>
@@ -240,7 +245,7 @@ export function Inbox({ route }: { route: Route }) {
             </ul>
             {rows.length === 0 && (
               <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
-                {inTheme.length === 0 ? "このテーマに聞いたことはありません" : "ノートにしていない聞いたことはありません。「すべて」で、ノートにしたものも見られます"}
+                {inTheme.length === 0 ? t("このテーマに聞いたことはありません") : t("ノートにしていない聞いたことはありません。「すべて」で、ノートにしたものも見られます")}
               </p>
             )}
           </section>
@@ -248,12 +253,12 @@ export function Inbox({ route }: { route: Route }) {
       )}
 
       <details class="fold" style="margin-top: 22px">
-        <summary>データの書き出しと削除</summary>
+        <summary>{t("データの書き出しと削除")}</summary>
         <div style="display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 10px 0 2px">
           <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
-            <Tip text="聞いたこと・ノート・関係を1つの JSON に" left>
-              <a class="btn" href={`/api/export?member=${MEMBER}`} download aria-label="すべてのデータを書き出す（JSON）">
-                すべて書き出す
+            <Tip text={t("聞いたこと・ノート・関係を1つの JSON に")} left>
+              <a class="btn" href={`/api/export?member=${MEMBER}`} download aria-label={t("すべてのデータを書き出す（JSON）")}>
+                {t("すべて書き出す")}
               </a>
             </Tip>
           </div>
@@ -264,44 +269,44 @@ export function Inbox({ route }: { route: Route }) {
                 type="button"
                 style="max-width: 100%; white-space: normal"
                 onClick={async () => {
-                  if (!(await ask(`「${cur.name}」の聞いたこと ${cur.conv} 件を削除しますか？ ノートは残ります。`, "削除"))) return;
+                  if (!(await ask(t("「{0}」の聞いたこと {1} 件を削除しますか？ ノートは残ります。", cur.name, cur.conv), t("削除")))) return;
                   try {
                     await api.del(`/api/themes/${cur.id}/convs`);
-                    toast("聞いたことを削除しました");
+                    toast(t("聞いたことを削除しました"));
                     await load();
                   } catch (e) {
                     toast((e as Error).message);
                   }
                 }}
               >
-                「{cur.name}」の聞いたことをすべて削除
+                {t("「{0}」の聞いたことをすべて削除", cur.name)}
               </button>
             </div>
           )}
           <div style="display: flex; flex-direction: column; gap: 6px">
             <label for="del-all" style="font-size: 13px; color: #4A4539; line-height: 1.6">
-              「すべて」と入れて全部削除（ノートは残る）
+              {t("「すべて」と入れて全部削除（ノートは残る）")}
             </label>
             <div style="display: flex; flex-wrap: wrap; gap: 8px">
               <input id="del-all" type="text" value={confirmAll} onInput={(e) => setConfirmAll(e.currentTarget.value)} style="width: 120px" />
               <button
                 class="btn dng"
                 type="button"
-                disabled={confirmAll !== "すべて"}
-                style={confirmAll !== "すべて" ? "opacity: .45; cursor: default" : undefined}
+                disabled={!allOk}
+                style={!allOk ? "opacity: .45; cursor: default" : undefined}
                 onClick={async () => {
                   try {
                     const r = await api.post<{ deleted: number }>("/api/data/delete-convs", { confirm: confirmAll });
                     setConfirmAll("");
                     setPlaced([]);
-                    toast(`${r.deleted} 件の聞いたことを削除しました`);
+                    toast(t("{0} 件の聞いたことを削除しました", r.deleted));
                     await load();
                   } catch (e) {
                     toast((e as Error).message);
                   }
                 }}
               >
-                すべての聞いたことを削除
+                {t("すべての聞いたことを削除")}
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync } from "node:fs";
+import { t } from "./i18n.js";
 
 /**
  * データベースの土台。
@@ -172,7 +173,7 @@ export class DB {
     readonly schema: string,
     private readonly kind: SchemaKind,
   ) {
-    if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) throw new Error(`スキーマの名前が正しくありません: ${schema}`);
+    if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) throw new Error(t("スキーマの名前が正しくありません: {0}", schema));
     this.tables = new Set(kind.tables);
     this.idTables = new Set(kind.idTables);
   }

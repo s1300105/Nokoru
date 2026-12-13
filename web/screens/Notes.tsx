@@ -7,6 +7,7 @@ import { itemHref } from "../api";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
 import { ask, toast } from "../ui";
+import { t, themeName } from "../i18n";
 
 /** ノート一覧（検索もここ）：テーマ・週・月でまとめ、押すと中身がひらく（UI案「ノート一覧」） */
 
@@ -22,9 +23,9 @@ interface Row {
 
 type View = "theme" | "week" | "month";
 const VIEWS: [View, string][] = [
-  ["theme", "テーマ"],
-  ["week", "週"],
-  ["month", "月"],
+  ["theme", t("テーマ")],
+  ["week", t("週")],
+  ["month", t("月")],
 ];
 
 export function Notes({ route }: { route: Route }) {
@@ -66,25 +67,25 @@ export function Notes({ route }: { route: Route }) {
   // rows は新しい順。テーマは最初に出た順＝いちばん新しいノートの順になる
   const byName = new Map<string, Row[]>();
   for (const r of rows ?? []) {
-    const g = view === "theme" ? r.theme || "テーマなし" : view === "week" ? weekLabel(r.day, today) : monthLabel(r.day, today);
+    const g = view === "theme" ? themeName(r.theme) || t("テーマなし") : view === "week" ? weekLabel(r.day, today) : monthLabel(r.day, today);
     const list = byName.get(g);
     if (list) list.push(r);
     else byName.set(g, [r]);
   }
   const needle = q.trim();
   const draftRows = drafts.filter((r) => !needle || (r.title + r.parts.map((p) => p.text).join("")).includes(needle));
-  const groups = [...(draftRows.length ? [{ name: "下書き（まだ保存していません）", rows: draftRows, draft: true }] : []), ...[...byName].map(([name, rows]) => ({ name, rows, draft: false }))];
+  const groups = [...(draftRows.length ? [{ name: t("下書き（まだ保存していません）"), rows: draftRows, draft: true }] : []), ...[...byName].map(([name, rows]) => ({ name, rows, draft: false }))];
   // 去年より前の日付（年つき）があるときは、日付の欄を広げる
   const wide = [...draftRows, ...(rows ?? [])].some((r) => md(r.day).length > 5);
   const del = async (r: Row, draft: boolean) => {
-    const team = !draft && shared("note", r.id).length > 0 ? " グループに出した写しは残ります。" : "";
-    if (!(await ask(`${draft ? "下書き" : ""}「${r.title || "題なし"}」を削除しますか？ 元に戻せません。${team}`, "削除"))) return;
+    const team = !draft && shared("note", r.id).length > 0 ? t(" グループに出した写しは残ります。") : "";
+    if (!(await ask(t("{0}「{1}」を削除しますか？ 元に戻せません。{2}", draft ? t("下書き") : "", r.title || t("題なし"), team), t("削除")))) return;
     try {
       await api.del(`/api/notes/${r.id}`);
       if (draft) setDrafts(drafts.filter((x) => x.id !== r.id));
       else setRows((rows ?? []).filter((x) => x.id !== r.id));
       setOpen(null);
-      toast(draft ? "下書きを削除しました" : "ノートを削除しました");
+      toast(draft ? t("下書きを削除しました") : t("ノートを削除しました"));
     } catch (e) {
       toast((e as Error).message);
     }
@@ -97,9 +98,9 @@ export function Notes({ route }: { route: Route }) {
   return (
     <div class="wrap" style={wide ? "--dw: 80px" : undefined}>
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
-        <h1 class="h1">ノート一覧</h1>
+        <h1 class="h1">{t("ノート一覧")}</h1>
         <div class="bar">
-        <div class="vw" role="group" aria-label="まとめ方">
+        <div class="vw" role="group" aria-label={t("まとめ方")}>
           {VIEWS.map(([v, name]) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => pick(v)}>
               {name}
@@ -107,9 +108,9 @@ export function Notes({ route }: { route: Route }) {
           ))}
         </div>
         <label for="rq" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">
-          ノートを探す
+          {t("ノートを探す")}
         </label>
-        <input id="rq" class="srch" type="search" placeholder="探す" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+        <input id="rq" class="srch" type="search" placeholder={t("探す")} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
         </div>
       </div>
       {err && <p class="err">{err}</p>}
@@ -147,26 +148,26 @@ export function Notes({ route }: { route: Route }) {
                       <span style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6B665C">
                         <i aria-hidden="true" style="width: 18px; border-top: 1.5px dashed #8E887C; display: block; flex: none" />
                         <i aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; display: block; flex: none; box-shadow: inset 0 0 0 1.5px #8E887C" />
-                        <span style="min-width: 0">{r.sources.map((s) => (s.deleted ? s.title : `${s.title}（${s.ai} ・ ${md(s.day)}）`)).join("、")}</span>
+                        <span style="min-width: 0">{r.sources.map((s) => (s.deleted ? s.title : t("{0}（{1} ・ {2}）", s.title, s.ai, md(s.day)))).join(t("、"))}</span>
                       </span>
                     )}
                     <div style="display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px">
                       <a class="btn" href={`#/page/${r.id}`}>
-                        {g.draft ? "続きを書く" : "開く"}
+                        {g.draft ? t("続きを書く") : t("開く")}
                       </a>
                       {!g.draft && (
                         <a class="btn q" href={`#/?focus=n${r.id}`}>
-                          地図で見る
+                          {t("地図で見る")}
                         </a>
                       )}
                       {!g.draft &&
                         shared("note", r.id).map((s) => (
                           <a key={s.project} class="btn q" href={itemHref(s.item, s.project)}>
-                            グループで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}
+                            {t("グループで見る{0}", shared("note", r.id).length > 1 ? t("（{0}）", s.projectName) : "")}
                           </a>
                         ))}
-                      <button class="btn q" type="button" aria-label={g.draft ? "この下書きを削除" : "このノートを削除"} onClick={() => void del(r, g.draft)}>
-                        削除
+                      <button class="btn q" type="button" aria-label={g.draft ? t("この下書きを削除") : t("このノートを削除")} onClick={() => void del(r, g.draft)}>
+                        {t("削除")}
                       </button>
                     </div>
                   </div>
@@ -179,10 +180,10 @@ export function Notes({ route }: { route: Route }) {
       {rows && rows.length === 0 && draftRows.length === 0 && (
         <span style="font-size: 14px; line-height: 1.7; color: #8E887C">
           {q.trim() ? (
-            "見つかりません"
+            t("見つかりません")
           ) : (
             <>
-              まだノートがありません。<a href="#/page/new">ノート作成</a>
+              {t("まだノートがありません。")}<a href="#/page/new">{t("ノート作成")}</a>
             </>
           )}
         </span>

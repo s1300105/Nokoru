@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, itemHref, type Project } from "./api";
 import { Busy, Tip } from "./ui";
+import { t, tx } from "./i18n";
 
 /** グループに出す窓：出す先のプロジェクトを選び、個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いものを知らせる */
 
@@ -24,15 +25,15 @@ interface Result {
   project: number;
 }
 
-export const KIND_LABEL = { conv: "聞いたこと", note: "ノート" } as const;
+export const KIND_LABEL = { conv: t("聞いたこと"), note: t("ノート") } as const;
 
 export function ShareButton({ kind, id, small }: { kind: "conv" | "note"; id: number; small?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Tip text="グループに出す" left down>
-        <button class={small ? "btn q" : "tb"} type="button" aria-label="グループに出す" style={small ? "min-height:30px" : undefined} onClick={() => setOpen(true)}>
-          <span>出す</span>
+      <Tip text={t("グループに出す")} left down>
+        <button class={small ? "btn q" : "tb"} type="button" aria-label={t("グループに出す")} style={small ? "min-height:30px" : undefined} onClick={() => setOpen(true)}>
+          <span>{t("出す")}</span>
         </button>
       </Tip>
       {open && <ShareDialog kind={kind} id={id} onClose={() => setOpen(false)} />}
@@ -83,11 +84,11 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg shr" role="dialog" aria-labelledby="shr-h">
         <h2 id="shr-h" class="h2">
-          {done ? "グループに出しました" : "グループに出す"}
+          {done ? t("グループに出しました") : t("グループに出す")}
         </h2>
         {ps && ps.projects.length > 1 && !done && (
           <label class="shr-l">
-            <span>出す先</span>
+            <span>{t("出す先")}</span>
             <select value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}>
               {ps.projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -99,27 +100,27 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
         )}
         {none && (
           <p class="sub">
-            出す先のプロジェクトがまだありません。<a href="#/g" onClick={onClose}>グループ</a>でプロジェクトを作るか、招待リンクから入ると出せます。
+            {tx("出す先のプロジェクトがまだありません。{0}でプロジェクトを作るか、招待リンクから入ると出せます。", <a href="#/g" onClick={onClose}>{t("グループ")}</a>)}
           </p>
         )}
-        {!pv && !err && !none && <Busy text="読み込んでいます" />}
+        {!pv && !err && !none && <Busy text={t("読み込んでいます")} />}
         {pv && !done && (
           <>
             <div class="shr-t">
               <span class="shr-k">{KIND_LABEL[pv.kind]}</span>
               <span>{pv.title}</span>
             </div>
-            <pre class="shr-p" aria-label="グループに見える中身">
+            <pre class="shr-p" aria-label={t("グループに見える中身")}>
               {pv.text}
             </pre>
-            {pv.masked > 0 && <p class="sub">個人情報を {pv.masked} か所伏せました</p>}
+            {pv.masked > 0 && <p class="sub">{t("個人情報を {0} か所伏せました", pv.masked)}</p>}
             <label class="shr-l">
-              <span>一言</span>
-              <input type="text" value={memo} maxLength={120} placeholder="例：合っているか自信がない" onInput={(e) => setMemo(e.currentTarget.value)} />
+              <span>{t("一言")}</span>
+              <input type="text" value={memo} maxLength={120} placeholder={t("例：合っているか自信がない")} onInput={(e) => setMemo(e.currentTarget.value)} />
             </label>
             <label class="shr-c">
               <input type="checkbox" checked={unsure} onChange={(e) => setUnsure(e.currentTarget.checked)} />
-              <span>まだよく分かっていない</span>
+              <span>{t("まだよく分かっていない")}</span>
             </label>
           </>
         )}
@@ -127,7 +128,7 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
           <div class="shr-r">
             {done.near.length > 0 ? (
               <>
-                <p class="shr-n">もう誰かが聞いています</p>
+                <p class="shr-n">{t("もう誰かが聞いています")}</p>
                 <ul>
                   {done.near.map((n) => (
                     <li key={n.id}>
@@ -135,15 +136,14 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
                         {n.title}
                       </a>
                       <span class="sub">
-                        {n.by}・{KIND_LABEL[n.kind]}
-                        {n.kind === "conv" && n.noted ? "・ノートあり" : ""}
+                        {t("{0}・{1}{2}", n.by, KIND_LABEL[n.kind], n.kind === "conv" && n.noted ? t("・ノートあり") : "")}
                       </span>
                     </li>
                   ))}
                 </ul>
               </>
             ) : (
-              <p class="sub">近いものは、まだありません</p>
+              <p class="sub">{t("近いものは、まだありません")}</p>
             )}
           </div>
         )}
@@ -152,23 +152,23 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
           {done ? (
             <>
               <a class="btn q" href={itemHref(done.id, done.project)} onClick={onClose}>
-                棚で見る
+                {t("棚で見る")}
               </a>
               <button class="btn pri" type="button" onClick={onClose}>
-                閉じる
+                {t("閉じる")}
               </button>
             </>
           ) : none ? (
             <button class="btn pri" type="button" onClick={onClose}>
-              閉じる
+              {t("閉じる")}
             </button>
           ) : (
             <>
               <button class="btn q" type="button" onClick={onClose}>
-                やめる
+                {t("やめる")}
               </button>
               <button class="btn pri" type="button" disabled={!pv || busy} onClick={send}>
-                {pv?.shared ? "出し直す" : "出す"}
+                {pv?.shared ? t("出し直す") : t("出す")}
               </button>
             </>
           )}

@@ -4,6 +4,7 @@ import { readConvFile, sendConvs } from "../convFile";
 import { runningImport, watchImport, type ImportJob as Job } from "../importRun";
 import { go, type Route } from "../route";
 import { Busy } from "../ui";
+import { LANG, t, tc, themeName } from "../i18n";
 
 /** まとめて追加：選ぶ → 範囲 → 追加中 → 結果 */
 
@@ -11,16 +12,16 @@ const SRC = [
   {
     k: "chatgpt",
     name: "ChatGPT",
-    title: "エクスポートした ZIP",
-    how: "設定 → データコントロール → データをエクスポート。メールで届く ZIP をそのまま入れます。",
+    title: t("エクスポートした ZIP"),
+    how: t("設定 → データコントロール → データをエクスポート。メールで届く ZIP をそのまま入れます。"),
   },
   {
     k: "claude",
     name: "Claude",
-    title: "エクスポートした ZIP",
-    how: "設定 → プライバシー → データをエクスポート。メールで届く ZIP（または中の conversations.json）を入れます。読めないときはお知らせください。",
+    title: t("エクスポートした ZIP"),
+    how: t("設定 → プライバシー → データをエクスポート。メールで届く ZIP（または中の conversations.json）を入れます。読めないときはお知らせください。"),
   },
-  { k: "paste", name: "貼り付け", title: "1つずつ貼り付ける", how: "AI の画面で全文をコピーして、「AIに聞いたこと」で貼り付けます。" },
+  { k: "paste", name: t("貼り付け"), title: t("1つずつ貼り付ける"), how: t("AI の画面で全文をコピーして、「AIに聞いたこと」で貼り付けます。") },
 ];
 
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
@@ -61,11 +62,11 @@ export function Start({ route }: { route: Route }) {
 
   const stageFile = async (f: Blob, name: string) => {
     setErr("");
-    setBusy("ファイルを読んで、テーマに分けています");
+    setBusy(t("ファイルを読んで、テーマに分けています"));
     try {
       const parsed = await readConvFile(f, name);
-      const id = await sendConvs(parsed.source, parsed.convs, (n) => setBusy(`ファイルを送っています（${n} / ${parsed.convs.length} 件）`));
-      setBusy("テーマに分けています");
+      const id = await sendConvs(parsed.source, parsed.convs, (n) => setBusy(t("ファイルを送っています（{0} / {1} 件）", n, parsed.convs.length)));
+      setBusy(t("テーマに分けています"));
       track("import-stage", String(parsed.convs.length));
       setOff({});
       go(`#/start?job=${id}`, true);
@@ -78,8 +79,9 @@ export function Start({ route }: { route: Route }) {
 
   const sample = async () => {
     try {
-      const res = await fetch("/samples/chatgpt-export.json");
-      if (!res.ok) throw new Error("サンプルが見つかりません。");
+      // サンプルは、画面の言語のもの（中身は同じ作り話）
+      const res = await fetch(LANG === "en" ? "/samples/chatgpt-export.en.json" : "/samples/chatgpt-export.json");
+      if (!res.ok) throw new Error(t("サンプルが見つかりません。"));
       await stageFile(await res.blob(), "conversations.json");
     } catch (e) {
       setErr((e as Error).message);
@@ -103,7 +105,7 @@ export function Start({ route }: { route: Route }) {
   };
 
   const step = !job || !jobId ? "pick" : job.status === "staged" ? "filter" : job.status === "done" && report ? "report" : "run";
-  const stepLabel = { pick: "1 / 3", filter: "2 / 3", run: "3 / 3", report: "完了" }[step];
+  const stepLabel = { pick: "1 / 3", filter: "2 / 3", run: "3 / 3", report: t("完了") }[step];
   const s = SRC.find((o) => o.k === src)!;
 
   return (
@@ -123,10 +125,10 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 24px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                AIに聞いたことをまとめて追加
+                {t("AIに聞いたことをまとめて追加")}
               </h1>
             </div>
-            <div role="radiogroup" aria-label="どこから" style="display: flex; flex-wrap: wrap; gap: 6px">
+            <div role="radiogroup" aria-label={t("どこから")} style="display: flex; flex-wrap: wrap; gap: 6px">
               {SRC.map((o) => {
                 const on = o.k === src;
                 return (
@@ -149,7 +151,7 @@ export function Start({ route }: { route: Route }) {
                 <span style="font-size: 15px; font-weight: 600; color: #1E1B17">{s.title}</span>
                 <span style="font-size: 13px; line-height: 1.7; color: #6B665C">{s.how}</span>
                 <a class="btn" href="#/convs" style="margin-top: 4px">
-                  貼り付けの画面へ
+                  {t("貼り付けの画面へ")}
                 </a>
               </div>
             ) : (
@@ -183,11 +185,11 @@ export function Start({ route }: { route: Route }) {
                   <path d="M4 3h8l1.5 6.5v3.5h-11V9.5z" />
                 </svg>
                 <span style="font-size: 15px; font-weight: 600; color: #1E1B17">{s.title}</span>
-                <span style="font-size: 13px; color: #6B665C">ドロップ、またはクリック</span>
+                <span style="font-size: 13px; color: #6B665C">{t("ドロップ、またはクリック")}</span>
                 <input
                   type="file"
                   accept=".zip,.json"
-                  aria-label="エクスポートファイル"
+                  aria-label={t("エクスポートファイル")}
                   style="position: absolute; width: 1px; height: 1px; opacity: 0"
                   onChange={(e) => {
                     const f = e.currentTarget.files?.[0];
@@ -199,7 +201,7 @@ export function Start({ route }: { route: Route }) {
             )}
             {src !== "paste" && (
               <details class="fold">
-                <summary>ZIP の出し方</summary>
+                <summary>{t("ZIP の出し方")}</summary>
                 <p style="margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: #4A4539">{s.how}</p>
               </details>
             )}
@@ -207,10 +209,10 @@ export function Start({ route }: { route: Route }) {
             {err && <p class="err">{err}</p>}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <a class="btn q" href="#/">
-                あとで追加する
+                {t("あとで追加する")}
               </a>
               <button class="btn pri" type="button" onClick={sample} disabled={!!busy}>
-                サンプルで試す
+                {t("サンプルで試す")}
               </button>
             </div>
           </div>
@@ -220,18 +222,18 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                新しく追加するものはありません
+                {t("新しく追加するものはありません")}
               </h1>
               <p class="sub" style="font-size: 14px">
-                {job.duplicates > 0 ? `ファイルの ${job.duplicates} 件は、すべて追加済みです` : "ファイルに、追加できる聞いたことがありませんでした"}
+                {job.duplicates > 0 ? t("ファイルの {0} 件は、すべて追加済みです", job.duplicates) : t("ファイルに、追加できる聞いたことがありませんでした")}
               </p>
             </div>
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <button class="btn q" type="button" onClick={() => go("#/start", true)}>
-                戻る
+                {t("戻る")}
               </button>
               <a class="btn pri" href="#/convs">
-                AIに聞いたことを見る
+                {t("AIに聞いたことを見る")}
               </a>
             </div>
           </div>
@@ -241,45 +243,43 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                追加する範囲を選ぶ
+                {t("追加する範囲を選ぶ")}
               </h1>
               <p class="sub" style="font-size: 14px">
-                {job.count} 件の聞いたこと
-                {job.firstDay && job.lastDay ? `（${md(job.firstDay)} 〜 ${md(job.lastDay)}）` : ""}
-                {job.duplicates > 0 ? ` ・ 追加済みの ${job.duplicates} 件は除きました` : ""}
+                {t("{0} 件の聞いたこと{1}{2}", job.count, job.firstDay && job.lastDay ? t("（{0} 〜 {1}）", md(job.firstDay), md(job.lastDay)) : "", job.duplicates > 0 ? t(" ・ 追加済みの {0} 件は除きました", job.duplicates) : "")}
               </p>
             </div>
             <div style="display: flex; flex-direction: column; gap: 6px">
               <label for="st-period" style="font-size: 12px; color: #6B665C">
-                期間
+                {t("期間")}
               </label>
               <select id="st-period" value={period} onChange={(e) => setPeriod(e.currentTarget.value)} style="width: max-content">
-                <option value="all">すべて</option>
-                <option value="1y">直近1年</option>
-                <option value="3m">直近3か月</option>
+                <option value="all">{t("すべて")}</option>
+                <option value="1y">{t("直近1年")}</option>
+                <option value="3m">{t("直近3か月")}</option>
               </select>
             </div>
             <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column">
-              <legend style="font-size: 12px; color: #6B665C; padding: 0 0 4px">テーマ</legend>
-              {job.themes.map((t) => (
-                <label key={t.key} class="ck">
-                  <input type="checkbox" checked={!off[t.key]} onChange={() => setOff({ ...off, [t.key]: !off[t.key] })} />
-                  <span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{t.name}</span>
-                  <span style="font-size: 13px; color: #6B665C; font-variant-numeric: tabular-nums">{inRange(t)} 件</span>
+              <legend style="font-size: 12px; color: #6B665C; padding: 0 0 4px">{tc("一覧", "テーマ")}</legend>
+              {job.themes.map((th) => (
+                <label key={th.key} class="ck">
+                  <input type="checkbox" checked={!off[th.key]} onChange={() => setOff({ ...off, [th.key]: !off[th.key] })} />
+                  <span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{themeName(th.name)}</span>
+                  <span style="font-size: 13px; color: #6B665C; font-variant-numeric: tabular-nums">{t("{0} 件", inRange(th))}</span>
                 </label>
               ))}
             </fieldset>
             <label class="ck" style="border-bottom: 0">
               <input type="checkbox" checked={mask} onChange={() => setMask(!mask)} />
-              <span>AIに送る前に個人情報を伏せる</span>
+              <span>{t("AIに送る前に個人情報を伏せる")}</span>
             </label>
             {err && <p class="err">{err}</p>}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <button class="btn q" type="button" onClick={() => go("#/start", true)}>
-                戻る
+                {t("戻る")}
               </button>
               <button class="btn pri" type="button" disabled={count === 0} onClick={begin}>
-                {count} 件を追加する
+                {t("{0} 件を追加する", count)}
               </button>
             </div>
           </div>
@@ -289,11 +289,11 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                {job.status === "done" ? "追加が終わりました" : job.status === "failed" ? "途中で止まりました" : "追加しています"}
+                {job.status === "done" ? t("追加が終わりました") : job.status === "failed" ? t("途中で止まりました") : t("追加しています")}
               </h1>
               {job.status === "running" && (
                 <p class="sub" style="font-size: 14px">
-                  ほかの画面を見ていても進みます。Wakeline は開いたままにしてください
+                  {t("ほかの画面を見ていても進みます。Wakeline は開いたままにしてください")}
                 </p>
               )}
             </div>
@@ -302,7 +302,7 @@ export function Start({ route }: { route: Route }) {
             {job.status === "done" && (
               <div style="display: flex; justify-content: flex-end">
                 <button class="btn pri" type="button" onClick={() => setReport(true)}>
-                  結果を見る
+                  {t("結果を見る")}
                 </button>
               </div>
             )}
@@ -339,7 +339,7 @@ function Progress({ job }: { job: Job }) {
             </span>
             <span>
               {name}
-              {i === 2 && job.step === 2 && job.total ? `（${job.done} / ${job.total}）` : ""}
+              {i === 2 && job.step === 2 && job.total ? t("（{0} / {1}）", job.done, job.total) : ""}
             </span>
           </div>
         ))}
@@ -353,10 +353,10 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
     <div style="display: flex; flex-direction: column; gap: 20px">
       <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-          追加が終わりました
+          {t("追加が終わりました")}
         </h1>
         <p class="sub" style="font-size: 14px">
-          {r.placed} 件の聞いたことを地図に置きました
+          {t("{0} 件の聞いたことを地図に置きました", r.placed)}
         </p>
       </div>
       {r.first && (
@@ -366,30 +366,30 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
         >
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0">
             <span id="st-first" style="font-size: 12px; color: #6B665C">
-              何度も聞いていること
+              {t("何度も聞いていること")}
             </span>
             <span style="font-size: 16px; font-weight: 600; color: #1E1B17; overflow-wrap: anywhere">{r.first.title}</span>
             <span style="font-size: 13px; color: #6B665C">
-              {r.first.theme} ・ {md(r.first.day)} ・ {r.first.times} 回聞いた
+              {t("{0} ・ {1} ・ {2} 回聞いた", themeName(r.first.theme), md(r.first.day), r.first.times)}
             </span>
           </div>
           <a class="btn pri" href={`#/page/new?conv=${r.first.id}`}>
-            ノートにする
+            {t("ノートにする")}
           </a>
         </section>
       )}
       <details class="fold">
-        <summary>自動で整えたこと</summary>
+        <summary>{t("自動で整えたこと")}</summary>
         <div style="display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; font-size: 13px; line-height: 1.6; color: #4A4539">
-          <span>{r.hiddenTotal > 0 ? `相づちなど ${r.hiddenTotal} 件を隠しました（消していません）` : "隠す相づちなどはありませんでした"}</span>
-          {r.hidden.length > 0 && <span style="color: #6B665C">{r.hidden.map((h) => `${h.name} ${h.n}`).join(" ・ ")}</span>}
-          <span>{!r.mask ? "個人情報を伏せる設定はオフ" : r.masked > 0 ? `個人情報 ${r.masked} か所を、AIに送るときだけ伏せています` : "伏せる個人情報はありませんでした"}</span>
+          <span>{r.hiddenTotal > 0 ? t("相づちなど {0} 件を隠しました（消していません）", r.hiddenTotal) : t("隠す相づちなどはありませんでした")}</span>
+          {r.hidden.length > 0 && <span style="color: #6B665C">{r.hidden.map((h) => `${h.name} ${h.n}`).join(t(" ・ "))}</span>}
+          <span>{!r.mask ? t("個人情報を伏せる設定はオフ") : r.masked > 0 ? t("個人情報 {0} か所を、AIに送るときだけ伏せています", r.masked) : t("伏せる個人情報はありませんでした")}</span>
           {r.warning && <span class="err">{r.warning}</span>}
         </div>
       </details>
       {r.insights.length > 0 && (
         <details class="fold">
-          <summary>見えたこと（{r.insights.length}）</summary>
+          <summary>{t("見えたこと（{0}）", r.insights.length)}</summary>
           <div style="display: flex; flex-direction: column; border-bottom: 1px solid #E4DFD3; margin-top: 6px">
             {r.insights.map((x, i) => (
               <a key={i} class="find" href={x.to}>
@@ -402,10 +402,10 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
       )}
       <div style="display: flex; flex-wrap: wrap; gap: 6px">
         <a class="btn q" href="#/">
-          ホームへ
+          {t("ホームへ")}
         </a>
         <a class="btn q" href="#/convs">
-          AIに聞いたこと
+          {t("AIに聞いたこと")}
         </a>
       </div>
     </div>

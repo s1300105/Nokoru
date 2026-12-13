@@ -10,14 +10,16 @@ import { advance, cleanConv, jobView, stage, start, upload } from "./convs/bulk.
 import { hiddenStub } from "./convs/filler.js";
 import { extendConv, importConv, type Ctx } from "./convs/importer.js";
 import { EXT_ZIP, extensionZip } from "./extzip.js";
-import { parseFile, parsePaste, parseShared, type RawConv, type RawTurn } from "./convs/parse.js";
+import { ParseError, parsePaste, parseShared, type RawConv, type RawTurn } from "./convs/parse.js";
 import { markFiller } from "./convs/filler.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
-import { coreDb, DB, groupDb, personalDb } from "./db.js";
+import { coreDb, DB, groupDb, kvGet, kvSet, personalDb } from "./db.js";
 export { coreDb, groupDb, personalDb };
 import { backendFrom, type Backend } from "./sql.js";
 import { dot, embedder, fromBlob, prepareEmbedder } from "./embed.js";
 import * as group from "./group.js";
+import { isLang, lang, t } from "./i18n.js";
+import { pickLang, withLang } from "./lang.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import { logEvent, saveFeedback } from "./log.js";
@@ -99,7 +101,7 @@ export async function createApp(deps: AppDeps) {
   });
   const ctx = (): Ctx => ({ db: cur(), llm, today: day() });
   const gctx = (project = als.getStore()?.project ?? projectOf(null)): group.GCtx => {
-    if (!project) throw new UserError("まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。");
+    if (!project) throw new UserError(t("まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。"));
     return { g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal };
   };
   // Vercel では npm run build で public/ に組み立ててあり、そこから配られる
@@ -112,21 +114,27 @@ export async function createApp(deps: AppDeps) {
   app.use("/api", async (req, res, next) => {
     try {
       const want = req.get("x-project") ?? req.query.project;
+      // 文言の言語：画面が送る x-lang。なければ（ブラウザの拡張）、その人が選んだ言語
+      const sent = req.get("x-lang");
       if (!authOn) {
         const h = req.get("x-member") ?? req.query.member;
         const member = group.isMember(h) ? h : "a";
         const projects = await loadProjects(null);
-        return als.run({ member, db: personal(member), project: projectOf(want, projects), user: null, projects }, next);
+        // ログインなしのときは、画面で選んだ言語をその人のデータに覚えてある（言語を送らないブラウザの拡張は、それを使う）
+        const saved = isLang(sent) ? undefined : await kvGet(personal(member), "lang");
+        return withLang(pickLang(sent, saved), () => als.run({ member, db: personal(member), project: projectOf(want, projects), user: null, projects }, next));
       }
       // ログインの印（クッキー）。ブラウザの拡張は、会話を送るときだけ鍵で
       const bearer = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1] ?? "";
       const user = bearer && req.path === "/convs/capture" ? await auth.tokenUser(pdb, bearer) : await auth.sessionUser(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
-      if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? "拡張の鍵が違います。Wakeline で作り直してください。" : "ログインしてください。" });
-      const projects = await loadProjects(user);
-      const names = user ? await auth.nameResolver(pdb) : () => undefined;
-      group.names.run(names, () =>
-        als.run({ member: user?.member ?? "", db: user ? personal(user.member) : personal("a"), project: user ? projectOf(want, projects) : 0, user, projects }, next),
-      );
+      await withLang(pickLang(sent, user?.lang), async () => {
+        if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? t("拡張の鍵が違います。Wakeline で作り直してください。") : t("ログインしてください。") });
+        const projects = await loadProjects(user);
+        const names = user ? await auth.nameResolver(pdb) : () => undefined;
+        group.names.run(names, () =>
+          als.run({ member: user?.member ?? "", db: user ? personal(user.member) : personal("a"), project: user ? projectOf(want, projects) : 0, user, projects }, next),
+        );
+      });
     } catch (err) {
       next(err);
     }
@@ -135,24 +143,33 @@ export async function createApp(deps: AppDeps) {
   /* ───────── ログイン ───────── */
   const userNow = () => {
     const u = als.getStore()?.user;
-    if (!u) throw new UserError("ログインしてください。");
+    if (!u) throw new UserError(t("ログインしてください。"));
     return u;
   };
   const needAuth = () => {
-    if (!authOn) throw new UserError("ログインせずに使っています。");
+    if (!authOn) throw new UserError(t("ログインせずに使っています。"));
   };
   const signIn = async (req: Request, res: Response, user: auth.User) => {
     const s = await auth.startSession(pdb, user.id);
     res.cookie(auth.COOKIE, s.token, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: s.maxAge, path: "/" });
-    res.json({ user: { name: user.name, email: user.email }, member: user.member });
+    res.json({ user: { name: user.name, email: user.email }, member: user.member, lang: user.lang });
   };
   app.get("/api/auth/me", async (_req, res) => {
     const u = als.getStore()?.user ?? null;
-    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false });
+    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false, lang: u?.lang ?? null });
   });
   app.post("/api/auth/register", async (req, res) => {
     needAuth();
-    await signIn(req, res, await auth.register(pdb, req.body ?? {}));
+    await signIn(req, res, await auth.register(pdb, req.body ?? {}, lang()));
+  });
+  // 言語を切り替えたとき：選んだ言語を覚える（ほかの端末と、ブラウザの拡張で使う）
+  app.post("/api/lang", async (req, res) => {
+    const l = req.body?.lang;
+    if (!isLang(l)) throw new UserError(t("言語を選んでください。"));
+    const u = als.getStore()?.user;
+    if (u) await auth.setUserLang(pdb, u.id, l);
+    else if (!authOn) await kvSet(db, "lang", l);
+    res.json({ lang: l });
   });
   app.post("/api/auth/login", async (req, res) => {
     needAuth();
@@ -171,7 +188,7 @@ export async function createApp(deps: AppDeps) {
   });
   // 招待リンク：プロジェクトのメンバーが作る。開いた人は、ログインしてから入る
   const memberOf = (pid: number) => {
-    if (!myProjects().some((p) => p.id === pid)) throw new UserError("このプロジェクトに入っていません。");
+    if (!myProjects().some((p) => p.id === pid)) throw new UserError(t("このプロジェクトに入っていません。"));
     return pid;
   };
   app.get("/api/projects/:id/invite", async (req, res) => {
@@ -211,11 +228,11 @@ export async function createApp(deps: AppDeps) {
 
   const num = (v: unknown) => {
     const n = Number(v);
-    if (!Number.isInteger(n) || n <= 0) throw new UserError("番号が正しくありません。");
+    if (!Number.isInteger(n) || n <= 0) throw new UserError(t("番号が正しくありません。"));
     return n;
   };
   const str = (v: unknown, name: string) => {
-    if (typeof v !== "string") throw new UserError(`${name}がありません。`);
+    if (typeof v !== "string") throw new UserError(t("{0}がありません。", name));
     return v;
   };
 
@@ -236,8 +253,8 @@ export async function createApp(deps: AppDeps) {
   /* ───────── 地図 ───────── */
   app.get("/api/map", async (_req, res) => void res.json(await mapView(db)));
   app.post("/api/convs/paste", async (req, res) => {
-    const text = str(req.body?.text, "聞いたこと").trim();
-    if (!text) throw new UserError("貼り付ける聞いたことが空です。");
+    const text = str(req.body?.text, t("聞いたこと")).trim();
+    if (!text) throw new UserError(t("貼り付ける聞いたことが空です。"));
     const r = await importConv(ctx(), parsePaste(text, day()), { mask: req.body?.mask !== false });
     const op = r.status === "saved" ? await recordImport(db, r.ref) : null;
     await logEvent(db, "import-paste", r.status);
@@ -264,7 +281,7 @@ export async function createApp(deps: AppDeps) {
       raw = { source: "capture", ai, extId, title, day: day(), turns: markFiller(turns) };
     } else {
       const text = String(b.text ?? "").trim();
-      if (!text) throw new UserError("送られた会話が空です。");
+      if (!text) throw new UserError(t("送られた会話が空です。"));
       raw = parseShared(text.slice(0, 200000), title, day());
       // 選んだ文に「ChatGPT：」などの目印がなければ、拡張が送ってきたページの AI の名前にする
       if (raw.ai === "AI") raw.ai = ai;
@@ -285,16 +302,16 @@ export async function createApp(deps: AppDeps) {
   // 地図にファイルを落としたとき：画面がファイルを読み、会話が1件ならここへ送る（たくさんなら「はじめての取り込み」へ）
   app.post("/api/convs/one", async (req, res) => {
     const conv = cleanConv(req.body?.conv);
-    if (!conv) throw new UserError("送られた会話の形が違います。");
+    if (!conv) throw new UserError(t("送られた会話の形が違います。"));
     const r = await importConv(ctx(), conv, { mask: true });
     const op = r.status === "saved" ? await recordImport(db, r.ref) : null;
     res.json({ ...r, op });
   });
-  app.post("/api/map/merge", async (req, res) => void res.json({ op: await merge(db, str(req.body?.from, "聞いたこと"), str(req.body?.to, "聞いたこと")) }));
-  app.post("/api/map/hide", async (req, res) => void res.json({ op: await hide(db, str(req.body?.ref, "聞いたこと")) }));
-  app.post("/api/map/parent", async (req, res) => void res.json({ op: await chooseParent(db, str(req.body?.ref, "ノード"), req.body?.parent ? str(req.body.parent, "親") : null) }));
+  app.post("/api/map/merge", async (req, res) => void res.json({ op: await merge(db, str(req.body?.from, t("聞いたこと")), str(req.body?.to, t("聞いたこと"))) }));
+  app.post("/api/map/hide", async (req, res) => void res.json({ op: await hide(db, str(req.body?.ref, t("聞いたこと"))) }));
+  app.post("/api/map/parent", async (req, res) => void res.json({ op: await chooseParent(db, str(req.body?.ref, t("ノード")), req.body?.parent ? str(req.body.parent, t("親")) : null) }));
   app.post("/api/map/move", async (req, res) => {
-    await moveNode(db, str(req.body?.ref, "ノード"), Number(req.body?.x), Number(req.body?.y));
+    await moveNode(db, str(req.body?.ref, t("ノード")), Number(req.body?.x), Number(req.body?.y));
     res.json({ ok: true });
   });
   app.post("/api/map/theme-pos", async (req, res) => {
@@ -302,10 +319,10 @@ export async function createApp(deps: AppDeps) {
     res.json({ ok: true });
   });
   app.post("/api/map/theme", async (req, res) =>
-    void res.json({ op: await moveToTheme(db, str(req.body?.ref, "ノード"), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
+    void res.json({ op: await moveToTheme(db, str(req.body?.ref, t("ノード")), num(req.body?.theme), Number(req.body?.x), Number(req.body?.y)) }),
   );
   app.post("/api/map/fold", async (req, res) => {
-    await fold(db, str(req.body?.ref, "ノード"), !!req.body?.folded);
+    await fold(db, str(req.body?.ref, t("ノード")), !!req.body?.folded);
     res.json({ ok: true });
   });
   app.post("/api/ops/:id/undo", async (req, res) => {
@@ -324,7 +341,7 @@ export async function createApp(deps: AppDeps) {
   });
   app.post("/api/import/:id/start", async (req, res) => {
     const keys = Array.isArray(req.body?.keys) ? (req.body.keys as unknown[]).map(String) : [];
-    if (!keys.length) throw new UserError("追加するテーマを1つ以上選んでください。");
+    if (!keys.length) throw new UserError(t("追加するテーマを1つ以上選んでください。"));
     res.json(await start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
   });
   app.get("/api/import/latest", async (_req, res) => {
@@ -336,7 +353,7 @@ export async function createApp(deps: AppDeps) {
     // 画面が様子を聞きに来るたびに、少し進める（サーバーは返事のあとに処理を続けられないため）
     await advance(ctx(), num(req.params.id));
     const v = await jobView(db, num(req.params.id));
-    if (!v) throw new UserError("追加の処理が見つかりません。");
+    if (!v) throw new UserError(t("追加の処理が見つかりません。"));
     res.json(v);
   });
 
@@ -364,7 +381,7 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/convs/:id", async (req, res) => {
     const id = num(req.params.id);
     const c = (await db.prepare("SELECT id, title, summary, ai, source, day, theme_id FROM convs WHERE id = ?").get(id)) as Record<string, unknown> | undefined;
-    if (!c) throw new UserError("聞いたことが見つかりません。");
+    if (!c) throw new UserError(t("聞いたことが見つかりません。"));
     const turns = (await readTurns(db, id)).map((t) => ({ id: t.id, role: t.role, text: t.hide ? hiddenStub(t.hide, t.text) : t.text, hide: t.hide }));
     res.json({ ...c, turns });
   });
@@ -372,7 +389,7 @@ export async function createApp(deps: AppDeps) {
     // 前に自分で書いたことを探す：この会話の自分の発言に近い、過去のノートの記述
     const id = num(req.params.id);
     const c = (await db.prepare("SELECT day FROM convs WHERE id = ?").get(id)) as { day: string } | undefined;
-    if (!c) throw new UserError("聞いたことが見つかりません。");
+    if (!c) throw new UserError(t("聞いたことが見つかりません。"));
     const { ensurePartEmbs } = await import("./notes.js");
     await ensurePartEmbs(db);
     const parts = (
@@ -386,15 +403,15 @@ export async function createApp(deps: AppDeps) {
     ).map((p) => ({ ...p, v: fromBlob(p.emb)! }));
     const th = embedder().th.near;
     const out: unknown[] = [];
-    for (const t of (await db.prepare("SELECT id, emb FROM turns WHERE conv_id = ? AND role = 'user' AND hide IS NULL AND emb IS NOT NULL").all(id)) as { id: number; emb: Buffer }[]) {
-      const v = fromBlob(t.emb)!;
+    for (const turn of (await db.prepare("SELECT id, emb FROM turns WHERE conv_id = ? AND role = 'user' AND hide IS NULL AND emb IS NOT NULL").all(id)) as { id: number; emb: Buffer }[]) {
+      const v = fromBlob(turn.emb)!;
       let best: (typeof parts)[number] | null = null;
       let bs = th;
       for (const p of parts) {
         const s = dot(p.v, v);
         if (s >= bs) [bs, best] = [s, p];
       }
-      if (best) out.push({ turnId: t.id, noteId: best.nid, noteTitle: best.title, day: md(best.day), kind: await kindName(db, best.kind, best.label), text: best.text });
+      if (best) out.push({ turnId: turn.id, noteId: best.nid, noteTitle: best.title, day: md(best.day), kind: await kindName(db, best.kind, best.label), text: best.text });
     }
     res.json(out);
   });
@@ -404,7 +421,8 @@ export async function createApp(deps: AppDeps) {
     res.json({ deleted: await deleteConvs(db, ids) });
   });
   app.post("/api/data/delete-convs", async (req, res) => {
-    if (req.body?.confirm !== "すべて") throw new UserError("確認の言葉が違います。");
+    // 確認の言葉は、その人の言語で（日本語は「すべて」、英語は All。大文字と小文字は区別しない）
+    if (String(req.body?.confirm ?? "").trim().toLowerCase() !== t("すべて").toLowerCase()) throw new UserError(t("確認の言葉が違います。"));
     const ids = ((await db.prepare("SELECT id FROM convs WHERE merged_into IS NULL").all()) as { id: number }[]).map((r) => r.id);
     res.json({ deleted: await deleteConvs(db, ids) });
   });
@@ -445,7 +463,7 @@ export async function createApp(deps: AppDeps) {
   });
   app.get("/api/notes/:id", async (req, res) => {
     const n = await getNote(db, num(req.params.id));
-    if (!n) throw new UserError("ノートが見つかりません。");
+    if (!n) throw new UserError(t("ノートが見つかりません。"));
     // グループのために書いているノートは、保存すると出る先のプロジェクトの名前も返す
     const to = n.teamFor ? myProjects().find((p) => p.id === group.projectOfTeamFor(n.teamFor!)) : undefined;
     res.json(to ? { ...n, teamTo: to.name } : n);
@@ -510,7 +528,7 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/themes", async (_req, res) => void res.json(await themeList(db)));
   app.get("/api/themes/:id/brief", async (req, res) => {
     const b = await themeBrief(db, num(req.params.id));
-    if (!b) throw new UserError("テーマが見つかりません。");
+    if (!b) throw new UserError(t("テーマが見つかりません。"));
     res.json(b);
   });
 
@@ -521,14 +539,14 @@ export async function createApp(deps: AppDeps) {
   });
   app.post("/api/feedback", async (req, res) => {
     const text = String(req.body?.text ?? "").trim();
-    if (!text) throw new UserError("ご意見を書いてください。");
+    if (!text) throw new UserError(t("ご意見を書いてください。"));
     await saveFeedback(db, text, String(req.body?.screen ?? ""));
     res.json({ ok: true });
   });
 
   /* ───────── グループ ───────── */
   const kindOf = (v: unknown) => {
-    if (v !== "conv" && v !== "note") throw new UserError("出せるのは、聞いたこととノートです。");
+    if (v !== "conv" && v !== "note") throw new UserError(t("出せるのは、聞いたこととノートです。"));
     return v;
   };
   app.get("/api/group/me", async (_req, res) => void res.json(group.members(me())));
@@ -574,7 +592,7 @@ export async function createApp(deps: AppDeps) {
 
   app.get("/api/group/map", async (_req, res) => void res.json(await group.teamMap(gctx())));
 
-  app.use("/api", async (_req, res) => void res.status(404).json({ error: "見つかりません。" }));
+  app.use("/api", async (_req, res) => void res.status(404).json({ error: t("見つかりません。") }));
   app.get("/{*rest}", async (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -582,13 +600,13 @@ export async function createApp(deps: AppDeps) {
       res.status(err instanceof LlmError ? 502 : 400).json({ error: err.message });
       return;
     }
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/conversations\.json|JSON|エクスポート|ZIP/.test(msg)) {
-      res.status(400).json({ error: msg });
+    // ファイルが読めなかったとき・送られた JSON が読めなかったときは、その説明を返す
+    if (err instanceof ParseError || (err as { type?: string } | null)?.type === "entity.parse.failed") {
+      res.status(400).json({ error: (err as Error).message });
       return;
     }
     console.error(err);
-    res.status(500).json({ error: "うまくいきませんでした。もう一度お試しください。" });
+    res.status(500).json({ error: t("うまくいきませんでした。もう一度お試しください。") });
   });
 
   return app;
@@ -602,8 +620,8 @@ export async function createApp(deps: AppDeps) {
  */
 let booted: Promise<express.Express> | null = null;
 async function boot(): Promise<express.Express> {
-  if (!config.databaseUrl) throw new Error("DATABASE_URL が設定されていません。");
-  if (!process.env.WAKELINE_DATA_KEY?.trim()) throw new Error("WAKELINE_DATA_KEY が設定されていません。");
+  if (!config.databaseUrl) throw new Error(t("DATABASE_URL が設定されていません。"));
+  if (!process.env.WAKELINE_DATA_KEY?.trim()) throw new Error(t("WAKELINE_DATA_KEY が設定されていません。"));
   ensureDataKey();
   await prepareEmbedder();
   return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: process.env.AUTH !== "off" });
@@ -618,7 +636,7 @@ vercel.use((req, res, next) => {
     (app) => app(req, res, next),
     (err: unknown) => {
       console.error(err);
-      res.status(500).json({ error: "サーバーの準備ができていません。しばらくしてからお試しください。" });
+      res.status(500).json({ error: t("サーバーの準備ができていません。しばらくしてからお試しください。") });
     },
   );
 });
@@ -628,10 +646,10 @@ export default vercel;
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const major = Number(process.versions.node.split(".")[0]);
   if (major < 22) {
-    console.error(`Node.js 22 以上が必要です（今は ${process.version}）。README の「Node.js を用意する」を見てください。`);
+    console.error(t("Node.js 22 以上が必要です（今は {0}）。README の「Node.js を用意する」を見てください。", process.version));
     process.exit(1);
   }
-  console.log("Wakeline を起動しています…");
+  console.log(t("Wakeline を起動しています…"));
   ensureDataKey();
   const backend = await backendFrom(config.databaseUrl, config.pgDir);
   await prepareEmbedder();
@@ -647,13 +665,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     if (err) {
       console.error(
         err.code === "EADDRINUSE"
-          ? `ポート ${config.port} はほかのプログラムが使っています。別のポートで起動してください（例：PORT=3100 npm start）。`
-          : `サーバーを起動できませんでした: ${err.message}`,
+          ? t("ポート {0} はほかのプログラムが使っています。別のポートで起動してください（例：PORT=3100 npm start）。", config.port)
+          : t("サーバーを起動できませんでした: {0}", err.message),
       );
       process.exit(1);
     }
     console.log(`Wakeline: http://localhost:${config.port}`);
-    console.log(`  AI: ${llm.mode === "mock" ? "mock（API を呼びません）" : config.model}`);
-    console.log(`  埋め込み: ${embedder().name}`);
+    console.log(`  AI: ${llm.mode === "mock" ? t("mock（API を呼びません）") : config.model}`);
+    console.log(t("  埋め込み: {0}", embedder().name));
   });
 }

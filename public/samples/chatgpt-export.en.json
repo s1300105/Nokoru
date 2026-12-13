@@ -1,0 +1,1985 @@
+[
+ {
+  "title": "The yen and stock prices: the basics",
+  "create_time": 1792843200,
+  "update_time": 1792843400,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000001": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000002"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000002": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000002",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1792843200,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why do Japanese stocks fall when the yen gets stronger?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000001",
+    "children": [
+     "00000000-0000-4000-8000-000000000003"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000003": {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000003",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1792843240,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Companies that export a lot get fewer yen when they convert what they earned abroad, so their profit outlook tends to drop. Japanese stock indexes contain many exporters, so a stronger yen tends to weigh on stock prices."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000002",
+    "children": [
+     "00000000-0000-4000-8000-000000000004"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000004": {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000004",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1792843280,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Are there stocks that go up even when the yen is strong?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000003",
+    "children": [
+     "00000000-0000-4000-8000-000000000005"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000005": {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000005",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1792843320,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Yes. Companies that import raw materials, and companies that mainly sell at home, can buy more cheaply when the yen is strong, so their profits may grow."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000004",
+    "children": [
+     "00000000-0000-4000-8000-000000000006"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000006": {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000006",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1792843360,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Thanks"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000005",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000006",
+  "id": "00000000-0000-4000-8000-000000000007",
+  "conversation_id": "00000000-0000-4000-8000-000000000007"
+ },
+ {
+  "title": "The yen and the Nikkei",
+  "create_time": 1794225600,
+  "update_time": 1794225720,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000008": {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000009"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000009": {
+    "id": "00000000-0000-4000-8000-000000000009",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000009",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794225600,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Does the Nikkei always fall on days when the yen is strong?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000008",
+    "children": [
+     "00000000-0000-4000-8000-000000000010"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000010": {
+    "id": "00000000-0000-4000-8000-000000000010",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000010",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794225640,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Not always. A single day's move is decided by many things at once besides the exchange rate: the previous day's US stocks, interest rates, earnings reports, and supply and demand. The effect of the exchange rate is often cancelled out by the other factors."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000009",
+    "children": [
+     "00000000-0000-4000-8000-000000000011"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000011": {
+    "id": "00000000-0000-4000-8000-000000000011",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000011",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794225680,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "I see"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000010",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000011",
+  "id": "00000000-0000-4000-8000-000000000012",
+  "conversation_id": "00000000-0000-4000-8000-000000000012"
+ },
+ {
+  "title": "A Bank of Japan rate hike",
+  "create_time": 1794830400,
+  "update_time": 1794830560,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000013": {
+    "id": "00000000-0000-4000-8000-000000000013",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000014"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000014": {
+    "id": "00000000-0000-4000-8000-000000000014",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000014",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794830400,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why does the yen get stronger when the Bank of Japan raises interest rates?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000013",
+    "children": [
+     "00000000-0000-4000-8000-000000000015"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000015": {
+    "id": "00000000-0000-4000-8000-000000000015",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000015",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794830440,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "When Japanese interest rates rise, keeping or investing money in yen becomes more attractive, so more people tend to buy yen."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000014",
+    "children": [
+     "00000000-0000-4000-8000-000000000016"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000016": {
+    "id": "00000000-0000-4000-8000-000000000016",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000016",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794830480,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why didn't the Nikkei fall on the day of the rate hike?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000015",
+    "children": [
+     "00000000-0000-4000-8000-000000000017"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000017": {
+    "id": "00000000-0000-4000-8000-000000000017",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000017",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794830520,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "The hike may have been expected in advance and already priced into stocks. When an announcement matches expectations, the market's reaction tends to be small."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000016",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000017",
+  "id": "00000000-0000-4000-8000-000000000018",
+  "conversation_id": "00000000-0000-4000-8000-000000000018"
+ },
+ {
+  "title": "A day stocks rose despite a strong yen",
+  "create_time": 1794916800,
+  "update_time": 1794917000,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000019": {
+    "id": "00000000-0000-4000-8000-000000000019",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000020"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000020": {
+    "id": "00000000-0000-4000-8000-000000000020",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000020",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794916800,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "On strong-yen days, is the Nikkei always supposed to go down?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000019",
+    "children": [
+     "00000000-0000-4000-8000-000000000021",
+     "00000000-0000-4000-8000-000000000022"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000021": {
+    "id": "00000000-0000-4000-8000-000000000021",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000021",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794916840,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "The relationship between a strong yen and stock prices is not fixed. Depending on other news, stocks can rise on a strong-yen day."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000020",
+    "children": []
+   },
+   "00000000-0000-4000-8000-000000000022": {
+    "id": "00000000-0000-4000-8000-000000000022",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000022",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794916880,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "No, the Nikkei sometimes rises on strong-yen days. For example, the day after US stocks rise sharply, Japanese stocks may be bought even though the yen is strong."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000020",
+    "children": [
+     "00000000-0000-4000-8000-000000000023"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000023": {
+    "id": "00000000-0000-4000-8000-000000000023",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000023",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794916920,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Shorter, please"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000022",
+    "children": [
+     "00000000-0000-4000-8000-000000000024"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000024": {
+    "id": "00000000-0000-4000-8000-000000000024",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000024",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794916960,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Even with a strong yen, stocks rise if other news is strong enough."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000023",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000024",
+  "id": "00000000-0000-4000-8000-000000000025",
+  "conversation_id": "00000000-0000-4000-8000-000000000025"
+ },
+ {
+  "title": "Interest rate gaps and exchange rates",
+  "create_time": 1795435200,
+  "update_time": 1795435360,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000026": {
+    "id": "00000000-0000-4000-8000-000000000026",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000027"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000027": {
+    "id": "00000000-0000-4000-8000-000000000027",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000027",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795435200,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why does the yen weaken when the interest rate gap widens?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000026",
+    "children": [
+     "00000000-0000-4000-8000-000000000028"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000028": {
+    "id": "00000000-0000-4000-8000-000000000028",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000028",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795435240,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Money earns more interest in a currency with higher rates, so funds tend to move to the country with higher rates. As more people buy that currency, the yen is sold in comparison and tends to weaken."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000027",
+    "children": [
+     "00000000-0000-4000-8000-000000000029"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000029": {
+    "id": "00000000-0000-4000-8000-000000000029",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000029",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795435280,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Shorter, please"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000028",
+    "children": [
+     "00000000-0000-4000-8000-000000000030"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000030": {
+    "id": "00000000-0000-4000-8000-000000000030",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000030",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795435320,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Money moves in search of higher rates, so that currency is bought and the yen is sold."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000029",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000030",
+  "id": "00000000-0000-4000-8000-000000000031",
+  "conversation_id": "00000000-0000-4000-8000-000000000031"
+ },
+ {
+  "title": "How to read earnings season",
+  "create_time": 1795521600,
+  "update_time": 1795521760,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000032": {
+    "id": "00000000-0000-4000-8000-000000000032",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000033"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000033": {
+    "id": "00000000-0000-4000-8000-000000000033",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000033",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795521600,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "During earnings week, should I watch individual stocks rather than the index?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000032",
+    "children": [
+     "00000000-0000-4000-8000-000000000034"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000034": {
+    "id": "00000000-0000-4000-8000-000000000034",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000034",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795521640,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "During earnings week, share prices move a lot on each company's results and outlook, so individual stocks tend to tell you more than the index does. The index is an average of many stocks, so the individual moves cancel each other out."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000033",
+    "children": [
+     "00000000-0000-4000-8000-000000000035"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000035": {
+    "id": "00000000-0000-4000-8000-000000000035",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000035",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795521680,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What should I look at in an earnings report?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000034",
+    "children": [
+     "00000000-0000-4000-8000-000000000036"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000036": {
+    "id": "00000000-0000-4000-8000-000000000036",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000036",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795521720,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Besides year-on-year sales and profit, whether the company's own outlook beats or misses the market's expectations has a big effect on the share price."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000035",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000036",
+  "id": "00000000-0000-4000-8000-000000000037",
+  "conversation_id": "00000000-0000-4000-8000-000000000037"
+ },
+ {
+  "title": "Reading the P/E ratio",
+  "create_time": 1795608000,
+  "update_time": 1795608080,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000038": {
+    "id": "00000000-0000-4000-8000-000000000038",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000039"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000039": {
+    "id": "00000000-0000-4000-8000-000000000039",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000039",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795608000,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Does a low P/E ratio mean a stock is cheap?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000038",
+    "children": [
+     "00000000-0000-4000-8000-000000000040"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000040": {
+    "id": "00000000-0000-4000-8000-000000000040",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000040",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795608040,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "The P/E ratio shows how many times its earnings per share a stock is priced at. A low figure looks cheap, but sometimes profits are expected to fall, or the whole industry has a low P/E to begin with, so it is important to compare within the same industry."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000039",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000040",
+  "id": "00000000-0000-4000-8000-000000000041",
+  "conversation_id": "00000000-0000-4000-8000-000000000041"
+ },
+ {
+  "title": "How the yen and the Nikkei relate",
+  "create_time": 1796126400,
+  "update_time": 1796126760,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000042": {
+    "id": "00000000-0000-4000-8000-000000000042",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000043"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000043": {
+    "id": "00000000-0000-4000-8000-000000000043",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000043",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126400,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "The Nikkei was down today. Was that because of the strong yen?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000042",
+    "children": [
+     "00000000-0000-4000-8000-000000000044"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000044": {
+    "id": "00000000-0000-4000-8000-000000000044",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000044",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126440,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "In general, when the yen strengthens, the profit outlook of export-heavy companies tends to shrink, which can weigh on stock prices. But a single day's move is decided by several factors together, such as interest rates, the previous day's US stocks, earnings reports, and supply and demand, so you can't say the strong yen was the only cause."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000043",
+    "children": [
+     "00000000-0000-4000-8000-000000000045"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000045": {
+    "id": "00000000-0000-4000-8000-000000000045",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000045",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126480,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "So does that mean the Nikkei always falls on strong-yen days?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000044",
+    "children": [
+     "00000000-0000-4000-8000-000000000046"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000046": {
+    "id": "00000000-0000-4000-8000-000000000046",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000046",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126520,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Not always. Over short periods the relationship often looks weak. Looked at over several months, a certain relationship between the exchange rate and exporters' share prices is said to be easier to see."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000045",
+    "children": [
+     "00000000-0000-4000-8000-000000000047"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000047": {
+    "id": "00000000-0000-4000-8000-000000000047",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000047",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126560,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Sorry, I don't quite get it. What does it mean that the relationship is weak over short periods?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000046",
+    "children": [
+     "00000000-0000-4000-8000-000000000048"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000048": {
+    "id": "00000000-0000-4000-8000-000000000048",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000048",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126600,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "A single day's move includes a lot of influence from news other than the exchange rate. So the effect of the exchange rate gets buried under the other factors and is hard to see. Over a longer period, the temporary effects even out, and the relationship with the exchange rate comes into view more easily."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000047",
+    "children": [
+     "00000000-0000-4000-8000-000000000049"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000049": {
+    "id": "00000000-0000-4000-8000-000000000049",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000049",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126640,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Thanks"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000048",
+    "children": [
+     "00000000-0000-4000-8000-000000000050"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000050": {
+    "id": "00000000-0000-4000-8000-000000000050",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000050",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126680,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "By the way, during earnings week, should I watch individual stocks rather than the index?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000049",
+    "children": [
+     "00000000-0000-4000-8000-000000000051"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000051": {
+    "id": "00000000-0000-4000-8000-000000000051",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000051",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1796126720,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "During earnings week, share prices move a lot on each company's announcement, so you tend to get more out of watching individual stocks. The index is useful for checking the overall direction."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000050",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000051",
+  "id": "00000000-0000-4000-8000-000000000052",
+  "conversation_id": "00000000-0000-4000-8000-000000000052"
+ },
+ {
+  "title": "Why meetings run long",
+  "create_time": 1793534400,
+  "update_time": 1793534560,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000053": {
+    "id": "00000000-0000-4000-8000-000000000053",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000054"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000054": {
+    "id": "00000000-0000-4000-8000-000000000054",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000054",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793534400,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why do our meetings always run long?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000053",
+    "children": [
+     "00000000-0000-4000-8000-000000000055"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000055": {
+    "id": "00000000-0000-4000-8000-000000000055",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000055",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793534440,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "If the purpose of the meeting, and what it needs to decide, are not shared beforehand, the talk spreads in all directions and tends to run long."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000054",
+    "children": [
+     "00000000-0000-4000-8000-000000000056"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000056": {
+    "id": "00000000-0000-4000-8000-000000000056",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000056",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793534480,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "How can I finish a meeting on time?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000055",
+    "children": [
+     "00000000-0000-4000-8000-000000000057"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000057": {
+    "id": "00000000-0000-4000-8000-000000000057",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000057",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793534520,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Before the meeting, turn what needs to be decided into one question and tell the participants. That makes it easier to bring unrelated talk back. Once the answer is out, you can end there."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000056",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000057",
+  "id": "00000000-0000-4000-8000-000000000058",
+  "conversation_id": "00000000-0000-4000-8000-000000000058"
+ },
+ {
+  "title": "Choosing the agenda",
+  "create_time": 1794571200,
+  "update_time": 1794571400,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000059": {
+    "id": "00000000-0000-4000-8000-000000000059",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000060"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000060": {
+    "id": "00000000-0000-4000-8000-000000000060",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000060",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794571200,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What's the trick to finishing a meeting on time?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000059",
+    "children": [
+     "00000000-0000-4000-8000-000000000061"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000061": {
+    "id": "00000000-0000-4000-8000-000000000061",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000061",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794571240,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Set a time for each agenda item, and at the start confirm what this meeting needs to decide. For items that were not settled, decide who will look into what next, and close."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000060",
+    "children": [
+     "00000000-0000-4000-8000-000000000062"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000062": {
+    "id": "00000000-0000-4000-8000-000000000062",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000062",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794571280,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "I asked Mr. Tanaka yesterday and he said to keep it to three agenda items. Write a message to send the summary to taro@example.com"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000061",
+    "children": [
+     "00000000-0000-4000-8000-000000000063"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000063": {
+    "id": "00000000-0000-4000-8000-000000000063",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000063",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794571320,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Something like “Here is the summary of today's meeting. Decided: … To look into before next time: …” gets across easily, because it separates what was decided from the next actions."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000062",
+    "children": [
+     "00000000-0000-4000-8000-000000000064"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000064": {
+    "id": "00000000-0000-4000-8000-000000000064",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000064",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794571360,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "I see"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000063",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000064",
+  "id": "00000000-0000-4000-8000-000000000065",
+  "conversation_id": "00000000-0000-4000-8000-000000000065"
+ },
+ {
+  "title": "Running a 1-on-1",
+  "create_time": 1795089600,
+  "update_time": 1795089680,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000066": {
+    "id": "00000000-0000-4000-8000-000000000066",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000067"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000067": {
+    "id": "00000000-0000-4000-8000-000000000067",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000067",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795089600,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "I don't know what to talk about in a 1-on-1"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000066",
+    "children": [
+     "00000000-0000-4000-8000-000000000068"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000068": {
+    "id": "00000000-0000-4000-8000-000000000068",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000068",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795089640,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Start by asking what the other person wants to talk about, then have them tell you one thing that went well recently and one thing they are struggling with. That makes it easier to move along. If you decide one thing to try next at the end, it leads into the review next time."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000067",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000068",
+  "id": "00000000-0000-4000-8000-000000000069",
+  "conversation_id": "00000000-0000-4000-8000-000000000069"
+ },
+ {
+  "title": "Setting priorities",
+  "create_time": 1795780800,
+  "update_time": 1795780960,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000070": {
+    "id": "00000000-0000-4000-8000-000000000070",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000071"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000071": {
+    "id": "00000000-0000-4000-8000-000000000071",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000071",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795780800,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "When I have too many tasks, where should I start?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000070",
+    "children": [
+     "00000000-0000-4000-8000-000000000072"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000072": {
+    "id": "00000000-0000-4000-8000-000000000072",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000072",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795780840,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Sort them by how close the deadline is and how big the effect is once they are done. If you choose just three things to do today each morning, the day stays on track."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000071",
+    "children": [
+     "00000000-0000-4000-8000-000000000073"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000073": {
+    "id": "00000000-0000-4000-8000-000000000073",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000073",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795780880,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "As a table, please"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000072",
+    "children": [
+     "00000000-0000-4000-8000-000000000074"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000074": {
+    "id": "00000000-0000-4000-8000-000000000074",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000074",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795780920,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Urgent and important: do it now / Not urgent but important: set a time and do it / Urgent but not important: ask someone else / Neither: drop it"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000073",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000074",
+  "id": "00000000-0000-4000-8000-000000000075",
+  "conversation_id": "00000000-0000-4000-8000-000000000075"
+ },
+ {
+  "title": "Running distance",
+  "create_time": 1793880000,
+  "update_time": 1793880080,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000076": {
+    "id": "00000000-0000-4000-8000-000000000076",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000077"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000077": {
+    "id": "00000000-0000-4000-8000-000000000077",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000077",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793880000,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "How many times a week, and how many km, should I run?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000076",
+    "children": [
+     "00000000-0000-4000-8000-000000000078"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000078": {
+    "id": "00000000-0000-4000-8000-000000000078",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000078",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1793880040,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "If you have just started, three times a week at 3–5 km each time is a guide that is easy to keep up. When you increase the distance, add about 10% per week."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000077",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000078",
+  "id": "00000000-0000-4000-8000-000000000079",
+  "conversation_id": "00000000-0000-4000-8000-000000000079"
+ },
+ {
+  "title": "Heart rate zones",
+  "create_time": 1794398400,
+  "update_time": 1794398480,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000080": {
+    "id": "00000000-0000-4000-8000-000000000080",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000081"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000081": {
+    "id": "00000000-0000-4000-8000-000000000081",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000081",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794398400,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What heart rate should I aim for when running?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000080",
+    "children": [
+     "00000000-0000-4000-8000-000000000082"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000082": {
+    "id": "00000000-0000-4000-8000-000000000082",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000082",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794398440,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Running at about 60–70% of your maximum heart rate gives an easy pace at which you can hold a conversation, and makes it easier to keep going for a long time."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000081",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000082",
+  "id": "00000000-0000-4000-8000-000000000083",
+  "conversation_id": "00000000-0000-4000-8000-000000000083"
+ },
+ {
+  "title": "Types of stretching",
+  "create_time": 1795003200,
+  "update_time": 1795003320,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000084": {
+    "id": "00000000-0000-4000-8000-000000000084",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000085"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000085": {
+    "id": "00000000-0000-4000-8000-000000000085",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000085",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795003200,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Should I stretch before or after running?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000084",
+    "children": [
+     "00000000-0000-4000-8000-000000000086"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000086": {
+    "id": "00000000-0000-4000-8000-000000000086",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000086",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795003240,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "There is dynamic stretching, which warms the body while you move, and static stretching, which lengthens the muscles while you stay still. Dynamic suits before a run, and static suits after."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000085",
+    "children": [
+     "00000000-0000-4000-8000-000000000087"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000087": {
+    "id": "00000000-0000-4000-8000-000000000087",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000087",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795003280,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Thanks"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000086",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000087",
+  "id": "00000000-0000-4000-8000-000000000088",
+  "conversation_id": "00000000-0000-4000-8000-000000000088"
+ },
+ {
+  "title": "When my knees feel tight",
+  "create_time": 1795694400,
+  "update_time": 1795694560,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000089": {
+    "id": "00000000-0000-4000-8000-000000000089",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000090"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000090": {
+    "id": "00000000-0000-4000-8000-000000000090",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000090",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795694400,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why do my knees feel tight the day after a run?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000089",
+    "children": [
+     "00000000-0000-4000-8000-000000000091"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000091": {
+    "id": "00000000-0000-4000-8000-000000000091",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000091",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795694440,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Possible causes are raising your distance or speed suddenly, a hard landing impact, or leftover muscle fatigue. If the pain continues, rest and don't push yourself."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000090",
+    "children": [
+     "00000000-0000-4000-8000-000000000092"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000092": {
+    "id": "00000000-0000-4000-8000-000000000092",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000092",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795694480,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "So in the end, should I stretch before or after running?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000091",
+    "children": [
+     "00000000-0000-4000-8000-000000000093"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000093": {
+    "id": "00000000-0000-4000-8000-000000000093",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000093",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795694520,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Both. Before a run, warm up while moving, for example by swinging your legs; after a run, stop and stretch slowly."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000092",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000093",
+  "id": "00000000-0000-4000-8000-000000000094",
+  "conversation_id": "00000000-0000-4000-8000-000000000094"
+ },
+ {
+  "title": "Planning meals",
+  "create_time": 1794052800,
+  "update_time": 1794052880,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000095": {
+    "id": "00000000-0000-4000-8000-000000000095",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000096"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000096": {
+    "id": "00000000-0000-4000-8000-000000000096",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000096",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794052800,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What's an easy way to plan a week of meals?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000095",
+    "children": [
+     "00000000-0000-4000-8000-000000000097"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000097": {
+    "id": "00000000-0000-4000-8000-000000000097",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000097",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1794052840,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "If you roughly decide the main dish for each day at the weekend, you have less to think about on weekday evenings. Rotating meat, fish, eggs and so on keeps the meals balanced."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000096",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000097",
+  "id": "00000000-0000-4000-8000-000000000098",
+  "conversation_id": "00000000-0000-4000-8000-000000000098"
+ },
+ {
+  "title": "How long make-ahead food keeps",
+  "create_time": 1795348800,
+  "update_time": 1795348880,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000099": {
+    "id": "00000000-0000-4000-8000-000000000099",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000100"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000100": {
+    "id": "00000000-0000-4000-8000-000000000100",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000100",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795348800,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "About how many days does make-ahead food keep in the fridge?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000099",
+    "children": [
+     "00000000-0000-4000-8000-000000000101"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000101": {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000101",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795348840,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "For make-ahead dishes kept in the fridge, 3–4 days is a guide. Eat dishes with a lot of liquid, or with raw vegetables, sooner."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000100",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000101",
+  "id": "00000000-0000-4000-8000-000000000102",
+  "conversation_id": "00000000-0000-4000-8000-000000000102"
+ },
+ {
+  "title": "Freezing tips",
+  "create_time": 1795867200,
+  "update_time": 1795867360,
+  "mapping": {
+   "00000000-0000-4000-8000-000000000103": {
+    "id": "00000000-0000-4000-8000-000000000103",
+    "message": null,
+    "parent": null,
+    "children": [
+     "00000000-0000-4000-8000-000000000104"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000104": {
+    "id": "00000000-0000-4000-8000-000000000104",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000104",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795867200,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "How many days does make-ahead food keep in the fridge?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000103",
+    "children": [
+     "00000000-0000-4000-8000-000000000105"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000105": {
+    "id": "00000000-0000-4000-8000-000000000105",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000105",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795867240,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Most dishes keep for 3–4 days in the fridge. For anything you will keep longer, freezing it on the day you make it is safer."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000104",
+    "children": [
+     "00000000-0000-4000-8000-000000000106"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000106": {
+    "id": "00000000-0000-4000-8000-000000000106",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000106",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795867280,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Any tips for freezing?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000105",
+    "children": [
+     "00000000-0000-4000-8000-000000000107"
+    ]
+   },
+   "00000000-0000-4000-8000-000000000107": {
+    "id": "00000000-0000-4000-8000-000000000107",
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000107",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1795867320,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Flatten it into single portions, press out the air, and freeze. Thawing slowly in the fridge keeps the taste better."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {}
+    },
+    "parent": "00000000-0000-4000-8000-000000000106",
+    "children": []
+   }
+  },
+  "current_node": "00000000-0000-4000-8000-000000000107",
+  "id": "00000000-0000-4000-8000-000000000108",
+  "conversation_id": "00000000-0000-4000-8000-000000000108"
+ }
+]

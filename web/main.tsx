@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
 import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
-import { Join, Login, NoProject, Who } from "./Login";
+import { Join, LangSwitch, Login, NoProject, Who } from "./Login";
 import { Brief } from "./screens/Brief";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
@@ -18,46 +18,47 @@ import { Item, Shelf } from "./screens/Group";
 import { resumeImport } from "./importRun";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
+import { CHOSEN, LANG, setLang, t } from "./i18n";
 
 const NAV: [string, string, string][] = [
-  ["", "ホーム", "#/"],
-  ["page", "ノート作成", "#/page/new"],
-  ["convs", "AIに聞いたこと", "#/convs"],
-  ["notes", "ノート一覧", "#/notes"],
-  ["quiz", "テスト", "#/quiz"],
-  ["parts", "部品と雛形", "#/parts"],
+  ["", t("ホーム"), "#/"],
+  ["page", t("ノート作成"), "#/page/new"],
+  ["convs", t("AIに聞いたこと"), "#/convs"],
+  ["notes", t("ノート一覧"), "#/notes"],
+  ["quiz", t("テスト"), "#/quiz"],
+  ["parts", t("部品と雛形"), "#/parts"],
 ];
 
 /** グループ（プロジェクト）のメニュー */
 const NAV_G: [string, string, string][] = [
-  ["g", "共有の地図", "#/g"],
-  ["g/shelf", "共有の棚", "#/g/shelf"],
+  ["g", t("共有の地図"), "#/g"],
+  ["g/shelf", t("共有の棚"), "#/g/shelf"],
 ];
 const MEMBERS = ["a", "b", "c"] as const;
 
 /** 個人とグループを切り替える。ログインせずに使うとき（試しのデータ）は、メンバー（A・B・C さん）も */
 function Dev({ group }: { group: boolean }) {
   return (
-    <div class="dev" aria-label="個人とグループの切り替え" role="group">
+    <div class="dev" aria-label={t("個人とグループの切り替え")} role="group">
       <div class="sg">
-        <Tip text="自分だけのノート" down>
+        <Tip text={t("自分だけのノート")} down>
           <button type="button" aria-pressed={!group} onClick={() => (location.hash = "/")}>
-            個人
+            {t("個人")}
           </button>
         </Tip>
-        <Tip text="プロジェクトのみんなと共有" down>
+        <Tip text={t("プロジェクトのみんなと共有")} down>
           <button type="button" aria-pressed={group} onClick={() => (location.hash = "/g")}>
-            グループ
+            {t("グループ")}
           </button>
         </Tip>
       </div>
       {!ME.auth && <div class="sg">
         {MEMBERS.map((m) => (
-          <Tip key={m} text={`${m.toUpperCase()}さんとして使う（開発用）`} down>
+          <Tip key={m} text={t("{0}さんとして使う（開発用）", m.toUpperCase())} down>
             <button
               type="button"
               aria-pressed={MEMBER === m}
-              aria-label={`${m.toUpperCase()}さんとして使う`}
+              aria-label={t("{0}さんとして使う", m.toUpperCase())}
               onClick={() => {
                 if (MEMBER === m) return;
                 localStorage.setItem("member", m);
@@ -109,7 +110,7 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
     if (el && cur && el.scrollWidth > el.clientWidth) el.scrollLeft = cur.offsetLeft - (el.clientWidth - cur.offsetWidth) / 2;
   }, [at, sub]);
   return (
-    <aside class="side" aria-label="サイドバー" ref={side}>
+    <aside class="side" aria-label={t("サイドバー")} ref={side}>
       <div class="ws">
         <span class="logo" aria-hidden="true">
           W
@@ -117,16 +118,17 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
         <span>Wakeline</span>
       </div>
       <Dev group={group} />
-      <nav class="nav" aria-label="メインメニュー">
+      <nav class="nav" aria-label={t("メインメニュー")}>
         {(group ? NAV_G : NAV).map(item)}
       </nav>
       <div class="grow" />
       {!group && <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
-        <span>テーマ別の要点</span>
+        <span>{t("テーマ別の要点")}</span>
       </a>}
       <button class="si fb" type="button" onClick={onFeedback}>
-        <span>ご意見を送る</span>
+        <span>{t("ご意見を送る")}</span>
       </button>
+      <LangSwitch />
       <Who />
     </aside>
   );
@@ -147,16 +149,16 @@ function Feedback({ screen, onClose }: { screen: string; onClose: (sent: boolean
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose(false)}>
       <div class="dlg" role="dialog" aria-labelledby="fb-h">
         <h2 id="fb-h" class="h2">
-          ご意見を送る
+          {t("ご意見を送る")}
         </h2>
-        <textarea value={text} onInput={(e) => setText(e.currentTarget.value)} aria-label="ご意見" autoFocus style="min-height:120px;font-size:14px" />
+        <textarea value={text} onInput={(e) => setText(e.currentTarget.value)} aria-label={t("ご意見")} autoFocus style="min-height:120px;font-size:14px" />
         {err && <p class="err">{err}</p>}
         <div class="dlg-acts">
           <button class="btn q" type="button" onClick={() => onClose(false)}>
-            やめる
+            {t("やめる")}
           </button>
           <button class="btn pri" type="button" disabled={!text.trim()} onClick={send}>
-            送る
+            {t("送る")}
           </button>
         </div>
       </div>
@@ -251,7 +253,7 @@ function App() {
       )}
       {thanks && (
         <div class="toast" role="status">
-          <span>ありがとうございます</span>
+          <span>{t("ありがとうございます")}</span>
         </div>
       )}
       <Toaster />
@@ -272,6 +274,8 @@ void api
       location.reload();
       return;
     }
+    // この端末でまだ言語を選んでいなければ、その人が前に選んだ言語にする
+    if (m.user && !CHOSEN && m.lang && m.lang !== LANG) return setLang(m.lang);
     render(m.auth && !m.user ? <Login /> : <App />, document.getElementById("app")!);
   });
 // スマホにインストールして「共有」から受け取れるように（中身はためない）

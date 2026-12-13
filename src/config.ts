@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { lang, t } from "./i18n.js";
 
 /** リポジトリの最上位フォルダ */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,7 +59,7 @@ export function today(): string {
   const override = process.env.APP_TODAY?.trim();
   if (override) {
     if (!isDateString(override)) {
-      throw new Error(`APP_TODAY は YYYY-MM-DD の形で指定してください（今の値: ${override}）`);
+      throw new Error(t("APP_TODAY は YYYY-MM-DD の形で指定してください（今の値: {0}）", override));
     }
     return override;
   }
@@ -81,7 +82,9 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-/** 12/01 のような短い日付 */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** 12/01 のような短い日付（英語では Dec 1） */
 export function md(day: string): string {
+  if (lang() !== "ja") return `${MONTHS[Number(day.slice(5, 7)) - 1] ?? ""} ${Number(day.slice(8, 10))}`;
   return `${Number(day.slice(5, 7))}/${day.slice(8, 10)}`;
 }

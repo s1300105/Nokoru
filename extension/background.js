@@ -1,5 +1,8 @@
 // ボタンを押したとき：開いているページから会話を読み取り、Wakeline に送る。
 // 文を選んでいれば、選んだ文だけを送る。
+// 表示する文は _locales/（英語・日本語）にあり、ブラウザの表示言語のものが使われる（どちらでもなければ英語）。
+// Wakeline からの返事（失敗の説明）は、Wakeline で選んだ言語で返ってくる。
+const msg = (name, value) => chrome.i18n.getMessage(name, value === undefined ? undefined : [String(value)]);
 
 const DEFAULTS = { base: "http://localhost:3000", key: "" };
 
@@ -52,7 +55,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     const got = res && res.result;
     if (!got || (!got.turns.length && !got.text)) {
       await badge(tabId, "0", "#b3261e");
-      await chrome.action.setTitle({ tabId, title: "送るものが見つかりません。送りたい文を選んでから押してください。" });
+      await chrome.action.setTitle({ tabId, title: msg("nothing") });
       return;
     }
     const { base, key } = await chrome.storage.sync.get(DEFAULTS);
@@ -62,12 +65,12 @@ chrome.action.onClicked.addListener(async (tab) => {
       body: JSON.stringify(got.turns.length ? { turns: got.turns, title: got.title, url: got.url, ai: got.ai } : { text: got.text, title: got.title, ai: got.ai }),
     });
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body.error || `送れませんでした（${r.status}）`);
-    const msg = body.status === "duplicate" ? "もう入っています" : body.status === "extended" ? `続きを ${body.added} 件足しました` : "追加しました";
+    if (!r.ok) throw new Error(body.error || msg("sendFailed", r.status));
+    const what = body.status === "duplicate" ? msg("dup") : body.status === "extended" ? msg("extended", body.added) : msg("added");
     await badge(tabId, "OK", "#2e6b3a");
-    await chrome.action.setTitle({ tabId, title: `Wakeline：${msg}` });
+    await chrome.action.setTitle({ tabId, title: msg("done", what) });
   } catch (e) {
     await badge(tabId, "!", "#b3261e");
-    await chrome.action.setTitle({ tabId, title: `Wakeline：${e.message || e}（設定の送り先と鍵を確かめてください）` });
+    await chrome.action.setTitle({ tabId, title: msg("failed", e.message || e) });
   }
 });

@@ -2,7 +2,7 @@
   "name": "wakeline",
   "version": "0.1.0",
   "private": true,
-  "description": "AIとの会話を取り込み、地図とノートで考えを残す道具（パイロット版）",
+  "description": "Bring in your AI chats and keep what you learned on a map and in notes (pilot)",
   "type": "module",
   "engines": {
     "node": ">=22"

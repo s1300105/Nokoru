@@ -3,6 +3,7 @@ import { api, type Template } from "../api";
 import { KINDS, STANDARD, SWATCH, type CustomKind } from "../kinds";
 import type { Route } from "../route";
 import { IconBin, ShapeIcon, toast } from "../ui";
+import { t, tc } from "../i18n";
 
 /**
  * 部品と雛形：一覧。部品も雛形も同じ形で扱う。
@@ -16,11 +17,11 @@ const Dot = ({ c }: { c?: string }) => (c ? <i class="kd" aria-hidden="true" sty
 function Mine(props: { name: string; dot?: string; shape?: string; href: string; onDelete: () => Promise<void> }) {
   return (
     <span class="kc mine">
-      <a href={props.href} title="直す">
+      <a href={props.href} title={t("直す")}>
         {props.shape && props.dot ? <ShapeIcon shape={props.shape} fill={props.dot} stroke={props.dot} size={15} /> : <Dot c={props.dot} />}
         <span>{props.name}</span>
       </a>
-      <button class="ki" type="button" aria-label={`「${props.name}」を削除`} title="削除" onClick={() => props.onDelete().catch((e: Error) => toast(e.message))}>
+      <button class="ki" type="button" aria-label={t("「{0}」を削除", props.name)} title={t("削除")} onClick={() => props.onDelete().catch((e: Error) => toast(e.message))}>
         <IconBin />
       </button>
     </span>
@@ -41,16 +42,16 @@ export function Parts({ route }: { route: Route }) {
   const remember = (k: string) => (e: Event) => sessionStorage.setItem(`pz-${k}`, (e.currentTarget as HTMLDetailsElement).open ? "1" : "0");
   return (
     <div class="wrap pz">
-      <h1 class="h1">部品と雛形</h1>
-      <p class="sub pz-n">ごみ箱のついた札は自分で作ったもので、押すと直せます。ほかは最初からあり、変えられません</p>
+      <h1 class="h1">{t("部品と雛形")}</h1>
+      <p class="sub pz-n">{t("ごみ箱のついた札は自分で作ったもので、押すと直せます。ほかは最初からあり、変えられません")}</p>
 
       <details class="sec" open={isOpen("k")} onToggle={remember("k")}>
         <summary class="h2">
-          部品
+          {tc("見出し", "部品")}
           <i class="cv" aria-hidden="true" />
         </summary>
         <div class="sb">
-          <p class="sub">ノートに置く札の種類です</p>
+          <p class="sub">{t("ノートに置く札の種類です")}</p>
           <div class="kl">
             {STANDARD.map((k) => (
               <span key={k} class="kc">
@@ -68,7 +69,7 @@ export function Parts({ route }: { route: Route }) {
                 onDelete={async () => {
                   const k = await api.del<CustomKind>(`/api/kinds/${c.id}`);
                   setCustom((cs) => cs.filter((x) => x.id !== c.id));
-                  toast(`「${c.name}」を削除しました`, async () => {
+                  toast(t("「{0}」を削除しました", c.name), async () => {
                     await api.post("/api/kinds/restore", k);
                     setCustom(await api.get<CustomKind[]>("/api/kinds"));
                   });
@@ -77,33 +78,33 @@ export function Parts({ route }: { route: Route }) {
             ))}
           </div>
           <a class="btn" href="#/part">
-            ＋ 部品を作る
+            {t("＋ 部品を作る")}
           </a>
         </div>
       </details>
 
       <details class="sec" open={isOpen("t")} onToggle={remember("t")}>
         <summary class="h2">
-          雛形
+          {t("雛形")}
           <i class="cv" aria-hidden="true" />
         </summary>
         <div class="sb">
-          <p class="sub">部品を並べた、ノートの型です</p>
+          <p class="sub">{t("部品を並べた、ノートの型です")}</p>
           <div class="kl">
-            {templates.map((t) =>
-              t.builtin ? (
-                <span key={t.id} class="kc">
-                  {t.name}
+            {templates.map((tp) =>
+              tp.builtin ? (
+                <span key={tp.id} class="kc">
+                  {tp.name}
                 </span>
               ) : (
                 <Mine
-                  key={t.id}
-                  name={t.name}
-                  href={`#/template/${t.id}`}
+                  key={tp.id}
+                  name={tp.name}
+                  href={`#/template/${tp.id}`}
                   onDelete={async () => {
-                    const d = await api.del<Template>(`/api/templates/${t.id}`);
-                    setTemplates((ts) => ts.filter((x) => x.id !== t.id));
-                    toast(`「${t.name}」を削除しました`, async () => {
+                    const d = await api.del<Template>(`/api/templates/${tp.id}`);
+                    setTemplates((ts) => ts.filter((x) => x.id !== tp.id));
+                    toast(t("「{0}」を削除しました", tp.name), async () => {
                       await api.post("/api/templates/restore", d);
                       setTemplates(await api.get<Template[]>("/api/templates"));
                     });
@@ -113,7 +114,7 @@ export function Parts({ route }: { route: Route }) {
             )}
           </div>
           <a class="btn" href="#/template">
-            ＋ 雛形を作る
+            {t("＋ 雛形を作る")}
           </a>
         </div>
       </details>

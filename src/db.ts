@@ -357,6 +357,8 @@ export const CORE: SchemaKind = {
     created_at TEXT NOT NULL
   );
   `,
+    // その人が選んだ言語（en・ja）。画面が言語を送らないとき（ブラウザの拡張）に使う
+    `ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en';`,
   ],
 };
 
