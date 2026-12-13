@@ -3,6 +3,19 @@ import { api, setProject, type Project } from "./api";
 import { InviteDialog } from "./Login";
 import { Tip, toast } from "./ui";
 
+let nameP: Promise<string> | null = null;
+/** 今のプロジェクトの名前（共有の棚・出したものの画面の上に出す）。プロジェクトを切り替えると読み込み直すので、1回読めば足りる */
+export function useProjectName(): string {
+  const [name, setName] = useState("");
+  useEffect(() => {
+    (nameP ??= api.get<{ current: number; projects: Project[] }>("/api/projects").then((d) => d.projects.find((p) => p.id === d.current)?.name ?? ""))
+      .then(setName)
+      // 読めなかったら、次に開いたときにもう一度読む
+      .catch(() => void (nameP = null));
+  }, []);
+  return name;
+}
+
 /** グループのホームに置く、プロジェクトの切り替え（と、新しいプロジェクトを作る） */
 export function ProjectSwitch() {
   const [data, setData] = useState<{ current: number; projects: Project[]; auth?: boolean } | null>(null);

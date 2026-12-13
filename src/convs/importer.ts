@@ -5,7 +5,7 @@ import { LlmError, type Llm } from "../llm/index.js";
 import { nameConv, type NameConvOut } from "../llm/tasks.js";
 import { fingerprint } from "./fingerprint.js";
 import type { RawConv } from "./parse.js";
-import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName } from "./store.js";
+import { convForAi, insertTurns, nearestTheme, placeIn, ref, themeByName, themeHints } from "./store.js";
 import { seal } from "../secret.js";
 
 export interface Ctx {
@@ -33,9 +33,9 @@ export function convEmbedText(raw: { title?: string; turns: RawConv["turns"] }):
 /**
  * 会話を1つ、○ として地図に置く。
  *   1. 二重取り込みを確かめる
- *   2. 埋め込みで、近いテーマと、手がかりになりそうなノートを探す
+ *   2. 埋め込みで、手がかりになりそうなノートを探す
  *   3. 軽いモデルを1回呼び、名前・1〜2文の要約・テーマ・手がかりの種類を決める
- *   4. テーマの円の中で、似た点の近くに置く
+ *   4. AI が選んだテーマの円の中で、似た点の近くに置く（AI を使えないときは、埋め込みで近いテーマへ）
  */
 export async function importConv(
   ctx: Ctx,
@@ -57,7 +57,6 @@ export async function importConv(
   const [convEmb, ...userEmbs] = await e.embed([convEmbedText(raw), ...userIdx.map(({ t }) => t.text)]);
   const embs = new Map(userIdx.map(({ i }, k) => [i, userEmbs[k]!]));
 
-  const near = opts.themeId ? null : await nearestTheme(db, convEmb!);
   const notes: { id: number; title: string; s: number; text: string }[] = [];
   for (const n of (
     (await db.prepare("SELECT id, title, emb FROM notes WHERE status = 'saved' AND emb IS NOT NULL").all()) as { id: number; title: string; emb: Buffer }[]
@@ -69,7 +68,8 @@ export async function importConv(
     notes.push({ id: n.id, title: n.title, s: n.s, text: await noteText(db, n.id) });
 
   const { text, masked } = convForAi(raw.turns, raw.ai, opts.mask);
-  const themes = ((await db.prepare("SELECT name FROM themes ORDER BY id").all()) as { name: string }[]).map((t) => t.name);
+  // テーマが決まっているとき（まとめて追加）は、テーマを選んでもらわない
+  const themes = opts.themeId ? [] : await themeHints(db);
   let out: NameConvOut;
   let warning: string | undefined;
   let namedBy = llm.modelFor(nameConv as never);
@@ -82,10 +82,12 @@ export async function importConv(
     namedBy = "";
   }
   if (raw.title && raw.source !== "paste" && !namedBy) out.title = raw.title;
+  // テーマは AI が選ぶ。AI を使えないとき（mock・失敗）だけ、埋め込みで近いテーマがはっきりしていればそこへ
+  const byAi = llm.mode === "live" && !warning;
+  const near = opts.themeId || byAi ? null : await nearestTheme(db, convEmb!);
 
   const now = nowIso();
   return db.tx(async () => {
-    // 埋め込みで近いテーマがはっきりしていればそこへ。そうでなければ AI が選んだ（または付けた）テーマへ
     const themeId = opts.themeId ?? (near && near.sim >= e.th.near ? near.id : await themeByName(db, out.theme, now));
     const pos = await placeIn(db, themeId, convEmb!);
     const id = Number(

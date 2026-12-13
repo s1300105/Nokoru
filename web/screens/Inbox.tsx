@@ -115,7 +115,9 @@ export function Inbox({ route }: { route: Route }) {
   if (!data) return frame(<Busy text="読み込んでいます" />);
 
   const cur = data.themes.find((t) => t.id === sel) ?? null;
-  const rows = data.convs.filter((c) => c.theme === sel && (filter === "all" || c.open));
+  const inTheme = data.convs.filter((c) => c.theme === sel);
+  const rows = inTheme.filter((c) => filter === "all" || c.open);
+  const openN = inTheme.filter((c) => c.open).length;
 
   return frame(
     <>
@@ -193,22 +195,24 @@ export function Inbox({ route }: { route: Route }) {
               <div role="group" aria-label="表示する聞いたこと" style="display: flex; gap: 4px">
                 {(
                   [
-                    ["open", "未整理"],
-                    ["all", "すべて"],
+                    ["open", "ノートなし", openN, "まだノートにしていない聞いたこと"],
+                    ["all", "すべて", inTheme.length, "このテーマの聞いたことすべて"],
                   ] as const
-                ).map(([k, name]) => {
+                ).map(([k, name, n, tip]) => {
                   const on = filter === k;
                   return (
-                    <button
-                      key={k}
-                      class="btn q"
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setFilter(k)}
-                      style={`background: ${on ? "rgba(38,35,30,.08)" : "transparent"}; color: ${on ? "#1E1B17" : "#5E594F"}`}
-                    >
-                      {name}
-                    </button>
+                    <Tip key={k} text={tip}>
+                      <button
+                        class="btn q"
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`${tip}（${n} 件）`}
+                        onClick={() => setFilter(k)}
+                        style={`background: ${on ? "rgba(38,35,30,.08)" : "transparent"}; color: ${on ? "#1E1B17" : "#5E594F"}`}
+                      >
+                        {name} {n}
+                      </button>
+                    </Tip>
                   );
                 })}
               </div>
@@ -231,7 +235,11 @@ export function Inbox({ route }: { route: Route }) {
                 </li>
               ))}
             </ul>
-            {rows.length === 0 && <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">未整理の聞いたことはありません</p>}
+            {rows.length === 0 && (
+              <p style="margin: 0; font-size: 14px; color: #6B665C; padding: 8px 2px">
+                {inTheme.length === 0 ? "このテーマに聞いたことはありません" : "ノートにしていない聞いたことはありません。「すべて」で、ノートにしたものも見られます"}
+              </p>
+            )}
           </section>
         </div>
       )}

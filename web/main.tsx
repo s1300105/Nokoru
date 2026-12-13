@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
 import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
@@ -15,6 +15,7 @@ import { Start } from "./screens/Start";
 import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
 import { Item, Shelf } from "./screens/Group";
+import { resumeImport } from "./importRun";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
 
@@ -37,7 +38,7 @@ const MEMBERS = ["a", "b", "c"] as const;
 /** 個人とグループを切り替える。ログインせずに使うとき（試しのデータ）は、メンバー（A・B・C さん）も */
 function Dev({ group }: { group: boolean }) {
   return (
-    <div class="dev" aria-label="切り替え（開発用）" role="group">
+    <div class="dev" aria-label="個人とグループの切り替え" role="group">
       <div class="sg">
         <Tip text="自分だけのノート" down>
           <button type="button" aria-pressed={!group} onClick={() => (location.hash = "/")}>
@@ -100,8 +101,15 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
       <span>{label}</span>
     </a>
   );
+  // スマホ：メニューは上で横に流れる。今の画面の名前が見えるところまで送る
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = side.current;
+    const cur = el?.querySelector<HTMLElement>(".si.on");
+    if (el && cur && el.scrollWidth > el.clientWidth) el.scrollLeft = cur.offsetLeft - (el.clientWidth - cur.offsetWidth) / 2;
+  }, [at, sub]);
   return (
-    <aside class="side" aria-label="サイドバー">
+    <aside class="side" aria-label="サイドバー" ref={side}>
       <div class="ws">
         <span class="logo" aria-hidden="true">
           W
@@ -172,6 +180,8 @@ function App() {
     track("view", at || "home");
     window.scrollTo(0, 0);
   }, [at, route.path[1]]);
+  // 途中のまとめて追加があれば、続きを進める
+  useEffect(resumeImport, []);
 
   if (at === "start")
     return (

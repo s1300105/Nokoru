@@ -7,7 +7,7 @@ import { IconBin, ShapeIcon, toast } from "../ui";
 /**
  * 部品と雛形：一覧。部品も雛形も同じ形で扱う。
  * 「＋ 〜を作る」と、自分で作った札を押すと、それぞれの画面（#/part・#/template）で作る・直す。札のごみ箱で削除する。
- * 最初からある部品・雛形は並べて見せるだけ。
+ * 最初からある部品・雛形は並べて見せるだけ（押せないので、うすく塗って見分ける）。
  */
 
 const Dot = ({ c }: { c?: string }) => (c ? <i class="kd" aria-hidden="true" style={`background:${c}`} /> : null);
@@ -42,6 +42,7 @@ export function Parts({ route }: { route: Route }) {
   return (
     <div class="wrap pz">
       <h1 class="h1">部品と雛形</h1>
+      <p class="sub pz-n">ごみ箱のついた札は自分で作ったもので、押すと直せます。ほかは最初からあり、変えられません</p>
 
       <details class="sec" open={isOpen("k")} onToggle={remember("k")}>
         <summary class="h2">
@@ -49,6 +50,7 @@ export function Parts({ route }: { route: Route }) {
           <i class="cv" aria-hidden="true" />
         </summary>
         <div class="sb">
+          <p class="sub">ノートに置く札の種類です</p>
           <div class="kl">
             {STANDARD.map((k) => (
               <span key={k} class="kc">
@@ -86,6 +88,7 @@ export function Parts({ route }: { route: Route }) {
           <i class="cv" aria-hidden="true" />
         </summary>
         <div class="sb">
+          <p class="sub">部品を並べた、ノートの型です</p>
           <div class="kl">
             {templates.map((t) =>
               t.builtin ? (

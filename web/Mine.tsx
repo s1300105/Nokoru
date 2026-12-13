@@ -105,7 +105,7 @@ export function ForMe() {
   };
   return (
     <div class="fm" ref={box} onClick={(e) => e.stopPropagation()}>
-      <Tip text="自分が出したものに、チームの人がしたこと" down off={open}>
+      <Tip text="自分が出したものに、グループの人がしたこと" down off={open}>
         <button type="button" class="pjb" aria-haspopup="menu" aria-expanded={open} aria-label={`自分あて${fresh ? `（新しいもの ${fresh}）` : ""}`} onClick={toggle}>
           自分あて
           {fresh > 0 && <span class="fmn">{fresh}</span>}

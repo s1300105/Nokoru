@@ -1,5 +1,5 @@
 /**
- * Wakeline の 5 つの AI の仕事を、本物の AI で 1 回ずつ動かし、答えと料金を見る。
+ * Wakeline の 6 つの AI の仕事を、本物の AI で動かし、答えと料金を見る。
  *   npx tsx scripts/try-ai.ts            （Anthropic の API を呼ぶ。料金がかかる：全部で 1 セントほど）
  *   npx tsx scripts/try-ai.ts --mock     （API を呼ばずに流れだけ確かめる）
  *
@@ -15,7 +15,7 @@ import { maskPii } from "../src/convs/pii.js";
 import { convForAi } from "../src/convs/store.js";
 import { createLlm } from "../src/llm/index.js";
 import { AnthropicProvider } from "../src/llm/anthropic.js";
-import { gradeAnswer, makeQuiz, nameConv, nameThemes, relate, type Task } from "../src/llm/tasks.js";
+import { gradeAnswer, makeQuiz, nameConv, nameThemes, relate, sortThemes, type Task } from "../src/llm/tasks.js";
 import type { LlmProvider } from "../src/llm/types.js";
 import { SAMPLE } from "./make-sample.js";
 
@@ -107,6 +107,8 @@ const NOTES = [
 ];
 const THEMES = ["日経株価", "仕事", "運動", "家事"];
 const SAMPLE_THEME: Record<string, string> = Object.fromEntries(SAMPLE.map((s) => [s.title, s.theme]));
+// 今あるテーマ（名前と、入っている聞いたことの題を少し）
+const HINTS = THEMES.map((name) => ({ name, examples: parsed.convs.filter((c) => c.title && SAMPLE_THEME[c.title] === name).slice(0, 3).map((c) => c.title!) }));
 const notesOf = (...ids: number[]) => NOTES.filter((n) => ids.includes(n.id)).map(({ id, title, text }) => ({ id, title, text }));
 const ns = (s: string) => s.replace(/\s+/g, "");
 
@@ -120,22 +122,29 @@ const NAME_CASES: [string, number[]][] = [
   ["作り置きの日持ち", [5]],
 ];
 for (const [title, nids] of NAME_CASES) {
-  await run(nameConv, title, { text: forAi(conv(title)), themes: THEMES, notes: notesOf(...nids) }, (o) => `題「${o.title}」／テーマ「${o.theme}」／手がかり ${o.clues.map((c) => `${c.note}:${c.kind}`).join("・") || "なし"}`);
+  await run(nameConv, title, { text: forAi(conv(title)), themes: HINTS, notes: notesOf(...nids) }, (o) => `題「${o.title}」／テーマ「${o.theme}」／手がかり ${o.clues.map((c) => `${c.note}:${c.kind}`).join("・") || "なし"}`);
 }
 // どのテーマにも入らない聞いたこと（新しいテーマ名を付けるか）
 const offTopic = parsePaste(
   "あなた：Python でリストを大きい順に並べ替えるには？\nChatGPT：sorted(リスト, reverse=True) を使うと、大きい順に並べた新しいリストが返ります。元のリストを並べ替えたいときは、リスト.sort(reverse=True) を使います。\nあなた：辞書の値で並べ替えるときは？\nChatGPT：sorted(辞書.items(), key=lambda kv: kv[1], reverse=True) のように、key に値を取り出す関数を渡します。",
   day,
 );
-await run(nameConv, "どのテーマにも入らない話（Python）", { text: forAi(offTopic), themes: THEMES, notes: notesOf(1, 3) }, (o) => `題「${o.title}」／テーマ「${o.theme}」／手がかり ${o.clues.length}件`);
+await run(nameConv, "どのテーマにも入らない話（Python）", { text: forAi(offTopic), themes: HINTS, notes: notesOf(1, 3) }, (o) => `題「${o.title}」／テーマ「${o.theme}」／手がかり ${o.clues.length}件`);
 // 長い会話（AI に渡す本文の上限 7000 字まで詰めたとき。料金の上限を見る）
 const long: RawConv = { ...conv("円高と株価のきほん"), turns: parsed.convs.flatMap((c) => c.turns) };
 for (let k = 0; forAi(long).length < 7000 && k < 20; k++) long.turns = [...long.turns, ...long.turns];
-await run(nameConv, `上限の長さ（${Math.min(forAi(long).length, 7000)}字・料金を見る）`, { text: forAi(long), themes: THEMES, notes: notesOf(1, 2, 3, 4, 5) }, (o) => `題「${o.title}」／テーマ「${o.theme}」`);
+await run(nameConv, `上限の長さ（${Math.min(forAi(long).length, 7000)}字・料金を見る）`, { text: forAi(long), themes: HINTS, notes: notesOf(1, 2, 3, 4, 5) }, (o) => `題「${o.title}」／テーマ「${o.theme}」`);
 
 /* ───── 2. テーマ名（はじめての取り込みで 1 回） ───── */
 const groups = THEMES.map((t) => parsed.convs.filter((c) => c.title && SAMPLE_THEME[c.title] === t).slice(0, 6).map((c) => c.title!));
 await run(nameThemes, "4つのまとまり", { groups }, (o) => `${o.names.join("・")}（元は ${THEMES.join("・")}）`);
+
+/* ───── 2b. テーマ分け（まとめて追加するとき・グループのカテゴリ。題だけを渡す） ───── */
+const titled = parsed.convs.filter((c) => c.title && SAMPLE_THEME[c.title]);
+await run(sortThemes, `${titled.length} 件を分ける（テーマはまだない）`, { themes: [], items: titled.map((c, k) => ({ n: k + 1, text: c.title! })), single: false }, (o) =>
+  o.groups.map((g) => `${g.theme}（${g.items.map((n) => SAMPLE_THEME[titled[n - 1]?.title ?? ""] ?? "?").join("・")}）`).join(" ／ "),
+);
+await run(sortThemes, "1 件を、今あるテーマへ", { themes: HINTS, items: [{ n: 1, text: "インターバル走のやり方" }], single: true }, (o) => o.groups.map((g) => `${g.theme}:${g.items.join(",")}`).join(" ／ "));
 
 /* ───── 3. つながり（ノートを保存したとき・地図の分析） ───── */
 const target = NOTES[1]!;
@@ -205,7 +214,7 @@ const allAi = parsed.convs.map(aiText).join("\n");
 await run(gradeAnswer, "上限の長さ（根拠 6000 字 × 2・料金を見る）", { question: gq, answer: ANSWERS[0]![1], sources: gsrc.map((s) => ({ id: s.id, text: pad(s.text + "\n" + allAi) })), notes: gnotes }, (o) => `判定 ${o.verdict}`);
 
 /* ───── まとめ ───── */
-const LABEL: Record<string, string> = { "name-conv": "題と要約", "name-themes": "テーマ名", relate: "つながり", "make-quiz": "テストの問い", "grade-answer": "採点" };
+const LABEL: Record<string, string> = { "name-conv": "題と要約", "name-themes": "テーマ名", "sort-themes": "テーマ分け", relate: "つながり", "make-quiz": "テストの問い", "grade-answer": "採点" };
 const ok = rows.filter((r) => !r.error);
 const lines: string[] = [`# Wakeline の AI を本物で動かした結果（${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC）`, ""];
 lines.push(`ふだん：${config.model}／テスト：${config.explainModel}${mock ? "（mock）" : ""}`, "");

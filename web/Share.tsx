@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, itemHref, type Project } from "./api";
 import { Busy, Tip } from "./ui";
 
-/** チームに出す窓：出す先のプロジェクトを選び、個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いものを知らせる */
+/** グループに出す窓：出す先のプロジェクトを選び、個人情報を伏せた中身を確かめて、一言を添えて出す。出したあと、近いものを知らせる */
 
 interface Preview {
   kind: "conv" | "note";
@@ -30,8 +30,8 @@ export function ShareButton({ kind, id, small }: { kind: "conv" | "note"; id: nu
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Tip text="チームに出す" left down>
-        <button class={small ? "btn q" : "tb"} type="button" aria-label="チームに出す" style={small ? "min-height:30px" : undefined} onClick={() => setOpen(true)}>
+      <Tip text="グループに出す" left down>
+        <button class={small ? "btn q" : "tb"} type="button" aria-label="グループに出す" style={small ? "min-height:30px" : undefined} onClick={() => setOpen(true)}>
           <span>出す</span>
         </button>
       </Tip>
@@ -66,6 +66,8 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
       .then(setPv)
       .catch((e: Error) => setErr(e.message));
   }, [kind, id, to]);
+  // 入っているプロジェクトが1つもない（出す先がない）
+  const none = !!ps && ps.projects.length === 0;
   const send = async () => {
     setBusy(true);
     setErr("");
@@ -81,7 +83,7 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg shr" role="dialog" aria-labelledby="shr-h">
         <h2 id="shr-h" class="h2">
-          {done ? "チームに出しました" : "チームに出す"}
+          {done ? "グループに出しました" : "グループに出す"}
         </h2>
         {ps && ps.projects.length > 1 && !done && (
           <label class="shr-l">
@@ -95,14 +97,19 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
             </select>
           </label>
         )}
-        {!pv && !err && <Busy text="読み込んでいます" />}
+        {none && (
+          <p class="sub">
+            出す先のプロジェクトがまだありません。<a href="#/g" onClick={onClose}>グループ</a>でプロジェクトを作るか、招待リンクから入ると出せます。
+          </p>
+        )}
+        {!pv && !err && !none && <Busy text="読み込んでいます" />}
         {pv && !done && (
           <>
             <div class="shr-t">
               <span class="shr-k">{KIND_LABEL[pv.kind]}</span>
               <span>{pv.title}</span>
             </div>
-            <pre class="shr-p" aria-label="チームに見える中身">
+            <pre class="shr-p" aria-label="グループに見える中身">
               {pv.text}
             </pre>
             {pv.masked > 0 && <p class="sub">個人情報を {pv.masked} か所伏せました</p>}
@@ -151,6 +158,10 @@ function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number;
                 閉じる
               </button>
             </>
+          ) : none ? (
+            <button class="btn pri" type="button" onClick={onClose}>
+              閉じる
+            </button>
           ) : (
             <>
               <button class="btn q" type="button" onClick={onClose}>

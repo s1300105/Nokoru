@@ -1,35 +1,11 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { api, md, track } from "../api";
 import { readConvFile, sendConvs } from "../convFile";
+import { runningImport, watchImport, type ImportJob as Job } from "../importRun";
 import { go, type Route } from "../route";
 import { Busy } from "../ui";
 
-/** はじめての取り込み：選ぶ → 範囲 → 取り込み中 → 結果 */
-
-interface Job {
-  id: number;
-  status: "staged" | "running" | "done" | "failed";
-  step: number;
-  steps: string[];
-  done: number;
-  total: number;
-  count: number;
-  duplicates: number;
-  firstDay: string | null;
-  lastDay: string | null;
-  themes: { key: string; name: string; n: number; days: string[] }[];
-  result: {
-    placed: number;
-    hidden: { name: string; n: number }[];
-    hiddenTotal: number;
-    masked: number;
-    mask: boolean;
-    warning: string;
-    first: { id: number; title: string; day: string; theme: string; times: number } | null;
-    insights: { kind: string; text: string; to: string }[];
-  } | null;
-  error: string;
-}
+/** まとめて追加：選ぶ → 範囲 → 追加中 → 結果 */
 
 const SRC = [
   {
@@ -60,8 +36,9 @@ export function Start({ route }: { route: Route }) {
   const [period, setPeriod] = useState("all");
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [mask, setMask] = useState(true);
-  const [report, setReport] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 結果を出すか。終わった知らせの「結果を見る」からは、はじめから出す（#/start?job=1&r）
+  const [report, setReport] = useState(route.q.has("r"));
+  useEffect(() => setReport(route.q.has("r")), [jobId, route.q.has("r")]);
 
   useEffect(() => {
     api
@@ -70,28 +47,16 @@ export function Start({ route }: { route: Route }) {
       .catch(() => {});
   }, []);
 
-  // 取り込みの様子を見続ける
+  // 追加の様子を見続ける（この画面を離れても、Wakeline を開いている間は進む）
   useEffect(() => {
     if (!jobId) {
       setJob(null);
+      // 途中の追加があれば、その続きを見せる
+      const running = runningImport();
+      if (running) go(`#/start?job=${running}`, true);
       return;
     }
-    let live = true;
-    const tick = async () => {
-      try {
-        const j = await api.get<Job>(`/api/import/${jobId}`);
-        if (!live) return;
-        setJob(j);
-        if (j.status === "running") timer.current = setTimeout(tick, 800);
-      } catch (e) {
-        if (live) setErr((e as Error).message);
-      }
-    };
-    void tick();
-    return () => {
-      live = false;
-      if (timer.current) clearTimeout(timer.current);
-    };
+    return watchImport(jobId, setJob, setErr);
   }, [jobId, job?.status === "running"]);
 
   const stageFile = async (f: Blob, name: string) => {
@@ -158,7 +123,7 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 24px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                まず、AIに聞いたことを追加しましょう
+                AIに聞いたことをまとめて追加
               </h1>
             </div>
             <div role="radiogroup" aria-label="どこから" style="display: flex; flex-wrap: wrap; gap: 6px">
@@ -251,7 +216,28 @@ export function Start({ route }: { route: Route }) {
           </div>
         )}
 
-        {step === "filter" && job && (
+        {step === "filter" && job && job.count === 0 && (
+          <div style="display: flex; flex-direction: column; gap: 20px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
+                新しく追加するものはありません
+              </h1>
+              <p class="sub" style="font-size: 14px">
+                {job.duplicates > 0 ? `ファイルの ${job.duplicates} 件は、すべて追加済みです` : "ファイルに、追加できる聞いたことがありませんでした"}
+              </p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+              <button class="btn q" type="button" onClick={() => go("#/start", true)}>
+                戻る
+              </button>
+              <a class="btn pri" href="#/convs">
+                AIに聞いたことを見る
+              </a>
+            </div>
+          </div>
+        )}
+
+        {step === "filter" && job && job.count > 0 && (
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
@@ -307,7 +293,7 @@ export function Start({ route }: { route: Route }) {
               </h1>
               {job.status === "running" && (
                 <p class="sub" style="font-size: 14px">
-                  閉じても続きます
+                  ほかの画面を見ていても進みます。Wakeline は開いたままにしてください
                 </p>
               )}
             </div>
@@ -375,28 +361,29 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
       </div>
       {r.first && (
         <section
-          aria-label="最初にまとめ直す聞いたこと"
-          style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 18px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
+          aria-labelledby="st-first"
+          style="border-top: 1px solid #E4DFD3; border-bottom: 1px solid #E4DFD3; padding: 16px 0 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"
         >
           <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0">
+            <span id="st-first" style="font-size: 12px; color: #6B665C">
+              何度も聞いていること
+            </span>
             <span style="font-size: 16px; font-weight: 600; color: #1E1B17; overflow-wrap: anywhere">{r.first.title}</span>
             <span style="font-size: 13px; color: #6B665C">
               {r.first.theme} ・ {md(r.first.day)} ・ {r.first.times} 回聞いた
             </span>
           </div>
           <a class="btn pri" href={`#/page/new?conv=${r.first.id}`}>
-            まとめ直す
+            ノートにする
           </a>
         </section>
       )}
       <details class="fold">
         <summary>自動で整えたこと</summary>
         <div style="display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; font-size: 13px; line-height: 1.6; color: #4A4539">
-          <span>相づちなど {r.hiddenTotal} 件を隠しました（消していません）</span>
+          <span>{r.hiddenTotal > 0 ? `相づちなど ${r.hiddenTotal} 件を隠しました（消していません）` : "隠す相づちなどはありませんでした"}</span>
           {r.hidden.length > 0 && <span style="color: #6B665C">{r.hidden.map((h) => `${h.name} ${h.n}`).join(" ・ ")}</span>}
-          <span>
-            {r.mask ? `AIに送るときだけ ${r.masked} 件を伏せます` : "個人情報を伏せる設定はオフ"}
-          </span>
+          <span>{!r.mask ? "個人情報を伏せる設定はオフ" : r.masked > 0 ? `個人情報 ${r.masked} か所を、AIに送るときだけ伏せています` : "伏せる個人情報はありませんでした"}</span>
           {r.warning && <span class="err">{r.warning}</span>}
         </div>
       </details>
@@ -418,7 +405,7 @@ function Report({ r }: { r: NonNullable<Job["result"]> }) {
           ホームへ
         </a>
         <a class="btn q" href="#/convs">
-          聞いたこと一覧
+          AIに聞いたこと
         </a>
       </div>
     </div>

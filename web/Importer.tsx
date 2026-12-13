@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { ExtGuide } from "./First";
 import { Busy, Tip } from "./ui";
 
 /**
  * 「＋ 会話」（カーソルを合わせると「AIとの会話を追加」）と、その小窓。地図と「AIとの会話」で同じものを使う。
- * 小窓は外を押すと閉じる。貼り付けて「追加する」、ファイルは「ファイルから」（#/start）へ。
+ * 小窓は外を押すと閉じる。貼り付けて「追加する」、ファイルは「ファイルから」（#/start）へ、拡張の入れ方は「拡張を入れる」で開く。
  */
 
 const SR = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
@@ -38,6 +39,7 @@ export function Importer(props: {
   toList?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [ext, setExt] = useState(false);
   const root = useOutside(props.open, props.setOpen);
 
   const send = async () => {
@@ -73,6 +75,16 @@ export function Importer(props: {
               <a href="#/start" style="font-size:13px;color:#4A4539">
                 ファイルから
               </a>
+              <button
+                type="button"
+                class="lk"
+                onClick={() => {
+                  props.setOpen(false);
+                  setExt(true);
+                }}
+              >
+                拡張を入れる
+              </button>
               {props.toList && (
                 <a href="#/convs" style="font-size:13px;color:#4A4539">
                   AIに聞いたこと
@@ -85,6 +97,7 @@ export function Importer(props: {
           </div>
         </div>
       )}
+      {ext && <ExtGuide onClose={() => setExt(false)} />}
     </div>
   );
 }

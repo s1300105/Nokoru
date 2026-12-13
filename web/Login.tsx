@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, ME, setProject } from "./api";
+import { api, ME, setMe, setProject } from "./api";
 import type { Route } from "./route";
 import { Busy, Tip, toast } from "./ui";
 
@@ -101,10 +101,17 @@ export function Join({ route }: { route: Route }) {
   const [inv, setInv] = useState<{ id: number; name: string; joined: boolean } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
+    // 別の招待リンクに移ったら、前のリンクの結果は消す
+    let live = true;
+    setInv(null);
+    setErr("");
     api
       .get<{ id: number; name: string; joined: boolean }>(`/api/invites/${encodeURIComponent(token)}`)
-      .then(setInv)
-      .catch((e: Error) => setErr(e.message));
+      .then((v) => live && setInv(v))
+      .catch((e: Error) => live && setErr(e.message));
+    return () => {
+      live = false;
+    };
   }, [token]);
   const join = async () => {
     try {
@@ -217,37 +224,45 @@ export function InviteDialog({ project, name, onClose }: { project: number; name
   );
 }
 
-/** 拡張の鍵（ログインして使うとき、拡張の設定に入れる） */
+/** 作ったばかりの鍵。窓を閉じても、ページを開いている間は出し直せる（サーバーには鍵そのものは残らない） */
+let madeKey = "";
+
+/** 拡張の鍵（ログインして使うとき、拡張の設定に入れる）。ログインなしで使うときは要らない */
 export function ExtKey() {
-  const [key, setKey] = useState("");
+  const [key, setKey] = useState(madeKey);
   if (!ME.auth) return null;
   const make = async () => {
     try {
-      setKey((await api.post<{ key: string }>("/api/ext-key")).key);
+      madeKey = (await api.post<{ key: string }>("/api/ext-key")).key;
+      setMe({ ...ME, extKey: true });
+      setKey(madeKey);
     } catch (e) {
       toast((e as Error).message);
     }
   };
   return (
-    <li>
-      拡張の「設定」に、鍵を入れる
-      {key ? (
-        <span class="ext-k">
-          <input type="text" readOnly value={key} aria-label="拡張の鍵" onFocus={(e) => e.currentTarget.select()} />
-          <Tip text="鍵をコピー">
-            <button class="btn q" type="button" onClick={() => copy(key)}>
-              コピー
+    <>
+      <span class="ext-k">
+        <span class="ext-kl">鍵</span>
+        {key ? (
+          <>
+            <input type="text" readOnly value={key} aria-label="拡張の鍵" onFocus={(e) => e.currentTarget.select()} />
+            <Tip text="鍵をコピー">
+              <button class="btn q" type="button" aria-label="鍵をコピー" onClick={() => copy(key)}>
+                コピー
+              </button>
+            </Tip>
+          </>
+        ) : (
+          <Tip text={ME.extKey ? "新しい鍵を作る（前の鍵は使えなくなる）" : "拡張の鍵を作る"}>
+            <button class="btn q" type="button" onClick={make}>
+              {ME.extKey ? "作り直す" : "鍵を作る"}
             </button>
           </Tip>
-        </span>
-      ) : (
-        <Tip text={ME.extKey ? "新しい鍵を作る（前の鍵は使えなくなる）" : "拡張の鍵を作る"}>
-          <button class="btn q" type="button" onClick={make}>
-            {ME.extKey ? "作り直す" : "鍵を作る"}
-          </button>
-        </Tip>
-      )}
-    </li>
+        )}
+      </span>
+      {!key && ME.extKey && <span class="ext-n">前に作った鍵は、もう表示できません。作り直すと、前の鍵は使えなくなります</span>}
+    </>
   );
 }
 

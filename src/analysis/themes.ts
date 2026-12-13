@@ -1,6 +1,7 @@
 import { md } from "../config.js";
 import type { DB } from "../db.js";
 import { dot, embedder, fromBlob } from "../embed.js";
+import { OTHER } from "../convs/store.js";
 import { ensurePartEmbs } from "../notes.js";
 
 /**
@@ -55,10 +56,13 @@ export async function themeBrief(db: DB, themeId: number) {
   };
 }
 
+/** テーマの一覧（ノートの多い順。「その他」はいろいろな話題が入るので、最後に） */
 export async function themeList(db: DB) {
-  return (await db
-    .prepare(
-      "SELECT t.id, t.name, (SELECT COUNT(*) FROM notes n WHERE n.theme_id = t.id AND n.status = 'saved') AS notes FROM themes t ORDER BY notes DESC, t.id",
-    )
-    .all()) as { id: number; name: string; notes: number }[];
+  return (
+    (await db
+      .prepare(
+        "SELECT t.id, t.name, (SELECT COUNT(*) FROM notes n WHERE n.theme_id = t.id AND n.status = 'saved') AS notes FROM themes t ORDER BY notes DESC, t.id",
+      )
+      .all()) as { id: number; name: string; notes: number }[]
+  ).sort((a, b) => Number(a.name === OTHER) - Number(b.name === OTHER));
 }

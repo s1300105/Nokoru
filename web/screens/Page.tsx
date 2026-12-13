@@ -144,6 +144,8 @@ export function Page({ route }: { route: Route }) {
   const [hs, setHs] = useState<Record<string, number>>({});
   const [sideConv, setSideConv] = useState<number | null>(null);
   const [status, setStatus] = useState("draft");
+  // グループのために書いているノート：保存すると出る先のプロジェクトの名前
+  const [teamTo, setTeamTo] = useState("");
   const [started, setStarted] = useState(false);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [custom, setCustom] = useState<CustomKind[]>([]);
@@ -242,6 +244,7 @@ export function Page({ route }: { route: Route }) {
       setParts([]);
       setLinks([]);
       setStatus("draft");
+      setTeamTo("");
       setSideConv(tplMode ? null : convParam);
       setStarted(tplMode || !!convParam);
       setSaving("");
@@ -258,6 +261,7 @@ export function Page({ route }: { route: Route }) {
         setLinks(n.links);
         setSideConv(n.sideConv);
         setStatus(n.status);
+        setTeamTo(n.teamTo ?? "");
         setStarted(true);
         setSaving("");
         setLoaded(true);
@@ -840,6 +844,11 @@ export function Page({ route }: { route: Route }) {
         )}
       </div>
 
+      {teamTo && status !== "saved" && !savedInfo && (
+        <p class="sub" role="note" style="margin:0;padding:8px 20px;border-bottom:1px solid #E4DFD3;font-size:13px;color:#4A4539">
+          保存すると、グループの「{teamTo}」に出ます
+        </p>
+      )}
       {savedInfo && (
         <div
           role="status"
@@ -867,11 +876,16 @@ export function Page({ route }: { route: Route }) {
               地図で見る
             </a>
           </div>
-          {savedInfo.team && (
-            <span class="sub" style="flex-basis:100%">
-              {savedInfo.team.shared ? "チームに出しました" : `${savedInfo.team.need ?? "まとめ"}を書くと、チームに出ます`}
-            </span>
-          )}
+          {savedInfo.team &&
+            (savedInfo.team.shared ? (
+              <span class="sub" style="flex-basis:100%">
+                グループに出しました
+              </span>
+            ) : (
+              <span style="flex-basis:100%;font-size:14px;font-weight:600;color:#1E1B17">
+                まだグループには出ていません。{savedInfo.team.need ?? "まとめ"}を書いて保存すると出ます
+              </span>
+            ))}
           {savedInfo.warning && (
             <span class="sub" style="flex-basis:100%">
               {savedInfo.warning}
@@ -1093,7 +1107,7 @@ export function Page({ route }: { route: Route }) {
                   </button>
                   {convOn && (
                     <p class="sub" style={narrow ? "order:1" : "position:absolute;left:40px;top:228px;width:280px"}>
-                      左の聞いたことの文を選んで「＋ ノートに入れる」と、ここに置かれます。
+                      聞いたことの文を選んで「＋ ノートに入れる」を押すと、ここに置かれます。
                     </p>
                   )}
                 </>

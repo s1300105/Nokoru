@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md } from "../api";
+import { useProjectName } from "../Projects";
 import { go, type Route } from "../route";
 import { KIND_LABEL } from "../Share";
 import { Busy, Crumb, Tip, toast } from "../ui";
@@ -125,9 +126,11 @@ export const frame = (
   body: ComponentChildren,
   up?: [string, string],
   tools?: ComponentChildren,
+  /** 今のプロジェクトの名前（道しるべの先頭に出す。押すと共有の地図へ） */
+  project = "",
 ) => (
   <>
-    <Crumb up={up} here={up ? title : undefined} />
+    <Crumb root={["#/g", project]} up={up} here={up || project ? title : undefined} />
     <div class="wpage">
       {tools ? (
         <div class="ghd">
@@ -232,8 +235,9 @@ const relText = (n: Record<RelKind, number>) =>
 export function Shelf() {
   const { data, err, load } = useLoad<Cat<Row>[]>("/api/group/shelf");
   const { tools, group } = useGView("shelfView");
-  if (err) return frame("共有の棚", <p class="err">{err}</p>);
-  if (!data) return frame("共有の棚", <Busy text="読み込んでいます" />);
+  const project = useProjectName();
+  if (err) return frame("共有の棚", <p class="err">{err}</p>, undefined, undefined, project);
+  if (!data) return frame("共有の棚", <Busy text="読み込んでいます" />, undefined, undefined, project);
   return frame(
     "共有の棚",
     data.length === 0 ? (
@@ -275,6 +279,7 @@ export function Shelf() {
       </Tip>
       {data.length > 0 && tools}
     </div>,
+    project,
   );
 }
 
@@ -283,8 +288,9 @@ export function Item({ route }: { route: Route }) {
   const id = Number(route.path[2]);
   const { data: d, err, load } = useLoad<Detail>(`/api/group/items/${id}`);
   const up: [string, string] = ["#/g/shelf", "共有の棚"];
-  if (err) return frame("見つかりません", <p class="err">{err}</p>, up);
-  if (!d) return frame("", <Busy text="読み込んでいます" />, up);
+  const project = useProjectName();
+  if (err) return frame("見つかりません", <p class="err">{err}</p>, up, undefined, project);
+  if (!d) return frame("", <Busy text="読み込んでいます" />, up, undefined, project);
   const row: Row = d;
   return frame(
     d.title,
@@ -378,6 +384,8 @@ export function Item({ route }: { route: Route }) {
       )}
     </>,
     up,
+    undefined,
+    project,
   );
 }
 
@@ -444,7 +452,7 @@ function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; o
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg shr grd" role="dialog" aria-labelledby="grd-h">
         <h2 id="grd-h" class="h2">
-          つける
+          補足・反対・質問をつける
         </h2>
         <div class="vw" role="group" aria-label="種類">
           {(Object.keys(REL_LABEL) as RelKind[]).map((k) => (
@@ -453,14 +461,14 @@ function RelDialog({ id, onClose, onDone }: { id: number; onClose: () => void; o
             </button>
           ))}
         </div>
-        <Tip text={`${REL_LABEL[kind]}をノートに書く。保存するとチームに出て、つながる`}>
+        <Tip text={`${REL_LABEL[kind]}をノートに書く。保存するとグループに出て、つながる`}>
           <button class="btn pri" type="button" onClick={write}>
             新しく書く
           </button>
         </Tip>
-        <span class="gm">出したものから選ぶ</span>
+        <span class="gm">自分が出したものから選ぶ</span>
         {!cands && !err && <Busy text="読み込んでいます" />}
-        {cands && cands.length === 0 && <p class="sub">つなげるものがありません</p>}
+        {cands && cands.length === 0 && <p class="sub">ほかに出したものが、まだありません</p>}
         {cands && cands.length > 0 && (
           <ul class="grd-l">
             {cands.map((c) => (

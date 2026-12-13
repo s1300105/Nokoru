@@ -33,6 +33,11 @@ function extract() {
   return { title: document.title, url: location.href, ai, turns: sel ? [] : turns, text: sel };
 }
 
+// 入れたとき：送り先と鍵を入れる設定を開く
+chrome.runtime.onInstalled.addListener((d) => {
+  if (d.reason === "install") chrome.runtime.openOptionsPage();
+});
+
 async function badge(tabId, text, color) {
   await chrome.action.setBadgeBackgroundColor({ color, tabId });
   await chrome.action.setBadgeText({ text, tabId });
@@ -54,7 +59,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     const r = await fetch(`${base.replace(/\/+$/, "")}/api/convs/capture`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify(got.turns.length ? { turns: got.turns, title: got.title, url: got.url, ai: got.ai } : { text: got.text, title: got.title }),
+      body: JSON.stringify(got.turns.length ? { turns: got.turns, title: got.title, url: got.url, ai: got.ai } : { text: got.text, title: got.title, ai: got.ai }),
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(body.error || `送れませんでした（${r.status}）`);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, MEMBER, type MapData } from "./api";
+import { api, ME, MEMBER, type MapData } from "./api";
 import { ExtKey } from "./Login";
 import { go } from "./route";
 import { Busy, Tip, toast } from "./ui";
@@ -65,33 +65,56 @@ export function FirstCard({ data }: { data: MapData }) {
   );
 }
 
-/** 拡張の入れ方（パソコンの Chrome・Edge） */
+/** 拡張の入れ方（パソコンの Chrome・Edge）。ホームの「拡張を入れる」と、「＋ 追加」の小窓から開く */
 export function ExtGuide({ onClose }: { onClose: () => void }) {
   const copy = (t: string) =>
     navigator.clipboard
       .writeText(t)
       .then(() => toast("コピーしました"))
       .catch(() => toast("コピーできませんでした"));
+  // 拡張の「送り先」：いま開いている Wakeline のアドレス
+  const base = location.origin;
   return (
     <div class="dlg-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="dlg ext" role="dialog" aria-labelledby="ext-h">
         <h2 id="ext-h" class="h2">
           拡張を入れる
         </h2>
+        <p class="sub">パソコンの Chrome で、AI の会話のページからボタン1つで追加できるようにします（Edge でも使えます）</p>
         <ol class="ext-l">
           <li>
-            Chrome のアドレス欄に <code>chrome://extensions</code> と入れて開く
+            拡張のファイルをダウンロードして、展開する
+            <Tip text="拡張のファイル（zip）をダウンロード">
+              <a class="btn" href="/wakeline-extension.zip" download="wakeline-extension.zip" aria-label="拡張のファイルをダウンロード">
+                ダウンロード
+              </a>
+            </Tip>
+          </li>
+          <li>
+            アドレス欄に <code>chrome://extensions</code> と入れて開く
             <Tip text="アドレスをコピー">
-              <button class="btn q" type="button" onClick={() => copy("chrome://extensions")}>
+              <button class="btn q" type="button" aria-label="アドレスをコピー" onClick={() => copy("chrome://extensions")}>
                 コピー
               </button>
             </Tip>
           </li>
           <li>右上の「デベロッパーモード」を入れる</li>
-          <li>「パッケージ化されていない拡張機能を読み込む」で、Wakeline のフォルダの中の <code>extension</code> を選ぶ</li>
-          <ExtKey />
+          <li>「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダを選ぶ</li>
+          <li>
+            開いた設定に、{ME.auth ? "送り先と鍵" : "送り先"}を入れて「保存」を押す
+            <span class="ext-k">
+              <span class="ext-kl">送り先</span>
+              <input type="text" readOnly value={base} aria-label="送り先" onFocus={(e) => e.currentTarget.select()} />
+              <Tip text="送り先をコピー">
+                <button class="btn q" type="button" aria-label="送り先をコピー" onClick={() => copy(base)}>
+                  コピー
+                </button>
+              </Tip>
+            </span>
+            <ExtKey />
+          </li>
         </ol>
-        <p class="sub">AI の会話のページで Wakeline のボタンを押すと入ります</p>
+        <p class="sub">AI の会話のページで、ツールバーの「Wakeline に送る」を押すと追加されます。文を選んでから押すと、選んだ文だけ追加されます。ボタンが見えないときは、ツールバーのパズルの形のボタンの中にあります</p>
         <div class="dlg-acts">
           <button class="btn q" type="button" onClick={onClose}>
             閉じる

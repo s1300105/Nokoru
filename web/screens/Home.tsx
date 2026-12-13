@@ -487,7 +487,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       let more = "中身も消えます。ノートは残ります。";
       if (!conv) {
         const ss = await api.get<{ kind: string; src: number }[]>("/api/me/shares").catch(() => []);
-        more = "元に戻せません。" + (ss.some((s) => s.kind === "note" && s.src === id) ? " チームに出した写しは残ります。" : "");
+        more = "元に戻せません。" + (ss.some((s) => s.kind === "note" && s.src === id) ? " グループに出した写しは残ります。" : "");
       }
       if (!(await confirmAsk(`「${n.label || "題なし"}」を削除しますか？ ${more}`, "削除"))) return;
       await api.del(conv ? `/api/convs/${id}` : `/api/notes/${id}`);
@@ -725,6 +725,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   type Tip = { t: string; d: string; ends: string };
   type L = { a: MapNode; b: MapNode; c: string; w: number; dash?: string; op: number; tip: Tip; mark?: Mark };
   const both = (a: MapNode, b: MapNode) => `「${short(a.label, 14)}」と「${short(b.label, 14)}」`;
+  // 地図に引く関係の線：両はしが出ていて、親子でないもの（親子はくさびで出す）。凡例もここから作る
+  const relsDrawn = data.rels.filter((e) => g.shownSet.has(e.a) && g.shownSet.has(e.b) && g.parOf(e.a) !== e.b && g.parOf(e.b) !== e.a);
+  const sourcesDrawn = data.sources.filter((s) => g.shownSet.has(s.note) && g.shownSet.has(s.conv));
   const lines: L[] = [];
   if (cur && anOn && anMap) {
     for (const n of N) {
@@ -741,11 +744,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       });
     }
   } else if (!anOn) {
-    for (const e of data.rels) {
-      const a = g.byRef.get(e.a);
-      const b = g.byRef.get(e.b);
-      if (!a || !b || !g.shownSet.has(a.ref) || !g.shownSet.has(b.ref)) continue;
-      if (g.parOf(a.ref) === b.ref || g.parOf(b.ref) === a.ref) continue;
+    for (const e of relsDrawn) {
+      const a = g.byRef.get(e.a)!;
+      const b = g.byRef.get(e.b)!;
       const tr = team ? TEAM_REL[e.kind] : undefined;
       if (tr) {
         lines.push({ a, b, c: tr.c, w: 1.5, dash: tr.dash, op: 0.75, tip: { t: tr.label, d: tr.d, ends: both(a, b) } });
@@ -764,10 +765,10 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       });
     }
     if (!hp)
-      for (const s of data.sources) {
-        const a = g.byRef.get(s.note);
-        const b = g.byRef.get(s.conv);
-        if (a && b && g.shownSet.has(a.ref) && g.shownSet.has(b.ref)) lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元の聞いたこと", d: "ここで聞いたことからノートを作りました", ends: both(a, b) } });
+      for (const s of sourcesDrawn) {
+        const a = g.byRef.get(s.note)!;
+        const b = g.byRef.get(s.conv)!;
+        lines.push({ a, b, c: "#B4AC9C", w: 1.2, dash: "2 4", op: 0.9, tip: { t: "ノートの元の聞いたこと", d: "ここで聞いたことからノートを作りました", ends: both(a, b) } });
       }
     if (cur)
       for (const h of helps) {
@@ -852,13 +853,14 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const kidN = cur ? (g.kids.get(cur.ref)?.length ?? 0) : 0;
   const lineage = cur ? [par ? `親 ${short(g.byRef.get(par)!.label, 14)}` : "", kidN ? `子 ${kidN}` : ""].filter(Boolean).join(" ・ ") : "";
   const c = data.counts;
-  // 凡例に出す線：地図に出ている種類だけ
-  const relKinds = new Set(data.rels.map((e) => e.kind));
+  // 凡例に出す線：地図に引いている種類だけ
+  const relKinds = new Set(relsDrawn.map((e) => e.kind));
+  const hasKin = N.some((n) => g.parOf(n.ref) && g.shownSet.has(g.parOf(n.ref)));
   const lineKeys: { label: string; c: string; w: number; dash?: string; mark?: Mark }[] = [
     ...Object.entries(REL_OF_KIND)
       .filter(([kind]) => relKinds.has(kind))
       .map(([kind, g]) => ({ label: kind, c: REL[g], w: 2, mark: REL_MARK[kind] })),
-    ...(data.sources.length ? [{ label: "ノートの元の聞いたこと", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
+    ...(sourcesDrawn.length ? [{ label: "ノートの元の聞いたこと", c: "#B4AC9C", w: 1.5, dash: "2 3" }] : []),
     ...(team ? Object.entries(TEAM_REL).filter(([kind]) => relKinds.has(kind)).map(([, t]) => ({ label: t.label, c: t.c, w: 2, dash: t.dash })) : []),
   ];
   const madeN = data.nodes.filter((n) => n.made).length;
@@ -1339,15 +1341,18 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                 Wakeline の説明
               </span>
             )}
-            <span>
-              親
-              <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
-                <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
-              </svg>
-              子
-            </span>
-            <Tip text="ノートにした聞いたこと">
+            {hasKin && (
+              <span>
+                親
+                <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
+                  <polygon points="0,0 0,8 18,4" fill="#26231E" opacity=".4" />
+                </svg>
+                子
+              </span>
+            )}
+            <Tip text="聞いたことのうち、ノートにした数">
               <span role="img" aria-label={`ノートにした聞いたこと ${c.noted} / ${c.convs}`} style="display:inline-flex;align-items:center;gap:8px">
+                <span aria-hidden="true">ノートにした</span>
                 <span class="bar" aria-hidden="true">
                   <b style={`width:${c.convs ? Math.round((c.noted / c.convs) * 100) : 0}%`} />
                 </span>

@@ -306,6 +306,8 @@ export const GROUP: SchemaKind = {
     UNIQUE (a, b)
   );
   `,
+    // カテゴリ（地図の円・棚の見出し）の名前。AI が決める。空のものは、近いものどうしでまとめる
+    `ALTER TABLE items ADD COLUMN cat TEXT NOT NULL DEFAULT '';`,
   ],
 };
 

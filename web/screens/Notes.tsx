@@ -34,6 +34,8 @@ export function Notes({ route }: { route: Route }) {
   const [open, setOpen] = useState<number | null>(null);
   const [today, setToday] = useState(new Date().toISOString().slice(0, 10));
   const [custom, setCustom] = useState<CustomKind[]>([]);
+  // まだ保存していない下書き（ここからだけ開ける）
+  const [drafts, setDrafts] = useState<Row[]>([]);
   const shared = useMyShares();
   const [view, setView] = useState<View>(() => {
     const v = localStorage.getItem("notesView");
@@ -46,6 +48,7 @@ export function Notes({ route }: { route: Route }) {
       .then((s) => setToday(s.today))
       .catch(() => {});
     api.get<CustomKind[]>("/api/kinds").then(setCustom).catch(() => {});
+    api.get<Row[]>("/api/notes/drafts").then(setDrafts).catch(() => {});
   }, []);
   useEffect(() => {
     const h = setTimeout(() => {
@@ -68,15 +71,20 @@ export function Notes({ route }: { route: Route }) {
     if (list) list.push(r);
     else byName.set(g, [r]);
   }
-  const groups = [...byName].map(([name, rows]) => ({ name, rows }));
-  const del = async (r: Row) => {
-    const team = shared("note", r.id).length > 0 ? " チームに出した写しは残ります。" : "";
-    if (!(await ask(`「${r.title || "題なし"}」を削除しますか？ 元に戻せません。${team}`, "削除"))) return;
+  const needle = q.trim();
+  const draftRows = drafts.filter((r) => !needle || (r.title + r.parts.map((p) => p.text).join("")).includes(needle));
+  const groups = [...(draftRows.length ? [{ name: "下書き（まだ保存していません）", rows: draftRows, draft: true }] : []), ...[...byName].map(([name, rows]) => ({ name, rows, draft: false }))];
+  // 去年より前の日付（年つき）があるときは、日付の欄を広げる
+  const wide = [...draftRows, ...(rows ?? [])].some((r) => md(r.day).length > 5);
+  const del = async (r: Row, draft: boolean) => {
+    const team = !draft && shared("note", r.id).length > 0 ? " グループに出した写しは残ります。" : "";
+    if (!(await ask(`${draft ? "下書き" : ""}「${r.title || "題なし"}」を削除しますか？ 元に戻せません。${team}`, "削除"))) return;
     try {
       await api.del(`/api/notes/${r.id}`);
-      setRows((rows ?? []).filter((x) => x.id !== r.id));
+      if (draft) setDrafts(drafts.filter((x) => x.id !== r.id));
+      else setRows((rows ?? []).filter((x) => x.id !== r.id));
       setOpen(null);
-      toast("ノートを削除しました");
+      toast(draft ? "下書きを削除しました" : "ノートを削除しました");
     } catch (e) {
       toast((e as Error).message);
     }
@@ -87,7 +95,7 @@ export function Notes({ route }: { route: Route }) {
   };
 
   return (
-    <div class="wrap">
+    <div class="wrap" style={wide ? "--dw: 80px" : undefined}>
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
         <h1 class="h1">ノート一覧</h1>
         <div class="bar">
@@ -114,13 +122,13 @@ export function Notes({ route }: { route: Route }) {
               <Fragment key={r.id}>
                 <button class="row" type="button" aria-expanded={on} onClick={() => setOpen(on ? null : r.id)}>
                   <span class="d">{md(r.day)}</span>
-                  <i class="dot" aria-hidden="true" />
+                  <i class={`dot${g.draft ? " dr" : ""}`} aria-hidden="true" />
                   <span class="t">
                     <span class="ti serif">{r.title}</span>
                     {!on && r.sum && <span class="sm">{r.sum}</span>}
                   </span>
-                  <SharedMark ss={shared("note", r.id)} />
-                  {view !== "theme" && <span class="c">{r.theme}</span>}
+                  {!g.draft && <SharedMark ss={shared("note", r.id)} />}
+                  {!g.draft && view !== "theme" && <span class="c">{r.theme}</span>}
                 </button>
                 {on && (
                   <div class="open">
@@ -144,17 +152,20 @@ export function Notes({ route }: { route: Route }) {
                     )}
                     <div style="display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px">
                       <a class="btn" href={`#/page/${r.id}`}>
-                        開く
+                        {g.draft ? "続きを書く" : "開く"}
                       </a>
-                      <a class="btn q" href={`#/?focus=n${r.id}`}>
-                        地図で見る
-                      </a>
-                      {shared("note", r.id).map((s) => (
-                        <a key={s.project} class="btn q" href={itemHref(s.item, s.project)}>
-                          チームで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}
+                      {!g.draft && (
+                        <a class="btn q" href={`#/?focus=n${r.id}`}>
+                          地図で見る
                         </a>
-                      ))}
-                      <button class="btn q" type="button" aria-label="このノートを削除" onClick={() => void del(r)}>
+                      )}
+                      {!g.draft &&
+                        shared("note", r.id).map((s) => (
+                          <a key={s.project} class="btn q" href={itemHref(s.item, s.project)}>
+                            グループで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}
+                          </a>
+                        ))}
+                      <button class="btn q" type="button" aria-label={g.draft ? "この下書きを削除" : "このノートを削除"} onClick={() => void del(r, g.draft)}>
                         削除
                       </button>
                     </div>
@@ -165,7 +176,7 @@ export function Notes({ route }: { route: Route }) {
           })}
         </section>
       ))}
-      {rows && rows.length === 0 && (
+      {rows && rows.length === 0 && draftRows.length === 0 && (
         <span style="font-size: 14px; line-height: 1.7; color: #8E887C">
           {q.trim() ? (
             "見つかりません"

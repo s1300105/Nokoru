@@ -1,7 +1,7 @@
 import { nowIso } from "./config.js";
 import type { Ctx } from "./convs/importer.js";
 import { maskPii } from "./convs/pii.js";
-import { readTurns, ref } from "./convs/store.js";
+import { OTHER, readTurns, ref } from "./convs/store.js";
 import { repeatGroups } from "./analysis/repeats.js";
 import { gradeAnswer, makeQuiz } from "./llm/tasks.js";
 import { logReaction } from "./log.js";
@@ -99,7 +99,10 @@ export async function listQuiz(ctx: Ctx) {
         return { id: t.id, name: t.name, convs, last: last ? { id: last.id, day: last.day, ...(await summary(ctx, last.id)) } : null };
         }),
       )
-    ).filter((t) => t.convs > 0),
+    )
+      .filter((t) => t.convs > 0)
+      // 「その他」はいろいろな話題が入るので、最後に
+      .sort((a, b) => Number(a.name === OTHER) - Number(b.name === OTHER)),
   };
 }
 

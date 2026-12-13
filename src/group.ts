@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { addDays, nowIso } from "./config.js";
 import { maskPii } from "./convs/pii.js";
+import { sortByAi } from "./convs/sort.js";
 import { readTurns } from "./convs/store.js";
 import type { DB } from "./db.js";
 import { dot, embedder, fromBlob, toBlob } from "./embed.js";
@@ -14,6 +15,7 @@ import { createNote, deleteNote, getNote, kindName } from "./notes.js";
  * 出したものは、出した人の個人のデータとは別の、プロジェクトのデータに写しを置く（個人情報は伏せてから）。
  * プロジェクトごとにデータ（地図）を分ける。プロジェクトの一覧は別のデータに置く。
  *   - 共有の棚：出されたもの。カテゴリ（地図の円と同じまとまり）ごとに、新しい順。「私がまとめる」
+ *   - カテゴリ：出したときに AI が決める（AI を使えないときは、埋め込みで近いものどうしをまとめる）
  *   - もう誰かが聞いています：出したとき、ほかの人が出した近いものを知らせる（埋め込みの近さだけ）
  *   - 補足・反対・質問：出されたものに、自分のノートをつなぐ
  * ログインして使う（src/auth.ts）。試しのデータ（npm run demo）では、メンバー（A・B・C さん）を画面で切り替える。
@@ -82,6 +84,8 @@ interface ItemRow {
   answer: number | null;
   for_ref: string;
   taken_day: string;
+  /** カテゴリの名前（AI が決めたもの。まだなら空） */
+  cat: string;
 }
 export interface ConvBody {
   ai: string;
@@ -201,13 +205,30 @@ export async function share(ctx: GCtx, kind: "conv" | "note", srcId: number, opt
     );
   }
   if (opts.forRef) await answerRef(ctx, opts.forRef, id);
+  await categorize(ctx);
   const near = await nearItems(g, id, emb!, (r) => r.by !== me);
   return { id, near, project: ctx.pid };
 }
 
-/** 近いもの（自分のものは除く）。埋め込みの近さだけで、AI は呼ばない */
+/**
+ * カテゴリがまだ決まっていないものを、AI にまとめて分けてもらう（今あるカテゴリに入れるか、新しく作る）。
+ * AI を使えないとき・頼めなかったときは何もしない（近いものどうしでまとめて見せ、次に出したときにもう一度頼む）。
+ */
+async function categorize(ctx: GCtx): Promise<void> {
+  const rows = (await ctx.g.prepare("SELECT id, title, cat FROM items ORDER BY id").all()) as { id: number; title: string; cat: string }[];
+  const todo = rows.filter((r) => !r.cat);
+  if (!todo.length) return;
+  const names = [...new Set(rows.filter((r) => r.cat).map((r) => r.cat))];
+  const hints = names.map((name) => ({ name, examples: rows.filter((r) => r.cat === name).slice(-3).map((r) => r.title) }));
+  const sorted = await sortByAi(ctx.llm, hints, todo.map((r) => r.title), { single: true });
+  if (!sorted) return;
+  const set = ctx.g.prepare("UPDATE items SET cat = ? WHERE id = ? AND cat = ''");
+  for (const [k, name] of sorted) await set.run(name, todo[k]!.id);
+}
+
+/** 近いもの（自分のものは除く）。埋め込みの近さだけで、AI は呼ばない。ほぼ同じ話だけを出す */
 async function nearItems(g: GDB, id: number, emb: Float32Array, keep: (r: ItemRow) => boolean, limit = 3): Promise<Near[]> {
-  const th = embedder().th.related;
+  const th = embedder().th.near;
   return ((await g.prepare("SELECT * FROM items WHERE id != ? AND emb IS NOT NULL").all(id)) as ItemRow[])
     .filter(keep)
     .map((r) => ({ r, s: dot(emb, fromBlob(r.emb)!) }))
@@ -483,11 +504,14 @@ export async function forMe(ctx: GCtx, projectName: string) {
 
 /* ───────── 共有の地図 ───────── */
 
+/** 古い順（日が同じなら、先に出したもの） */
+const older = (a: { day: string; id: number }, b: { day: string; id: number }) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.id - b.id);
+
 /** 出されたものを、近いものどうしまとめる（古いものから。まとまりの最初のものと近ければ入る） */
 function topics(rows: ItemRow[]) {
-  const th = embedder().th.related;
+  const th = embedder().th.near;
   const out: ItemRow[][] = [];
-  for (const r of [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.id - b.id))) {
+  for (const r of [...rows].sort(older)) {
     const v = r.emb ? fromBlob(r.emb)! : null;
     const hit = v && out.find((t) => t[0]!.emb && dot(fromBlob(t[0]!.emb)!, v) >= th);
     if (hit) hit.push(r);
@@ -496,21 +520,25 @@ function topics(rows: ItemRow[]) {
   return out;
 }
 
-/** カテゴリ：地図の円と同じまとまり。id は地図の円の番号と同じ */
+/**
+ * カテゴリ：地図の円と同じまとまり。id は地図の円の番号と同じ。
+ * AI が名前を決めたものは、その名前ごと。まだ決まっていないものは、近いものどうしでまとめ、最初のものの題を名前にする。
+ */
 function categories(rows: ItemRow[]) {
-  return topics(rows).map((t, i) => ({ id: i + 1, name: t[0]!.title, rows: [...t] }));
+  const named = new Map<string, ItemRow[]>();
+  for (const r of [...rows].sort(older)) if (r.cat) named.set(r.cat, [...(named.get(r.cat) ?? []), r]);
+  return [...[...named].map(([name, rs]) => ({ name, rows: rs })), ...topics(rows.filter((r) => !r.cat)).map((t) => ({ name: t[0]!.title, rows: [...t] }))].map((c, i) => ({ id: i + 1, ...c }));
 }
 
 /** 共有の地図：みんなが出した聞いたことやノートを、近いものどうしの円に並べる */
 export async function teamMap(ctx: GCtx) {
   const rows = (await ctx.g.prepare("SELECT * FROM items").all()) as ItemRow[];
   const ids = new Set(rows.map((r) => r.id));
-  const clusters = topics(rows)
-    .map((t, i) => ({
-      id: i + 1,
-      name: t[0]!.title,
-      items: t.map((r) => ({ id: r.id, kind: r.kind, by: nameOf(r.by), title: r.title, day: r.day, mine: r.by === ctx.me })),
-    }));
+  const clusters = categories(rows).map((c) => ({
+    id: c.id,
+    name: c.name,
+    items: c.rows.map((r) => ({ id: r.id, kind: r.kind, by: nameOf(r.by), title: r.title, day: r.day, mine: r.by === ctx.me })),
+  }));
   const links: { a: number; b: number; type: string }[] = [
     ...rows.filter((r) => r.answer && ids.has(r.answer)).map((r) => ({ a: r.answer!, b: r.id, type: "answer" })),
     // 補足・反対・質問（つけたもの → 元のもの）

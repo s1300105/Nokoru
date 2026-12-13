@@ -9,13 +9,16 @@ label{display:block;margin:0 0 12px}
 span{display:block;font-size:13px;color:#6b645a}
 input{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d6d0c2;border-radius:6px;font:inherit}
 button{padding:6px 16px;border:0;border-radius:6px;background:#26231e;color:#fbf9f4;font:inherit;cursor:pointer}
-#ok{margin-left:8px;color:#2e6b3a}
+#ok{display:inline;margin-left:8px;color:#2e6b3a}
+#ok[hidden]{display:none}
+p{margin:14px 0 0;font-size:13px;color:#6b645a}
 </style>
 </head>
 <body>
-<label><span>送り先</span><input id="base" type="url" placeholder="http://localhost:3000" /></label>
-<label><span>鍵（Wakeline の「拡張を入れる」で作る）</span><input id="key" type="password" autocomplete="off" /></label>
+<label><span>送り先（Wakeline の「拡張を入れる」に出るアドレス）</span><input id="base" type="url" placeholder="http://localhost:3000" /></label>
+<label><span>鍵（同じ画面の「鍵を作る」で作る）</span><input id="key" type="password" autocomplete="off" /></label>
 <button id="save" type="button">保存</button><span id="ok" hidden>保存しました</span>
+<p>AI の会話のページで、ツールバーの「Wakeline に送る」を押すと追加されます。</p>
 <script src="options.js"></script>
 </body>
 </html>

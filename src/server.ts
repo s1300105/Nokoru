@@ -9,6 +9,7 @@ import { config, md, ROOT, today } from "./config.js";
 import { advance, cleanConv, jobView, stage, start, upload } from "./convs/bulk.js";
 import { hiddenStub } from "./convs/filler.js";
 import { extendConv, importConv, type Ctx } from "./convs/importer.js";
+import { EXT_ZIP, extensionZip } from "./extzip.js";
 import { parseFile, parsePaste, parseShared, type RawConv, type RawTurn } from "./convs/parse.js";
 import { markFiller } from "./convs/filler.js";
 import { deleteConvs, readTurns } from "./convs/store.js";
@@ -197,6 +198,8 @@ export async function createApp(deps: AppDeps) {
   if (assets) {
     app.get("/app.js", async (_req, res) => void res.type("js").send(assets.js));
     app.get("/app.css", async (_req, res) => void res.type("css").send(assets.css));
+    // ブラウザの拡張のダウンロード（Vercel では npm run build が public/ に置く）
+    app.get(`/${EXT_ZIP}`, async (_req, res) => void res.type("zip").send(Buffer.from(extensionZip())));
   }
   // スマホの「共有」の受け口（manifest の share_target）。画面の「共有されたもの」へ渡す
   app.get("/share", async (req, res) => {
@@ -263,6 +266,8 @@ export async function createApp(deps: AppDeps) {
       const text = String(b.text ?? "").trim();
       if (!text) throw new UserError("送られた会話が空です。");
       raw = parseShared(text.slice(0, 200000), title, day());
+      // 選んだ文に「ChatGPT：」などの目印がなければ、拡張が送ってきたページの AI の名前にする
+      if (raw.ai === "AI") raw.ai = ai;
     }
     if (extId) {
       const had = (await db.prepare("SELECT id FROM convs WHERE source = 'capture' AND ext_id = ?").get(extId)) as { id: number } | undefined;
@@ -432,6 +437,8 @@ export async function createApp(deps: AppDeps) {
 
   /* ───────── ノート ───────── */
   app.get("/api/notes", async (req, res) => void res.json(await listNotes(db, String(req.query.q ?? ""))));
+  // まだ保存していない下書き（:id より先に置く）
+  app.get("/api/notes/drafts", async (_req, res) => void res.json(await listNotes(db, "", true)));
   app.post("/api/notes", async (req, res) => {
     const id = await createNote(db, day(), { template: String(req.body?.template ?? ""), sideConv: req.body?.sideConv ? num(req.body.sideConv) : null });
     res.json({ id });
@@ -439,7 +446,9 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/notes/:id", async (req, res) => {
     const n = await getNote(db, num(req.params.id));
     if (!n) throw new UserError("ノートが見つかりません。");
-    res.json(n);
+    // グループのために書いているノートは、保存すると出る先のプロジェクトの名前も返す
+    const to = n.teamFor ? myProjects().find((p) => p.id === group.projectOfTeamFor(n.teamFor!)) : undefined;
+    res.json(to ? { ...n, teamTo: to.name } : n);
   });
   app.put("/api/notes/:id", async (req, res) => {
     const b = req.body as NoteIn;

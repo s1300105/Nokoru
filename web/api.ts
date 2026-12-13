@@ -132,6 +132,8 @@ export interface Note {
   parts: Part[];
   links: Link[];
   sources: { id: number; title: string; ai: string; day: string; deleted: boolean }[];
+  /** グループのために書いているノート：保存すると出る先のプロジェクトの名前 */
+  teamTo?: string;
 }
 export interface ConvDetail {
   id: number;

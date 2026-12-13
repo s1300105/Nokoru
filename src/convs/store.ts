@@ -4,6 +4,7 @@ import { seal, unseal } from "../secret.js";
 import { hiddenStub, type HideReason } from "./filler.js";
 import { maskPii } from "./pii.js";
 import type { RawTurn } from "./parse.js";
+import type { ThemeHint } from "../llm/tasks.js";
 
 export interface ConvRow {
   id: number;
@@ -147,6 +148,21 @@ export async function nearestTheme(db: DB, emb: Float32Array): Promise<{ id: num
 
 /** テーマを決めていない点の入り先 */
 export const OTHER = "その他";
+
+/** AI にテーマを選んでもらうときに見せる、今のテーマ：名前と、入っている聞いたことの題を新しい順に3つまで */
+export async function themeHints(db: DB): Promise<ThemeHint[]> {
+  const themes = (await db.prepare("SELECT id, name FROM themes ORDER BY id").all()) as { id: number; name: string }[];
+  const rows = (await db
+    .prepare(
+      `SELECT theme_id, title FROM (
+         SELECT theme_id, title, ROW_NUMBER() OVER (PARTITION BY theme_id ORDER BY day DESC, id DESC) AS rn
+         FROM convs WHERE hidden = 0 AND merged_into IS NULL AND theme_id IS NOT NULL
+       ) t WHERE rn <= 3`,
+    )
+    .all()) as { theme_id: number; title: string }[];
+  // 「その他」はいろいろな話題が入るので、例は見せない
+  return themes.map((t) => ({ name: t.name, examples: t.name === OTHER ? [] : rows.filter((r) => r.theme_id === t.id).map((r) => r.title) }));
+}
 
 export async function themeByName(db: DB, name: string, now: string): Promise<number> {
   const n = name.trim() || OTHER;

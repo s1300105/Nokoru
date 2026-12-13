@@ -1,5 +1,5 @@
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { cloneElement, isValidElement, type ComponentChildren } from "preact";
+import { useEffect, useId, useState } from "preact/hooks";
 import { styleOf, type CustomKind } from "./kinds";
 
 /* ───── 知らせ（元に戻すつき） ───── */
@@ -7,12 +7,16 @@ interface ToastMsg {
   id: number;
   text: string;
   undo?: () => void | Promise<void>;
+  /** ボタンの言葉（既定は「元に戻す」） */
+  label: string;
+  /** 自分では消えない（× かボタンを押すまで出しておく） */
+  stay: boolean;
 }
 let push: ((t: ToastMsg | null) => void) | null = null;
 let seq = 0;
 
-export function toast(text: string, undo?: () => void | Promise<void>): void {
-  push?.({ id: ++seq, text, undo });
+export function toast(text: string, undo?: () => void | Promise<void>, label = "元に戻す", stay = false): void {
+  push?.({ id: ++seq, text, undo, label, stay });
 }
 
 export function Toaster() {
@@ -24,7 +28,7 @@ export function Toaster() {
     };
   }, []);
   useEffect(() => {
-    if (!t) return;
+    if (!t || t.stay) return;
     const h = setTimeout(() => setT((cur) => (cur?.id === t.id ? null : cur)), t.undo ? 9000 : 3500);
     return () => clearTimeout(h);
   }, [t]);
@@ -41,7 +45,7 @@ export function Toaster() {
             await t.undo!();
           }}
         >
-          元に戻す
+          {t.label}
         </button>
       )}
       <button type="button" class="btn q" aria-label="閉じる" onClick={() => setT(null)}>
@@ -103,15 +107,19 @@ export function Asker() {
 /** 待っているあいだ：○ が順に塗られる（分析の UI案） */
 /**
  * ボタンにカーソルを合わせたときに出す言葉。ボタンには短い言葉だけを書き、長い言い方はここに出す。
- * 触る画面（カーソルがない）では出ないので、ボタンには aria-label で長い言い方も付けておく。
+ * 触る画面（カーソルがない）では出ないので、ボタンには aria-label で長い言い方も付けておく（付けていないボタンには、ここで説明として付く）。
  * down：ボタンの下に出す。left：ボタンの左端にそろえる（既定は右端）。off：出さない（小窓を開いているときなど）
  */
 export function Tip(props: { text: string; down?: boolean; left?: boolean; off?: boolean; children: ComponentChildren }) {
+  const id = useId();
+  // aria-label のないボタンには、この言葉を説明として付ける（読み上げで、短い言葉のあとに読まれる）
+  const c = props.children;
+  const child = !props.off && isValidElement(c) && !(c.props as Record<string, unknown>)["aria-label"] ? cloneElement(c, { "aria-describedby": id }) : c;
   return (
     <span class="tipw">
-      {props.children}
+      {child}
       {!props.off && (
-        <span class={`tip${props.down ? " dn" : ""}${props.left ? " l" : ""}`} aria-hidden="true">
+        <span id={id} class={`tip${props.down ? " dn" : ""}${props.left ? " l" : ""}`} aria-hidden="true">
           {props.text}
         </span>
       )}
@@ -168,20 +176,28 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | null, 
   return [data, err, () => setTick((x) => x + 1), setData];
 }
 
-/** 下の階層の画面の上に出す道しるべ（「上の画面 / この画面」）。右側に置くものは children で */
-export function Crumb(props: { up?: [href: string, name: string]; here?: string; children?: ComponentChildren }) {
+/** 下の階層の画面の上に出す道しるべ（「上の画面 / この画面」）。root はそのさらに上（グループではプロジェクトの名前）。右側に置くものは children で */
+export function Crumb(props: { root?: [href: string, name: string]; up?: [href: string, name: string]; here?: string; children?: ComponentChildren }) {
   return (
     <div class="top">
       <span>
+        {props.root && props.root[1] && (
+          <>
+            <a class="cr" href={props.root[0]}>
+              {props.root[1]}
+            </a>
+            {" / "}
+          </>
+        )}
         {props.up && (
           <>
             <a class="cr" href={props.up[0]}>
               {props.up[1]}
             </a>
             {" / "}
-            {props.here}
           </>
         )}
+        {props.here}
       </span>
       {props.children}
     </div>

@@ -10,12 +10,13 @@ import { HIDE_LABEL, markFiller, type HideReason } from "./filler.js";
 import { fingerprint } from "./fingerprint.js";
 import { convEmbedText, importConv, type Ctx } from "./importer.js";
 import type { RawConv, RawTurn } from "./parse.js";
-import { OTHER, themeByName, themeCentroids } from "./store.js";
+import { sortByAi } from "./sort.js";
+import { OTHER, themeByName, themeCentroids, themeHints } from "./store.js";
 
 /**
  * はじめての取り込み。サーバーは一度に大きなものを受け取れず、返事のあとに処理を続けられないので、小分けにする。
  *   upload  … 画面が読んだファイルの会話を、何回かに分けて受け取る（1件ずつ暗号化して置く）
- *   stage   … すでにあるものを除き、似た会話どうしでまとめ、テーマの候補に名前を付ける（範囲を選ぶ画面のため）
+ *   stage   … すでにあるものを除き、テーマの候補に分ける（範囲を選ぶ画面のため）。分けるのは AI。AI を使えないときは、似た会話どうしでまとめる
  *   start   … 選んだ範囲を置き始める
  *   advance … 画面が様子を聞きに来るたびに、少しずつ地図に置く
  */
@@ -62,12 +63,14 @@ function sampleTitle(c: RawConv): string {
 
 const HIDES = new Set<string>(Object.keys(HIDE_LABEL));
 const SOURCES = new Set(["chatgpt", "claude"]);
+/** 画面がファイルから読んだ会話の出どころ（paste：テキストのファイル） */
+const CONV_SOURCES = new Set([...SOURCES, "paste"]);
 const str = (v: unknown, max: number) => String(v ?? "").slice(0, max);
 
 /** 画面から送られた会話を確かめる（形の違うものは捨てる。相づちなどの印はここでも付ける） */
 export function cleanConv(v: unknown): RawConv | null {
   const c = v as Partial<RawConv> | null;
-  if (!c || typeof c !== "object" || !Array.isArray(c.turns) || !SOURCES.has(String(c.source))) return null;
+  if (!c || typeof c !== "object" || !Array.isArray(c.turns) || !CONV_SOURCES.has(String(c.source))) return null;
   const day = str(c.day, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const turns: RawTurn[] = c.turns
@@ -135,46 +138,65 @@ export async function stage(ctx: Ctx, jobId: number) {
     if (!hit) freshIdx.push(i);
   }
   const fresh = freshIdx.map((i) => all.get(i)!);
-  const e = embedder();
-  const embs = await e.embed(fresh.map((c) => convEmbedText(c)));
 
-  // すでにあるテーマに近いものは、そのテーマへ（idx は受け取った順の番号）
-  const existing = await themeCentroids(db);
-  const groups: Group[] = existing.map((t) => ({ key: `t${t.id}`, name: t.name, themeId: t.id, idx: [] }));
-  const rest: number[] = [];
-  embs.forEach((v, k) => {
-    let best = -1,
-      bs = -2;
-    existing.forEach((t, x) => {
-      if (!t.c) return;
-      const s = dot(t.c, v);
-      if (s > bs) [bs, best] = [s, x];
+  // すでにあるテーマ（idx は受け取った順の番号）
+  const groups: Group[] = ((await db.prepare("SELECT id, name FROM themes ORDER BY id").all()) as { id: number; name: string }[]).map((t) => ({ key: `t${t.id}`, name: t.name, themeId: t.id, idx: [] }));
+  /** 新しいテーマの候補（会話が2件以上のもの）と、どこにも入らなかった会話 */
+  const made: { name: string; idx: number[] }[] = [];
+  const loose: number[] = [];
+  const sorted = await sortByAi(llm, await themeHints(db), fresh.map(sampleTitle), { single: false });
+  if (sorted) {
+    // AI が分けた。答えのなかった会話と、1件だけの新しいテーマは「その他」へ
+    const byName = new Map<string, number[]>();
+    freshIdx.forEach((i, k) => {
+      const name = sorted.get(k) ?? OTHER;
+      byName.set(name, [...(byName.get(name) ?? []), i]);
     });
-    if (best >= 0 && bs >= e.th.near) groups[best]!.idx.push(freshIdx[k]!);
-    else rest.push(k);
-  });
-  // 残りは、似た会話どうしでまとめる
-  const clusters = groupBySimilarity(
-    rest.map((k) => embs[k]!),
-    e.th.theme,
-  ).map((c) => ({ idx: c.map((x) => freshIdx[rest[x]!]!) }));
-  const big = clusters.filter((c) => c.idx.length >= 2);
-  const loose = clusters.filter((c) => c.idx.length < 2).flatMap((c) => c.idx);
-  let names: string[] = big.map((c) => sampleTitle(all.get(c.idx[0]!)!).slice(0, 8));
-  if (big.length) {
-    try {
-      names = (await llm.run(nameThemes, { groups: big.map((c) => c.idx.slice(0, 6).map((i) => sampleTitle(all.get(i)!))) })).names;
-    } catch (err) {
-      if (!(err instanceof LlmError)) throw err;
+    for (const [name, idx] of byName) {
+      const had = groups.find((g) => g.name === name);
+      if (had) had.idx.push(...idx);
+      else if (name !== OTHER && idx.length >= 2) made.push({ name, idx });
+      else loose.push(...idx);
     }
+  } else {
+    // AI を使えないとき：すでにあるテーマに近いものはそのテーマへ。残りは、似た会話どうしでまとめる（groups と同じ並び）
+    const existing = await themeCentroids(db);
+    const e = embedder();
+    const embs = await e.embed(fresh.map((c) => convEmbedText(c)));
+    const rest: number[] = [];
+    embs.forEach((v, k) => {
+      let best = -1,
+        bs = -2;
+      existing.forEach((t, x) => {
+        if (!t.c) return;
+        const s = dot(t.c, v);
+        if (s > bs) [bs, best] = [s, x];
+      });
+      if (best >= 0 && bs >= e.th.near) groups[best]!.idx.push(freshIdx[k]!);
+      else rest.push(k);
+    });
+    const clusters = groupBySimilarity(
+      rest.map((k) => embs[k]!),
+      e.th.theme,
+    ).map((c) => ({ idx: c.map((x) => freshIdx[rest[x]!]!) }));
+    const big = clusters.filter((c) => c.idx.length >= 2);
+    loose.push(...clusters.filter((c) => c.idx.length < 2).flatMap((c) => c.idx));
+    let names: string[] = big.map((c) => sampleTitle(all.get(c.idx[0]!)!).slice(0, 8));
+    if (big.length) {
+      try {
+        names = (await llm.run(nameThemes, { groups: big.map((c) => c.idx.slice(0, 6).map((i) => sampleTitle(all.get(i)!))) })).names;
+      } catch (err) {
+        if (!(err instanceof LlmError)) throw err;
+      }
+    }
+    big.forEach((c, k) => made.push({ name: names[k] || `まとまり${k + 1}`, idx: c.idx }));
   }
-  big.forEach((c, k) => {
-    const nm = names[k] || `まとまり${k + 1}`;
-    const same = groups.find((g) => g.name === nm);
+  made.forEach((c, k) => {
+    const same = groups.find((g) => g.name === c.name);
     if (same) same.idx.push(...c.idx);
-    else groups.push({ key: `g${k}`, name: nm, themeId: null, idx: c.idx });
+    else groups.push({ key: `g${k}`, name: c.name, themeId: null, idx: c.idx });
   });
-  // どのまとまりにも入らなかった会話は「その他」へ
+  // どのテーマにも入らなかった会話は「その他」へ
   const other = groups.find((g) => g.name === OTHER);
   if (other) other.idx.push(...loose);
   else if (loose.length) groups.push({ key: "un", name: OTHER, themeId: null, idx: loose });
@@ -266,12 +288,10 @@ export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<voi
     for (let first = true; done < picked.length && (first || Date.now() - t0 < ms); first = false) {
       const batch = picked.slice(done, done + 3);
       const convs = await convsOf(db, jobId, batch.map((b) => b.idx));
-      const rs = await Promise.all(
-        batch.map(async (item) => {
-          const themeId = item.group.themeId ?? (await themeByName(db, item.group.name, nowIso()));
-          return importConv(ctx, convs.get(item.idx)!, { mask: opt.mask, themeId });
-        }),
-      );
+      // テーマは先に1つずつ決める（並べて作ると、同じ名前のテーマが2つできる）
+      const themeIds: number[] = [];
+      for (const item of batch) themeIds.push(item.group.themeId ?? (await themeByName(db, item.group.name, nowIso())));
+      const rs = await Promise.all(batch.map((item, k) => importConv(ctx, convs.get(item.idx)!, { mask: opt.mask, themeId: themeIds[k]! })));
       for (const r of rs) {
         if (r.status === "saved") pr.placed++;
         pr.masked += r.masked;
@@ -312,9 +332,12 @@ async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr:
     : null;
   const themeName = async (id: number | null) =>
     id ? (((await db.prepare("SELECT name FROM themes WHERE id = ?").get(id)) as { name: string } | undefined)?.name ?? "") : "";
-  const byTheme = (await db
-    .prepare("SELECT theme_id, COUNT(*) n FROM convs WHERE hidden = 0 AND merged_into IS NULL GROUP BY theme_id ORDER BY n DESC LIMIT 1")
-    .get()) as { theme_id: number; n: number } | undefined;
+  // いちばん多い聞き直しの、テーマと、そのテーマで聞いた数
+  const topTheme = top ? await themeName(top.themeId) : "";
+  const inTheme = top?.themeId
+    ? Number(((await db.prepare("SELECT COUNT(*) n FROM convs WHERE theme_id = ? AND hidden = 0 AND merged_into IS NULL").get(top.themeId)) as { n: number }).n)
+    : 0;
+  const same = (title: string, n: number) => `「${title}」と、ほぼ同じことを ${n} 回聞いています`;
   return {
     placed: pr.placed,
     hidden: Object.entries(reasons).map(([k, n]) => ({ name: HIDE_LABEL[k as HideReason], n })),
@@ -327,20 +350,19 @@ async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr:
         ? { id: firstConv.id, title: firstConv.title, day: firstConv.day, theme: await themeName(firstConv.theme_id), times: top.items.length }
         : null,
     insights: [
-      ...(byTheme && top
+      ...(firstConv && top
         ? [
             {
               kind: "聞き直し",
-              text: `${await themeName(byTheme.theme_id)}について ${byTheme.n} 回話し、ほぼ同じことを ${top.items.length} 回聞いています`,
+              text:
+                topTheme && topTheme !== OTHER
+                  ? `「${topTheme}」で ${inTheme} 回聞き、そのうち ${top.items.length} 回はほぼ同じことを聞いています`
+                  : same(firstConv.title, top.items.length),
               to: "#/quiz",
             },
           ]
         : []),
-      ...groups.slice(1, 3).map((g) => ({
-        kind: "聞き直し",
-        text: `「${g.items[g.items.length - 1]!.title}」で、${g.items.length} つの聞いたことにわたって同じことを聞いています`,
-        to: "#/quiz",
-      })),
+      ...groups.slice(1, 3).map((g) => ({ kind: "聞き直し", text: same(g.items[g.items.length - 1]!.title, g.items.length), to: "#/quiz" })),
     ],
   };
 }

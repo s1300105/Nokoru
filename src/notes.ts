@@ -1,6 +1,7 @@
 import { nowIso } from "./config.js";
 import type { Ctx } from "./convs/importer.js";
-import { nearestTheme, OTHER, placeIn, ref, themeByName } from "./convs/store.js";
+import { sortByAi } from "./convs/sort.js";
+import { nearestTheme, OTHER, placeIn, ref, themeByName, themeHints } from "./convs/store.js";
 import type { DB } from "./db.js";
 import { dot, embedder, fromBlob, toBlob } from "./embed.js";
 import { LlmError } from "./llm/index.js";
@@ -270,6 +271,7 @@ export async function noteFullText(db: DB, id: number): Promise<string> {
 
 /**
  * 「ノートとして保存」：● として地図に置き、横に開いていた会話（○）とつなぐ。
+ * 置くテーマは、元の聞いたことがあればそのテーマ。なければ AI が選ぶ（AI を使えないときは、埋め込みで近いテーマがはっきりしていればそこへ）。
  * ほかのノートとのつながりは、埋め込みで候補を選び、軽いモデルで種類を決める。
  */
 export async function saveNote(ctx: Ctx, id: number) {
@@ -296,17 +298,20 @@ export async function saveNote(ctx: Ctx, id: number) {
     : null;
   const now = nowIso();
   const day = first ? ctx.today : note.day;
+  // 元の聞いたことがないノートのテーマは、AI に選んでもらう（データベースの処理の外で頼む）
+  const place = first || !note.theme;
+  const picked = place && !src?.theme_id ? (await sortByAi(llm, await themeHints(db), [[note.title, textParts[0]?.text ?? ""].filter((t) => t.trim()).join("：")], { single: true }))?.get(0) : undefined;
 
   await db.tx(async () => {
     let themeId = note.theme;
     let pos: { x: number; y: number } | null = null;
-    if (first || !themeId) {
+    if (place) {
       if (src?.theme_id) {
         themeId = src.theme_id;
         pos = await placeIn(db, themeId, emb!, { x: src.x, y: src.y });
       } else {
-        const near = await nearestTheme(db, emb!);
-        themeId = near && near.sim >= e.th.related ? near.id : await themeByName(db, OTHER, now);
+        const near = picked ? null : await nearestTheme(db, emb!);
+        themeId = picked ? await themeByName(db, picked, now) : near && near.sim >= e.th.near ? near.id : await themeByName(db, OTHER, now);
         pos = await placeIn(db, themeId, emb!);
       }
     }
@@ -350,8 +355,13 @@ export async function saveNote(ctx: Ctx, id: number) {
   return { ref: ref("n", id), first, sources: sourceIds.length, warning };
 }
 
-export async function listNotes(db: DB, q = "") {
-  const rows = (await db.prepare("SELECT id, title, day, theme_id FROM notes WHERE status = 'saved' ORDER BY day DESC, id DESC").all()) as {
+/**
+ * ノートの一覧（新しい順）。drafts のときは、まだ保存していない下書き（題か中身のあるもの。直した順）。
+ * 下書きは地図にもテーマにも入っていないので、ここからしか開けない。
+ */
+export async function listNotes(db: DB, q = "", drafts = false) {
+  const is = drafts ? "status != 'saved'" : "status = 'saved'";
+  const rows = (await db.prepare(`SELECT id, title, day, theme_id FROM notes WHERE ${is} ORDER BY ${drafts ? "updated_at DESC" : "day DESC"}, id DESC`).all()) as {
     id: number;
     title: string;
     day: string;
@@ -360,7 +370,7 @@ export async function listNotes(db: DB, q = "") {
   const themes = new Map(((await db.prepare("SELECT id, name FROM themes").all()) as { id: number; name: string }[]).map((t) => [t.id, t.name]));
   const name = await kindNamer(db);
   const allParts = (await db
-    .prepare("SELECT p.note_id, p.kind, p.label, p.text FROM parts p JOIN notes n ON n.id = p.note_id WHERE n.status = 'saved' AND p.text != '' ORDER BY p.note_id, p.y, p.x")
+    .prepare(`SELECT p.note_id, p.kind, p.label, p.text FROM parts p JOIN notes n ON n.id = p.note_id WHERE n.${is} AND p.text != '' ORDER BY p.note_id, p.y, p.x`)
     .all()) as { note_id: number; kind: string; label: string; text: string }[];
   const partsOf = new Map<number, typeof allParts>();
   for (const p of allParts) (partsOf.get(p.note_id) ?? partsOf.set(p.note_id, []).get(p.note_id)!).push(p);
@@ -370,6 +380,7 @@ export async function listNotes(db: DB, q = "") {
   );
   const needle = q.trim();
   return rows
+    .filter((n) => !drafts || n.title.trim() || partsOf.has(n.id))
     .map((n) => {
       const parts = partsOf.get(n.id) ?? [];
       return {

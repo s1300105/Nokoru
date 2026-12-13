@@ -183,9 +183,9 @@ export function Brief({ route }: { route: Route }) {
                   }}
                   style="width:100%"
                 >
-                  <option value="paste">最初に貼る</option>
-                  <option value="project">Claude のプロジェクト指示</option>
-                  <option value="custom">ChatGPT のカスタム指示</option>
+                  <option value="paste">会話の最初に貼る</option>
+                  <option value="project">AI の「プロジェクトの指示」に入れる</option>
+                  <option value="custom">AI の「カスタム指示」に入れる</option>
                 </select>
               </div>
               <div style="display:flex;flex-direction:column;gap:6px">

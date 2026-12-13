@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
@@ -116,9 +117,36 @@ describe("API", () => {
       ["user", "金利と債券"],
       ["ai", "金利が上がると債券の値段は下がります。"],
     ]);
+    expect(c.json.ai).toBe("AI");
+    // 拡張で文を選んで送ると、そのページの AI の名前が付く。文の中に目印があれば、そちらを使う
+    const sel = await call("POST", "/api/convs/capture", { text: "満期まで持てば、額面どおりに戻ります。", title: "債券の満期", ai: "Gemini" });
+    expect((await call("GET", `/api/convs/${sel.json.id}`)).json.ai).toBe("Gemini");
+    const marked = await call("POST", "/api/convs/capture", { text: "あなた：複利とは？\nChatGPT：利息にも利息がつくことです。", title: "複利", ai: "Gemini" });
+    expect((await call("GET", `/api/convs/${marked.json.id}`)).json.ai).toBe("ChatGPT");
     expect((await call("POST", "/api/convs/capture", { text: " ", turns: [] })).status).toBe(400);
     const share = await fetch(base + "/share?title=a&text=b", { redirect: "manual" });
     expect(share.headers.get("location")).toBe("/#/share?title=a&text=b");
+  });
+
+  it("下書き：保存していないノートのうち、書きかけのものだけを返す", async () => {
+    const { json: empty } = await call("POST", "/api/notes", {});
+    const { json: d } = await call("POST", "/api/notes", {});
+    await call("PUT", `/api/notes/${d.id}`, { title: "書きかけ", parts: [], links: [] });
+    const drafts = await call("GET", "/api/notes/drafts");
+    expect(drafts.json.map((x: { id: number }) => x.id)).toEqual([d.id]);
+    // 保存したノートの一覧には出ない
+    expect((await call("GET", "/api/notes")).json.map((x: { id: number }) => x.id)).not.toContain(d.id);
+    await call("DELETE", `/api/notes/${d.id}`);
+    await call("DELETE", `/api/notes/${empty.id}`);
+    expect((await call("GET", "/api/notes/drafts")).json).toEqual([]);
+  });
+
+  it("拡張のファイルを zip で配る", async () => {
+    const r = await fetch(base + "/wakeline-extension.zip");
+    expect(r.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(expect.arrayContaining(["background.js", "icons/icon-48.png", "manifest.json", "options.html", "options.js"]));
+    expect(JSON.parse(new TextDecoder().decode(files["manifest.json"])).manifest_version).toBe(3);
   });
 
   it("はじめの1件：1つの聞いたことだけから問いを作る", async () => {
@@ -167,5 +195,9 @@ describe("API", () => {
     const r = await call("POST", "/api/convs/one", { conv });
     expect(r.json.status).toBe("saved");
     expect((await call("POST", "/api/convs/one", { conv: { ...conv, day: "昨日" } })).status).toBe(400);
+    // テキストのファイル（目印で発言を分けたもの）も置ける
+    const text = parseFile("memo.txt", new TextEncoder().encode("あなた：固定金利と変動金利の違いは？\nAI：固定は返済額が変わらず、変動は金利に合わせて変わります。"), ctx.today);
+    expect(text.convs).toHaveLength(1);
+    expect((await call("POST", "/api/convs/one", { conv: text.convs[0] })).json.status).toBe("saved");
   });
 });
