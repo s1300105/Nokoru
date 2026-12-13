@@ -17,16 +17,14 @@ export function Login() {
   const [pass, setPass] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  // 招待リンクの印（#/join/<印>）。登録は招待リンクからだけ（最初の人だけはリンクなしで）
-  const invite = location.hash.startsWith("#/join/") ? decodeURIComponent(location.hash.slice(7).split(/[/?]/)[0] ?? "") : "";
-  const join = !!invite;
-  const canNew = join || !!ME.open;
+  // 招待リンク（#/join/<印>）から来た人。ログインか登録のあと、「入る」の画面が出る
+  const join = location.hash.startsWith("#/join/");
   const send = async (e: Event) => {
     e.preventDefault();
     setErr("");
     setBusy(true);
     try {
-      const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass, invite });
+      const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass });
       localStorage.setItem("member", r.member);
       location.reload();
     } catch (x) {
@@ -44,18 +42,14 @@ export function Login() {
           <span>Wakeline</span>
         </div>
         {join && <p class="sub">招待されたプロジェクトに入るには、ログインか登録をしてください</p>}
-        {canNew ? (
-          <div class="sg login-t" role="tablist" aria-label="ログインか登録か">
-            <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => setMode("in")}>
-              ログイン
-            </button>
-            <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => setMode("new")}>
-              新しく登録
-            </button>
-          </div>
-        ) : (
-          <p class="sub">登録は招待リンクからだけできます</p>
-        )}
+        <div class="sg login-t" role="tablist" aria-label="ログインか登録か">
+          <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => setMode("in")}>
+            ログイン
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "new"} aria-pressed={mode === "new"} onClick={() => setMode("new")}>
+            新しく登録
+          </button>
+        </div>
         {mode === "new" && (
           <label class="shr-l">
             <span>名前</span>

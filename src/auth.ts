@@ -66,10 +66,11 @@ function cleanPassword(v: unknown) {
   return p;
 }
 
-/** まだ誰も登録していない（最初の人だけは、招待リンクなしで登録できる） */
-export const noUsers = async (p: GDB) => !(await p.prepare("SELECT 1 FROM users").get());
+/** まだ誰も登録していない（最初の人は、前からのデータを引き継ぐ） */
+const noUsers = async (p: GDB) => !(await p.prepare("SELECT 1 FROM users").get());
 
-export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown; invite?: unknown }): Promise<User> {
+/** 誰でも登録できる（プロジェクトに入るのは、登録のあと招待リンクの「入る」で） */
+export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }): Promise<User> {
   const email = cleanEmail(input.email);
   const name = String(input.name ?? "")
     .replace(/\s+/g, " ")
@@ -83,11 +84,6 @@ export async function register(p: GDB, input: { email?: unknown; name?: unknown;
   return p.tx(async () => {
     if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError("このメールアドレスは登録されています。ログインしてください。");
     const first = await noUsers(p);
-    // 2人目からは、招待リンクからだけ登録できる（プロジェクトに入るのは、登録のあと「入る」で）
-    if (!first) {
-      if (!input.invite) throw new UserError("登録は招待リンクからだけできます。");
-      await inviteOf(p, String(input.invite));
-    }
     const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, created_at) VALUES (?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, nowIso())).lastInsertRowid);
     // 最初の人は、前からのデータ（A さん）と、まだ誰もいないプロジェクトを引き継ぐ
     const member = first ? "a" : `u${id}`;
