@@ -198,7 +198,7 @@ export async function createApp(deps: AppDeps) {
   if (assets) {
     app.get("/app.js", async (_req, res) => void res.type("js").send(assets.js));
     app.get("/app.css", async (_req, res) => void res.type("css").send(assets.css));
-    // ブラウザの拡張のダウンロード（Vercel では npm run build が public/ に置く）
+    // ブラウザの拡張のダウンロード（Vercel では npm run build が public/ に置き、vercel.json の includeFiles でサーバーに入れる）
     app.get(`/${EXT_ZIP}`, async (_req, res) => void res.type("zip").send(Buffer.from(extensionZip())));
   }
   // スマホの「共有」の受け口（manifest の share_target）。画面の「共有されたもの」へ渡す

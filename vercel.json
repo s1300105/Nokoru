@@ -7,7 +7,7 @@
   "functions": {
     "src/server.ts": {
       "maxDuration": 60,
-      "includeFiles": "public/{index.html,app.js,app.css,fonts/**}",
+      "includeFiles": "public/{index.html,app.js,app.css,wakeline-extension.zip,fonts/**}",
       "excludeFiles": "{node_modules/{@huggingface,onnxruntime-node,onnxruntime-web,onnxruntime-common,sharp,@img,esbuild,@esbuild,@fontsource}/**,data/**,test/**}"
     }
   }
