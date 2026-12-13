@@ -68,6 +68,17 @@ describe("テーマ分けを AI に頼む", () => {
     expect(f.calls[0]!.req.user).toContain("1件だけのために新しいテーマは作らず");
   });
 
+  it("AI に見せる今のテーマに「その他」は入れない（新しい話題まで「その他」に入れてしまうため）", async () => {
+    const f = fake((_k, _r, items) => ({ groups: [{ theme: "勉強", items: items.map((it) => it.n) }] }));
+    await sortByAi(f.llm, [{ name: "その他", examples: [] }, { name: "運動", examples: ["走る距離"] }], ["英単語の覚え方"], { single: true });
+    expect(f.calls[0]!.req.user).toContain("- 運動（例：走る距離）");
+    expect(f.calls[0]!.req.user).not.toContain("- その他");
+    expect(f.calls[0]!.req.user).toContain("「その他」に入れるのは、話題がはっきりしないものだけ");
+    // テーマが「その他」だけなら、まだないと伝える
+    await sortByAi(f.llm, [{ name: "その他", examples: [] }], ["英単語の覚え方"], { single: true });
+    expect(f.calls[1]!.req.user).toContain("すでにあるテーマ:\n（まだない）");
+  });
+
   it("AI に渡す題と例は、個人情報を伏せる", async () => {
     const f = fake((_k, _r, items) => ({ groups: [{ theme: "仕事", items: items.map((it) => it.n) }] }));
     const got = await sortByAi(f.llm, [{ name: "仕事", examples: ["田中さんへの返信"] }], ["佐藤さんに taro@example.com で送る件", "電話は 03-1234-5678"], { single: true });
@@ -148,7 +159,8 @@ describe("AI が決めたテーマに置く", () => {
     expect(await themesOf(ctx.db)).toEqual({ 日経株価: 1, 運動: 2 });
     const last = f.calls.filter((c) => c.kind === "name").at(-1)!.req.user;
     expect(last).toContain("- 日経株価（例：題）");
-    expect(last).toContain("- その他\n");
+    // 「その他」は話題のテーマではないので、見せない
+    expect(last).not.toContain("- その他");
     await base.backend.close();
   });
 

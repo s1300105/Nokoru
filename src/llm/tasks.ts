@@ -48,8 +48,13 @@ export interface ThemeHint {
   name: string;
   examples: string[];
 }
-const themeLines = (ts: ThemeHint[]): string[] =>
-  ts.length ? ts.map((t) => `- ${t.name}${t.examples.length ? `（例：${t.examples.map((x) => short(x, 24)).join("／")}）` : ""}`) : ["（まだない）"];
+/** テーマを決めていないものの入り先（src/convs/store.ts の OTHER と同じ名前） */
+const OTHER = "その他";
+/** AI に見せる、今あるテーマ。「その他」は話題のテーマではないので見せない（見せると、新しい話題までそこに入れてしまう） */
+const themeLines = (ts: ThemeHint[]): string[] => {
+  const real = ts.filter((t) => t.name !== OTHER);
+  return real.length ? real.map((t) => `- ${t.name}${t.examples.length ? `（例：${t.examples.map((x) => short(x, 24)).join("／")}）` : ""}`) : ["（まだない）"];
+};
 /** AI が返したテーマ名を整える（かっこを外す） */
 const themeName = (v: unknown): string => short(String(v ?? "").replace(/[「」『』]/g, ""), 12);
 
@@ -68,7 +73,7 @@ export interface NameConvOut {
 
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
-  version: "name-conv/3",
+  version: "name-conv/4",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -76,7 +81,7 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     "会話を分けたり、評価したりはしません。",
     "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
     "- summary: 何を聞き、何がわかったかを1〜2文で。です・ます調。本人が読むので、「本人は」「ユーザーは」などの主語は書かない。",
-    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名（話題の広さは、日経株価・仕事・運動・家事くらい）。テーマを決めきれないときは「その他」。",
+    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名を付ける（話題の広さは、日経株価・仕事・運動・家事くらい）。「その他」は、あいさつや雑談など、話題がはっきりしない会話だけに使う。",
     "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
     "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
     "  助けにならないノートは入れない。",
@@ -110,7 +115,7 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     return {
       title: short(q, 20),
       summary: short(ai.split(/(?<=。)/)[0] ?? ai, 80),
-      theme: i.themes[0]?.name ?? "その他",
+      theme: i.themes[0]?.name ?? OTHER,
       clues: i.notes.slice(0, 2).map((n, k) => ({ note: n.id, kind: k === 0 ? "似た考え" : "近い話題" })),
     };
   },
@@ -135,7 +140,7 @@ export const nameThemes: Task<NameThemesIn, { names: string[] }> = {
     if (!j || !Array.isArray(j.names)) throw new Error("bad");
     return { names: j.names.map((n) => short(String(n), 12)) };
   },
-  mock: (i) => ({ names: i.groups.map((g) => short(g[0] ?? "その他", 8)) }),
+  mock: (i) => ({ names: i.groups.map((g) => short(g[0] ?? OTHER, 8)) }),
 };
 
 /* ───────── テーマに分ける（まとめて追加するとき・ノートの置き先・グループのカテゴリ） ───────── */
@@ -156,7 +161,7 @@ export interface SortThemesOut {
  */
 export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
   id: "sort-themes",
-  version: "sort-themes/1",
+  version: "sort-themes/2",
   effort: "low",
   maxTokens: 6000,
   system: [
@@ -164,7 +169,6 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
     "- すでにあるテーマに入るものは、その名前をそのまま使う。",
     "- 入るテーマがないものは、新しいテーマを作る。テーマ名は6字以内の名詞にし、話題の広さは、日経株価・仕事・運動・家事くらいにそろえる。",
     "- テーマは増やしすぎない。話題が違うものを、同じテーマに入れない。",
-    "- どのテーマにも入れにくいものは「その他」に入れる。",
     "- すべての番号を、どれか1つのテーマにだけ入れる。",
   ].join("\n"),
   user: (i) =>
@@ -172,7 +176,9 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
       "すでにあるテーマ:",
       ...themeLines(i.themes),
       "",
-      i.single ? "新しいテーマは、1件だけでも作ってかまいません。" : "1件だけのために新しいテーマは作らず、「その他」に入れてください。",
+      i.single
+        ? "新しいテーマは、1件だけでも作ってかまいません。「その他」に入れるのは、話題がはっきりしないものだけにしてください。"
+        : "1件だけのために新しいテーマは作らず、「その他」に入れてください。話題がはっきりしないものも「その他」に入れてください。",
       "",
       "分けるもの:",
       ...i.items.map((it) => `${it.n}. ${short(it.text, 60)}`),
@@ -184,7 +190,7 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
     return {
       groups: j.groups
         .filter((g) => g && Array.isArray(g.items))
-        .map((g) => ({ theme: themeName(g.theme) || "その他", items: g.items.filter((n) => Number.isInteger(n)) })),
+        .map((g) => ({ theme: themeName(g.theme) || OTHER, items: g.items.filter((n) => Number.isInteger(n)) })),
     };
   },
   mock: () => ({ groups: [] }),
