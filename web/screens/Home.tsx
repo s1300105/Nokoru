@@ -8,7 +8,7 @@ import { ExtGuide, FirstCard } from "../First";
 import { ForMe } from "../Mine";
 import { ProjectSwitch } from "../Projects";
 import { go, type Route } from "../route";
-import { Busy, Tip, toast } from "../ui";
+import { ask as confirmAsk, Busy, Tip, toast } from "../ui";
 
 /**
  * ホーム：地図。テーマは丸い塊、● はノート、○ は AI との会話、点線の ○ は Wakeline が作った説明。
@@ -479,6 +479,22 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
     setMode("");
     setAn(null);
   };
+  // 押した丸を削除する（戻せないので確認窓を出す）。聞いたことは中身も消え、ノートはチームに出した写しが残る
+  const delNode = (n: MapNode) =>
+    act(async () => {
+      const id = idOf(n.ref);
+      const conv = isConv(n);
+      let more = "中身も消えます。ノートは残ります。";
+      if (!conv) {
+        const ss = await api.get<{ kind: string; src: number }[]>("/api/me/shares").catch(() => []);
+        more = "元に戻せません。" + (ss.some((s) => s.kind === "note" && s.src === id) ? " チームに出した写しは残ります。" : "");
+      }
+      if (!(await confirmAsk(`「${n.label || "題なし"}」を削除しますか？ ${more}`, "削除"))) return;
+      await api.del(conv ? `/api/convs/${id}` : `/api/notes/${id}`);
+      closeAll();
+      await load();
+      toast(conv ? "聞いたことを削除しました" : "ノートを削除しました");
+    });
   const undoOp = (op: number | null, after?: () => void) =>
     op
       ? async () => {
@@ -1137,6 +1153,11 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
               <button role="menuitem" type="button" class="an" onClick={() => showAn(cur.ref)}>
                 分析
               </button>
+              <div class="sub3">
+                <button role="menuitem" type="button" aria-label="このノートを削除" onClick={() => void delNode(cur)}>
+                  削除
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -1160,6 +1181,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
                   }
                 >
                   地図から外す
+                </button>
+                <button role="menuitem" type="button" aria-label="この聞いたことを削除" onClick={() => void delNode(cur)}>
+                  削除
                 </button>
               </div>
             </>
