@@ -253,10 +253,10 @@ export async function deleteConvs(db: DB, ids: number[]): Promise<number> {
         n += (await db.prepare("DELETE FROM convs WHERE id = ?").run(cid)).changes;
       }
     }
-    // 中身がなくなったテーマを片付ける
-    await db.prepare(
-      "DELETE FROM themes WHERE id NOT IN (SELECT theme_id FROM convs WHERE theme_id IS NOT NULL) AND id NOT IN (SELECT theme_id FROM notes WHERE theme_id IS NOT NULL)",
-    ).run();
+    // 中身がなくなったテーマを片付ける（「その他」は、空でも地図に出すので残す）
+    await db
+      .prepare("DELETE FROM themes WHERE name != ? AND id NOT IN (SELECT theme_id FROM convs WHERE theme_id IS NOT NULL) AND id NOT IN (SELECT theme_id FROM notes WHERE theme_id IS NOT NULL)")
+      .run(OTHER);
     return n;
   });
 }

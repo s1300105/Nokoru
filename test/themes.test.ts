@@ -6,6 +6,7 @@ import { advance, jobView, stage, start, upload } from "../src/convs/bulk.js";
 import { importConv, type Ctx } from "../src/convs/importer.js";
 import { parseFile, parsePaste } from "../src/convs/parse.js";
 import { sortByAi } from "../src/convs/sort.js";
+import { deleteConvs } from "../src/convs/store.js";
 import { groupDb, personalDb, type DB } from "../src/db.js";
 import * as group from "../src/group.js";
 import { createLlm, LlmError } from "../src/llm/index.js";
@@ -192,6 +193,18 @@ describe("AI が決めたテーマに置く", () => {
     // 指示に「新しいテーマ名」「その他」という言葉は出さない（そのまま返されたり、例にない話題の入れ物にされたりするため）
     expect(sys).not.toContain("新しいテーマ名");
     expect(sys).not.toContain("その他");
+    await base.backend.close();
+  });
+
+  it("聞いたことを消すと、空になったテーマは片付く。「その他」は空でも残る（地図に出すため）", async () => {
+    const base = await setup();
+    const f = fake((kind) => (kind === "name" ? named("運動") : { rels: [] }));
+    const ctx: Ctx = { ...base, llm: f.llm };
+    const names = async () => ((await ctx.db.prepare("SELECT name FROM themes ORDER BY id").all()) as { name: string }[]).map((r) => r.name);
+    const c = await importConv(ctx, parsePaste("あなた：週に何回走ればいい？\nAI：週3回が続けやすいです。", ctx.today));
+    expect(await names()).toEqual(["その他", "運動"]);
+    await deleteConvs(ctx.db, [c.id!]);
+    expect(await names()).toEqual(["その他"]);
     await base.backend.close();
   });
 
