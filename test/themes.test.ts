@@ -73,7 +73,9 @@ describe("テーマ分けを AI に頼む", () => {
     await sortByAi(f.llm, [{ name: "その他", examples: [] }, { name: "運動", examples: ["走る距離"] }], ["英単語の覚え方"], { single: true });
     expect(f.calls[0]!.req.user).toContain("- 運動（例：走る距離）");
     expect(f.calls[0]!.req.user).not.toContain("- その他");
-    expect(f.calls[0]!.req.user).toContain("「その他」に入れるのは、あいさつや雑談など、話題のないものだけ");
+    // 1件ずつ決めるときは、指示に「その他」という言葉を出さない（例にない話題まで「その他」に入れてしまうため）。話題がなければ「なし」
+    expect(f.calls[0]!.req.user).toContain("話題のないものだけ、テーマ名を「なし」に");
+    expect(f.calls[0]!.req.user + f.calls[0]!.req.system).not.toContain("その他");
     // テーマが「その他」だけなら、まだないと伝える
     await sortByAi(f.llm, [{ name: "その他", examples: [] }], ["英単語の覚え方"], { single: true });
     expect(f.calls[1]!.req.user).toContain("すでにあるテーマ:\n（まだない）");
@@ -84,7 +86,7 @@ describe("テーマ分けを AI に頼む", () => {
     const got = await sortByAi(f.llm, [], ["NISAの枠", "読書の続け方", "医療費控除"], { single: true });
     expect([...got!]).toEqual([[0, "その他"], [1, "その他"], [2, "お金"]]);
     // 指示には、名前の付け方を例で示す（「新しいテーマ名」という言葉は、そのまま返されやすいので書かない）
-    expect(f.calls[0]!.req.system).toContain("例：お金、仕事、健康、家事、学習など");
+    expect(f.calls[0]!.req.system).toContain("例：お金、仕事、健康、家事、学習、趣味、旅行など");
     expect(f.calls[0]!.req.system).not.toContain("新しいテーマ名");
   });
 
@@ -175,15 +177,21 @@ describe("AI が決めたテーマに置く", () => {
 
   it("1件の追加：テーマ名のかわりに指示の言葉が返ってきたら、「その他」に置く（題と要約はそのまま使う）", async () => {
     const base = await setup();
-    const f = fake((kind) => (kind === "name" ? named("新しいテーマ名") : { rels: [] }));
+    const f = fake((kind, req) => (kind === "name" ? named(/こんにちは/.test(req.user) ? "なし" : "新しいテーマ名") : { rels: [] }));
     const r = await importConv({ ...base, llm: f.llm }, parsePaste("あなた：新NISAのつみたて投資枠とは？\nAI：毎月こつこつ買うための枠です。", base.today));
     expect(r.status).toBe("saved");
     expect(r.warning).toBeUndefined();
     expect(await themesOf(base.db)).toEqual({ その他: 1 });
     expect(((await base.db.prepare("SELECT title FROM convs").get()) as { title: string }).title).toBe("題");
+    // 話題のない会話は、AI が「なし」と答える。これも「その他」に置く
+    await importConv({ ...base, llm: f.llm }, parsePaste("あなた：こんにちは\nAI：こんにちは。ご用は何でしょうか。", base.today));
+    expect(await themesOf(base.db)).toEqual({ その他: 2 });
     const sys = f.calls.find((c) => c.kind === "name")!.req.system;
-    expect(sys).toContain("例：お金、仕事、健康、家事、学習など");
+    expect(sys).toContain("例：お金、仕事、健康、家事、学習、趣味、旅行など");
+    expect(sys).toContain("何も聞いていない会話のときだけ「なし」と書く");
+    // 指示に「新しいテーマ名」「その他」という言葉は出さない（そのまま返されたり、例にない話題の入れ物にされたりするため）
     expect(sys).not.toContain("新しいテーマ名");
+    expect(sys).not.toContain("その他");
     await base.backend.close();
   });
 

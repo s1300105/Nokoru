@@ -55,7 +55,9 @@ const themeLines = (ts: ThemeHint[]): string[] => {
   const real = ts.filter((t) => t.name !== OTHER);
   return real.length ? real.map((t) => `- ${t.name}${t.examples.length ? `（例：${t.examples.map((x) => short(x, 24)).join("／")}）` : ""}`) : ["（まだない）"];
 };
-/** テーマ名のかわりに返ってくることのある、指示の言葉（「新しいテーマ名」など）。テーマの名前にはしない */
+/** 話題がないとき（あいさつだけ、など）に AI に書いてもらう言葉。テーマにはせず「その他」に置く */
+const NO_TOPIC = "なし";
+/** テーマ名のかわりに返ってくることのある言葉（「なし」や、指示の言葉「新しいテーマ名」など）。テーマの名前にはしない */
 const NOT_A_NAME = /^((新しい|既存の|今ある)?テーマ(名|の名前)?|まだない|なし|未定)$/;
 /** AI が返したテーマ名を整える（かっこを外す）。名前になっていなければ空 */
 const themeName = (v: unknown): string => {
@@ -63,7 +65,7 @@ const themeName = (v: unknown): string => {
   return NOT_A_NAME.test(s.replace(/[（）()\s]/g, "")) ? "" : s;
 };
 /** 新しいテーマ名の付け方（会話1件のときも、まとめて分けるときも同じ広さにそろえる） */
-const NEW_THEME = "話題を表す6字以内の名詞を自分で決めて付ける（例：お金、仕事、健康、家事、学習など。例にない名前でもよい。話題の広さは、このくらいにそろえる）";
+const NEW_THEME = "話題を表す6字以内の名詞を自分で決めて付ける（例：お金、仕事、健康、家事、学習、趣味、旅行など。例にない名前でもよい。あとから似た話も入る広さの名前にする）";
 
 export interface NameConvIn {
   /** 自分の発言は全文、AI の返答は短くした会話（個人情報は伏せ済み） */
@@ -80,7 +82,7 @@ export interface NameConvOut {
 
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
-  version: "name-conv/6",
+  version: "name-conv/7",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -88,8 +90,8 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     "会話を分けたり、評価したりはしません。",
     "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
     "- summary: 何を聞き、何がわかったかを1〜2文で。です・ます調。本人が読むので、「本人は」「ユーザーは」などの主語は書かない。",
-    `- theme: この会話のテーマ。既存のテーマに入るなら、その名前をそのまま書く。どれにも入らなければ、${NEW_THEME}。`,
-    "  「その他」と書くのは、あいさつや雑談など、話題のない会話だけ。聞きたいことがはっきりしている会話は「その他」にしない。",
+    `- theme: この会話のテーマ。何かを聞いている会話には、必ずテーマ名を書く。既存のテーマに入るなら、その名前をそのまま書く。どれにも入らなければ、${NEW_THEME}。`,
+    `  あいさつやお礼だけで、何も聞いていない会話のときだけ「${NO_TOPIC}」と書く。`,
     "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
     "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
     "  助けにならないノートは入れない。",
@@ -169,7 +171,7 @@ export interface SortThemesOut {
  */
 export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
   id: "sort-themes",
-  version: "sort-themes/4",
+  version: "sort-themes/5",
   effort: "low",
   maxTokens: 6000,
   system: [
@@ -185,7 +187,7 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
       ...themeLines(i.themes),
       "",
       i.single
-        ? "新しいテーマは、1件だけでも作ってかまいません。「その他」に入れるのは、あいさつや雑談など、話題のないものだけにしてください。"
+        ? `新しいテーマは、1件だけでも作ってかまいません。あいさつだけのものなど、話題のないものだけ、テーマ名を「${NO_TOPIC}」にしてください。`
         : "1件だけのために新しいテーマは作らず、「その他」に入れてください。話題がはっきりしないものも「その他」に入れてください。",
       "",
       "分けるもの:",
