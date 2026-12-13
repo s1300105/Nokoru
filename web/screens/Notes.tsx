@@ -6,6 +6,7 @@ import { SharedMark, useMyShares } from "../Mine";
 import { itemHref } from "../api";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
+import { ask, toast } from "../ui";
 
 /** ノート一覧（検索もここ）：テーマ・週・月でまとめ、押すと中身がひらく（UI案「ノート一覧」） */
 
@@ -68,6 +69,18 @@ export function Notes({ route }: { route: Route }) {
     else byName.set(g, [r]);
   }
   const groups = [...byName].map(([name, rows]) => ({ name, rows }));
+  const del = async (r: Row) => {
+    const team = shared("note", r.id).length > 0 ? " チームに出した写しは残ります。" : "";
+    if (!(await ask(`「${r.title || "題なし"}」を削除しますか？ 元に戻せません。${team}`, "削除"))) return;
+    try {
+      await api.del(`/api/notes/${r.id}`);
+      setRows((rows ?? []).filter((x) => x.id !== r.id));
+      setOpen(null);
+      toast("ノートを削除しました");
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
   const pick = (v: View) => {
     setView(v);
     localStorage.setItem("notesView", v);
@@ -141,6 +154,9 @@ export function Notes({ route }: { route: Route }) {
                           チームで見る{shared("note", r.id).length > 1 ? `（${s.projectName}）` : ""}
                         </a>
                       ))}
+                      <button class="btn q" type="button" aria-label="このノートを削除" onClick={() => void del(r)}>
+                        削除
+                      </button>
                     </div>
                   </div>
                 )}
