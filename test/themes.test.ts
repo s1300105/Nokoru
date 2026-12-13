@@ -79,6 +79,15 @@ describe("テーマ分けを AI に頼む", () => {
     expect(f.calls[1]!.req.user).toContain("すでにあるテーマ:\n（まだない）");
   });
 
+  it("テーマ名のかわりに指示の言葉が返ってきたら、テーマにしない（「その他」へ）", async () => {
+    const f = fake(() => ({ groups: [{ theme: "新しいテーマ名", items: [1] }, { theme: "（新しいテーマ）", items: [2] }, { theme: "お金", items: [3] }] }));
+    const got = await sortByAi(f.llm, [], ["NISAの枠", "読書の続け方", "医療費控除"], { single: true });
+    expect([...got!]).toEqual([[0, "その他"], [1, "その他"], [2, "お金"]]);
+    // 指示には、名前の付け方を例で示す（「新しいテーマ名」という言葉は、そのまま返されやすいので書かない）
+    expect(f.calls[0]!.req.system).toContain("例：お金、仕事、運動、家事");
+    expect(f.calls[0]!.req.system).not.toContain("新しいテーマ名");
+  });
+
   it("AI に渡す題と例は、個人情報を伏せる", async () => {
     const f = fake((_k, _r, items) => ({ groups: [{ theme: "仕事", items: items.map((it) => it.n) }] }));
     const got = await sortByAi(f.llm, [{ name: "仕事", examples: ["田中さんへの返信"] }], ["佐藤さんに taro@example.com で送る件", "電話は 03-1234-5678"], { single: true });
@@ -161,6 +170,20 @@ describe("AI が決めたテーマに置く", () => {
     expect(last).toContain("- 日経株価（例：題）");
     // 「その他」は話題のテーマではないので、見せない
     expect(last).not.toContain("- その他");
+    await base.backend.close();
+  });
+
+  it("1件の追加：テーマ名のかわりに指示の言葉が返ってきたら、「その他」に置く（題と要約はそのまま使う）", async () => {
+    const base = await setup();
+    const f = fake((kind) => (kind === "name" ? named("新しいテーマ名") : { rels: [] }));
+    const r = await importConv({ ...base, llm: f.llm }, parsePaste("あなた：新NISAのつみたて投資枠とは？\nAI：毎月こつこつ買うための枠です。", base.today));
+    expect(r.status).toBe("saved");
+    expect(r.warning).toBeUndefined();
+    expect(await themesOf(base.db)).toEqual({ その他: 1 });
+    expect(((await base.db.prepare("SELECT title FROM convs").get()) as { title: string }).title).toBe("題");
+    const sys = f.calls.find((c) => c.kind === "name")!.req.system;
+    expect(sys).toContain("例：お金、仕事、運動、家事");
+    expect(sys).not.toContain("新しいテーマ名");
     await base.backend.close();
   });
 

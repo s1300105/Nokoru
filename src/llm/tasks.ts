@@ -55,8 +55,15 @@ const themeLines = (ts: ThemeHint[]): string[] => {
   const real = ts.filter((t) => t.name !== OTHER);
   return real.length ? real.map((t) => `- ${t.name}${t.examples.length ? `（例：${t.examples.map((x) => short(x, 24)).join("／")}）` : ""}`) : ["（まだない）"];
 };
-/** AI が返したテーマ名を整える（かっこを外す） */
-const themeName = (v: unknown): string => short(String(v ?? "").replace(/[「」『』]/g, ""), 12);
+/** テーマ名のかわりに返ってくることのある、指示の言葉（「新しいテーマ名」など）。テーマの名前にはしない */
+const NOT_A_NAME = /^((新しい|既存の|今ある)?テーマ(名|の名前)?|まだない|なし|未定)$/;
+/** AI が返したテーマ名を整える（かっこを外す）。名前になっていなければ空 */
+const themeName = (v: unknown): string => {
+  const s = short(String(v ?? "").replace(/[「」『』]/g, ""), 12);
+  return NOT_A_NAME.test(s.replace(/[（）()\s]/g, "")) ? "" : s;
+};
+/** 新しいテーマ名の付け方（会話1件のときも、まとめて分けるときも同じ広さにそろえる） */
+const NEW_THEME = "話題を表す6字以内の名詞を考えて付ける（例：お金、仕事、運動、家事。話題の広さも、このくらいにそろえる）";
 
 export interface NameConvIn {
   /** 自分の発言は全文、AI の返答は短くした会話（個人情報は伏せ済み） */
@@ -73,7 +80,7 @@ export interface NameConvOut {
 
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
-  version: "name-conv/4",
+  version: "name-conv/5",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -81,7 +88,7 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
     "会話を分けたり、評価したりはしません。",
     "- title: この会話で本人が知りたかったことを、20字以内の名詞句で（例：円高と日経平均の関係）。",
     "- summary: 何を聞き、何がわかったかを1〜2文で。です・ます調。本人が読むので、「本人は」「ユーザーは」などの主語は書かない。",
-    "- theme: 既存のテーマに入るならその名前をそのまま。どれにも入らなければ、6字以内の新しいテーマ名を付ける（話題の広さは、日経株価・仕事・運動・家事くらい）。「その他」は、あいさつや雑談など、話題がはっきりしない会話だけに使う。",
+    `- theme: この会話のテーマ。既存のテーマに入るなら、その名前をそのまま書く。どれにも入らなければ、${NEW_THEME}。「その他」と書くのは、あいさつや雑談など、話題がはっきりしない会話だけ。`,
     "- clues: 本人の過去のノートのうち、この会話を理解する助けになるものだけ（0〜3件）。",
     "  前提＝先に知っておくと分かりやすい／似た例＝同じ形の具体例／似た考え＝同じ結論や見方／近い話題＝話題が近い。",
     "  助けにならないノートは入れない。",
@@ -100,14 +107,14 @@ export const nameConv: Task<NameConvIn, NameConvOut> = {
   schema: obj({
     title: str("20字以内"),
     summary: str("1〜2文"),
-    theme: str(),
+    theme: str("テーマの名前（6字以内の名詞）"),
     clues: arr(obj({ note: int(), kind: oneOf(CLUE_KINDS) })),
   }),
   check(json) {
     const j = json as NameConvOut;
     if (!j || typeof j.title !== "string" || typeof j.summary !== "string" || typeof j.theme !== "string" || !Array.isArray(j.clues))
       throw new Error("bad");
-    return { ...j, title: short(j.title, 30), summary: short(j.summary, 160), theme: themeName(j.theme) };
+    return { ...j, title: short(j.title, 30), summary: short(j.summary, 160), theme: themeName(j.theme) || OTHER };
   },
   mock(i) {
     const q = firstQuestion(i.text);
@@ -161,13 +168,13 @@ export interface SortThemesOut {
  */
 export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
   id: "sort-themes",
-  version: "sort-themes/2",
+  version: "sort-themes/3",
   effort: "low",
   maxTokens: 6000,
   system: [
     "ある人が AI に聞いたことやノートの題が、番号つきで並んでいます。話題の近いものどうしを、テーマに分けます。",
     "- すでにあるテーマに入るものは、その名前をそのまま使う。",
-    "- 入るテーマがないものは、新しいテーマを作る。テーマ名は6字以内の名詞にし、話題の広さは、日経株価・仕事・運動・家事くらいにそろえる。",
+    `- 入るテーマがないものは、新しいテーマを作る。テーマ名は、${NEW_THEME}。`,
     "- テーマは増やしすぎない。話題が違うものを、同じテーマに入れない。",
     "- すべての番号を、どれか1つのテーマにだけ入れる。",
   ].join("\n"),
@@ -183,7 +190,7 @@ export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
       "分けるもの:",
       ...i.items.map((it) => `${it.n}. ${short(it.text, 60)}`),
     ].join("\n"),
-  schema: obj({ groups: arr(obj({ theme: str("6字以内"), items: arr(int()) })) }),
+  schema: obj({ groups: arr(obj({ theme: str("テーマの名前（6字以内の名詞）"), items: arr(int()) })) }),
   check(json) {
     const j = json as SortThemesOut;
     if (!j || !Array.isArray(j.groups)) throw new Error("bad");
