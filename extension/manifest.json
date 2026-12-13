@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "開いているAIとの会話を Wakeline の「AIに聞いたこと」に追加します。",
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://wakeline-ten.vercel.app/*"],
   "background": { "service_worker": "background.js" },
   "action": {
     "default_title": "Wakeline に送る（選んだ文だけでも送れます）",
