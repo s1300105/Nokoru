@@ -94,6 +94,14 @@ export const EN: Dict = {
   "まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。": "You have no project yet. Create one, or join through an invite link.",
   "このプロジェクトに入っていません。": "You are not a member of this project.",
 
+  /* ───── パスワードを決め直す ───── */
+  "メールを送る設定がまだありません。運営者に、パスワードを決め直すリンクを頼んでください。": "Email isn't set up here yet. Ask the person who runs this Wakeline for a link to set a new password.",
+  "このリンクは使えません（期限切れか使用済み）。新しいリンクを受け取ってください。": "This link can't be used (expired or already used). Get a new link.",
+  "Wakeline のパスワードの再設定": "Reset your Wakeline password",
+  "Wakeline のパスワードを決め直すためのリンクです。": "Use this link to set a new password for Wakeline.",
+  "このリンクは1時間使えます。使えるのは1回だけです。": "The link works for 1 hour and can be used once.",
+  "心当たりがなければ、このメールは無視してください。パスワードは変わりません。": "If you didn't ask for this, you can ignore this email. Your password won't change.",
+
   /* ───── 聞いたことの追加 ───── */
   "貼り付ける聞いたことが空です。": "The chat to paste is empty.",
   "送られた会話が空です。": "The chat that was sent is empty.",
@@ -223,6 +231,8 @@ export const EN: Dict = {
   "サーバーを起動できませんでした: {0}": "Could not start the server: {0}",
   "mock（API を呼びません）": "mock (no API calls)",
   "  埋め込み: {0}": "  Embedding: {0}",
+  "  メール: 送れます（パスワードを決め直すリンク）": "  Email: ready (links to set a new password)",
+  "  メール: 設定なし（パスワードを忘れた人には、npm run reset-link でリンクを出します）": "  Email: not set up (for a forgotten password, issue a link with npm run reset-link)",
   "  埋め込みモデルを読み込んでいます（初回だけ約 130MB を取ってきます）…": "  Loading the embedding model (the first run downloads about 130 MB)…",
   "  埋め込みモデルを読み込めませんでした（{0}）。簡易版で続けます。": "  Could not load the embedding model ({0}). Continuing with the simple one.",
   "  埋め込みの方式が変わったので（{0} → {1}）、埋め込み直しています…": "  The embedding method changed ({0} → {1}); embedding again…",

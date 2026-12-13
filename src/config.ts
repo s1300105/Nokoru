@@ -44,6 +44,16 @@ export const config = {
   get modelDir() {
     return process.env.MODEL_DIR ?? path.join(ROOT, "data", "models");
   },
+  /**
+   * メールや手渡しのリンクに書く、この Wakeline の URL（末尾の / なし）。
+   * 送られてきた Host からは作らない（にせの Host で、リンクの行き先を変えられないように）。
+   * APP_URL → なければ Vercel が入れる本番のドメイン（VERCEL_PROJECT_PRODUCTION_URL。https:// は付いていない）→ なければ手元
+   */
+  get appUrl() {
+    const own = process.env.APP_URL?.trim();
+    const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    return (own || (vercel ? `https://${vercel}` : `http://localhost:${this.port}`)).replace(/\/+$/, "");
+  },
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

@@ -8,6 +8,7 @@ import { t } from "./i18n.js";
 /**
  * ログイン：メールとパスワード。プロジェクトには招待リンクで入る。
  *   - パスワードは scrypt でハッシュにして置く（N=2^17, r=8, p=1。OWASP の Password Storage Cheat Sheet の最小値）
+ *   - パスワードを忘れたときは、1回だけ使えるリンクで決め直す（メールで送る。メールの設定がなければ、運営者が手渡す）
  *   - ログインの印はクッキー（httpOnly・SameSite=Lax）。データには印のハッシュだけを置く
  *   - ブラウザの拡張は「拡張の鍵」で送る（Authorization: Bearer）
  * データはプロジェクトの一覧と同じファイル（group.openProjectsDb）に置く。
@@ -123,6 +124,71 @@ export async function login(p: GDB, input: { email?: unknown; password?: unknown
   fails.delete(email);
   const { pass_hash: _, ...user } = row;
   return user;
+}
+
+/* ───────── パスワードを決め直す ───────── */
+
+/** メールで送るリンクは1時間、運営者が手渡すリンクは24時間使える */
+const RESET_MAIL_MIN = 60;
+const RESET_HAND_MIN = 24 * 60;
+/** 同じ人に送る再設定のメールは、1時間に3通まで */
+const RESET_MAILS_PER_HOUR = 3;
+
+const badReset = () => new UserError(t("このリンクは使えません（期限切れか使用済み）。新しいリンクを受け取ってください。"));
+
+/** 決め直すリンクの印を作る（データにはハッシュだけ置く）。期限の切れた印は、ついでに消す */
+async function newReset(p: GDB, userId: number, minutes: number): Promise<string> {
+  const tk = token();
+  const now = Date.now();
+  await p.prepare("DELETE FROM resets WHERE expires <= ?").run(new Date(now).toISOString());
+  await p.prepare("INSERT INTO resets(token_hash, user_id, expires, created_at) VALUES (?, ?, ?, ?)").run(sha(tk), userId, new Date(now + minutes * 60_000).toISOString(), new Date(now).toISOString());
+  return tk;
+}
+
+/**
+ * 「パスワードを忘れたとき」：登録されているアドレスなら、メールで送るリンクの印を返す。
+ * 登録されていないとき・送りすぎのときは null（呼ぶ側は、どちらでも同じ返事をする）
+ */
+export async function forgot(p: GDB, input: unknown): Promise<{ email: string; token: string } | null> {
+  const email = cleanEmail(input);
+  return p.tx(async () => {
+    // その人の行を押さえてから数える（同時に何度も送られても、数え漏らさない）
+    const u = (await p.prepare("SELECT id FROM users WHERE email = ? FOR UPDATE").get(email)) as { id: number } | undefined;
+    if (!u) return null;
+    const since = new Date(Date.now() - 60 * 60_000).toISOString();
+    const { n } = (await p.prepare("SELECT COUNT(*) AS n FROM resets WHERE user_id = ? AND created_at > ?").get(u.id, since)) as { n: number };
+    return n >= RESET_MAILS_PER_HOUR ? null : { email, token: await newReset(p, u.id, RESET_MAIL_MIN) };
+  });
+}
+
+/** 運営者が手渡すリンクの印（scripts/reset-link.ts）。登録されていないアドレスなら null */
+export async function resetByHand(p: GDB, input: unknown): Promise<string | null> {
+  const u = (await p.prepare("SELECT id FROM users WHERE email = ?").get(String(input ?? "").trim().toLowerCase())) as { id: number } | undefined;
+  return u ? newReset(p, u.id, RESET_HAND_MIN) : null;
+}
+
+/** リンクの印が使えるか。使えるなら、その人（画面に、誰のパスワードかを出す） */
+export async function resetOwner(p: GDB, tk: unknown): Promise<{ id: number; email: string }> {
+  const r = (await p.prepare("SELECT u.id, u.email FROM resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND r.expires > ?").get(sha(String(tk ?? "")), nowIso())) as { id: number; email: string } | undefined;
+  if (!r) throw badReset();
+  return r;
+}
+
+/** 新しいパスワードにする。印は1回で使えなくなり、その人のログインはすべて切れる（拡張の鍵はそのまま） */
+export async function resetPassword(p: GDB, input: { token?: unknown; password?: unknown }): Promise<void> {
+  // 先に印を確かめる（使えない印には、パスワードの注意を返さない・重い計算もしない）
+  const owner = await resetOwner(p, input.token);
+  const hash = await hashPassword(cleanPassword(input.password));
+  await p.tx(async () => {
+    // 印を消せた1回だけが通る（同時に2回送られても、1回だけ）
+    const used = await p.prepare("DELETE FROM resets WHERE token_hash = ? AND expires > ?").run(sha(String(input.token ?? "")), nowIso());
+    if (!used.changes) throw badReset();
+    await p.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(hash, owner.id);
+    await p.prepare("DELETE FROM sessions WHERE user_id = ?").run(owner.id);
+    await p.prepare("DELETE FROM resets WHERE user_id = ?").run(owner.id);
+  });
+  // 間違いが続いて止まっていても、すぐログインできるように
+  fails.delete(owner.email);
 }
 
 /* ───────── ログインの印（セッション） ───────── */

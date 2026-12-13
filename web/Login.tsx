@@ -10,26 +10,35 @@ const copy = (text: string) =>
     .then(() => toast(t("コピーしました")))
     .catch(() => toast(t("コピーできませんでした")));
 
-/** ログイン・新しく登録（ログインしていないときは、この画面だけ） */
+/** ログイン・新しく登録・パスワードを忘れたとき（ログインしていないときは、この画面だけ） */
 export function Login() {
-  const [mode, setMode] = useState<"in" | "new">("in");
+  const [mode, setMode] = useState<"in" | "new" | "forgot">("in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // パスワードを忘れたとき：リンクを送った（ことにした）アドレス
+  const [sentTo, setSentTo] = useState("");
   // 招待リンク（#/join/<印>）から来た人。ログインか登録のあと、「入る」の画面が出る
   const join = location.hash.startsWith("#/join/");
-  // ログインと登録を切り替えたら、前のエラーは消す
-  const pick = (m: "in" | "new") => {
+  // 切り替えたら、前のエラーは消す
+  const pick = (m: "in" | "new" | "forgot") => {
     setMode(m);
     setErr("");
+    setSentTo("");
   };
   const send = async (e: Event) => {
     e.preventDefault();
     setErr("");
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        await api.post("/api/auth/forgot", { email });
+        setSentTo(email.trim());
+        setBusy(false);
+        return;
+      }
       const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass });
       localStorage.setItem("member", r.member);
       location.reload();
@@ -38,15 +47,54 @@ export function Login() {
       setBusy(false);
     }
   };
+  const mail = (
+    <label class="shr-l">
+      <span>{t("メール")}</span>
+      <input type="email" value={email} maxLength={200} autoComplete="email" required onInput={(e) => setEmail(e.currentTarget.value)} />
+    </label>
+  );
+  const error = err && (
+    <p class="err" role="alert">
+      {err}
+    </p>
+  );
+  if (mode === "forgot")
+    return (
+      <div class="login">
+        <form class="login-b" onSubmit={send}>
+          <Brand />
+          <h1 class="login-h">{t("パスワードを忘れたとき")}</h1>
+          {!ME.mail ? (
+            <p class="sub">{t("運営者に連絡して、パスワードを決め直すリンクをもらってください")}</p>
+          ) : sentTo ? (
+            <p class="sub" role="status">
+              {t("{0} が登録されていれば、リンクを送りました。届かないときは、迷惑メールとアドレスを確かめてください", sentTo)}
+            </p>
+          ) : (
+            <>
+              <p class="sub">{t("パスワードを決め直すリンクを、メールで送ります")}</p>
+              {mail}
+              {error}
+              {busy ? (
+                <Busy text={t("送っています")} />
+              ) : (
+                <button class="btn pri" type="submit">
+                  {t("リンクを送る")}
+                </button>
+              )}
+            </>
+          )}
+          <button class="login-f" type="button" onClick={() => pick("in")}>
+            {t("ログインに戻る")}
+          </button>
+          <LangSwitch />
+        </form>
+      </div>
+    );
   return (
     <div class="login">
       <form class="login-b" onSubmit={send}>
-        <div class="ws">
-          <span class="logo" aria-hidden="true">
-            W
-          </span>
-          <span>Wakeline</span>
-        </div>
+        <Brand />
         {join && <p class="sub">{t("招待されたプロジェクトに入るには、ログインか登録をしてください")}</p>}
         <div class="sg login-t" role="tablist" aria-label={t("ログインか登録か")}>
           <button type="button" role="tab" aria-selected={mode === "in"} aria-pressed={mode === "in"} onClick={() => pick("in")}>
@@ -62,10 +110,7 @@ export function Login() {
             <input type="text" value={name} maxLength={30} autoComplete="name" required onInput={(e) => setName(e.currentTarget.value)} />
           </label>
         )}
-        <label class="shr-l">
-          <span>{t("メール")}</span>
-          <input type="email" value={email} maxLength={200} autoComplete="email" required onInput={(e) => setEmail(e.currentTarget.value)} />
-        </label>
+        {mail}
         <label class="shr-l">
           <span>{mode === "new" ? t("パスワード（8文字以上）") : t("パスワード")}</span>
           <input
@@ -78,11 +123,7 @@ export function Login() {
             onInput={(e) => setPass(e.currentTarget.value)}
           />
         </label>
-        {err && (
-          <p class="err" role="alert">
-            {err}
-          </p>
-        )}
+        {error}
         {busy ? (
           <Busy text={mode === "in" ? t("ログインしています") : t("登録しています")} />
         ) : (
@@ -90,7 +131,113 @@ export function Login() {
             {mode === "in" ? t("ログイン") : t("登録")}
           </button>
         )}
+        {mode === "in" && (
+          <button class="login-f" type="button" onClick={() => pick("forgot")}>
+            {t("パスワードを忘れたとき")}
+          </button>
+        )}
         <LangSwitch />
+      </form>
+    </div>
+  );
+}
+
+const Brand = () => (
+  <div class="ws">
+    <span class="logo" aria-hidden="true">
+      W
+    </span>
+    <span>Wakeline</span>
+  </div>
+);
+
+/** パスワードを決め直すリンク（#/reset/<印>）を開いたとき：新しいパスワードを決める。ログインしていても、していなくても開ける */
+export function Reset({ token }: { token: string }) {
+  // 使えるリンクなら、その人のメールアドレス
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setEmail("");
+    setErr("");
+    // リンクの印は、URL ではなく本文で送る（サーバーの記録に残さない）
+    api
+      .post<{ email: string }>("/api/auth/reset/check", { token })
+      .then((r) => live && setEmail(r.email))
+      .catch((e: Error) => live && setErr(e.message));
+    return () => {
+      live = false;
+    };
+  }, [token]);
+  const send = async (e: Event) => {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      await api.post("/api/auth/reset", { token, password: pass });
+      // 使い終わったリンクを、アドレスの欄と履歴に残さない
+      history.replaceState(null, "", "#/");
+      setDone(true);
+    } catch (x) {
+      setErr((x as Error).message);
+    }
+    setBusy(false);
+  };
+  // ログインの画面へ（この人のログインは、すべて切れている）
+  const toLogin = () => {
+    location.hash = "/";
+    location.reload();
+  };
+  return (
+    <div class="login">
+      <form class="login-b" onSubmit={send}>
+        <Brand />
+        <h1 class="login-h">{t("新しいパスワード")}</h1>
+        {done ? (
+          <>
+            <p class="sub" role="status">
+              {t("パスワードを変えました。ログインしてください")}
+            </p>
+            <button class="btn pri" type="button" onClick={toLogin}>
+              {t("ログインへ")}
+            </button>
+          </>
+        ) : (
+          <>
+            {email && (
+              <>
+                {/* 誰のパスワードか。隠した欄は、パスワードを覚えるソフトが、どのアカウントのものかを分かるように */}
+                <p class="sub">{email}</p>
+                <input type="email" value={email} autoComplete="username" readOnly hidden />
+                <label class="shr-l">
+                  <span>{t("新しいパスワード（8文字以上）")}</span>
+                  <input type="password" value={pass} minLength={8} maxLength={200} autoComplete="new-password" required autoFocus onInput={(e) => setPass(e.currentTarget.value)} />
+                </label>
+              </>
+            )}
+            {!email && !err && <Busy text={t("リンクを確かめています")} />}
+            {err && (
+              <p class="err" role="alert">
+                {err}
+              </p>
+            )}
+            {email &&
+              (busy ? (
+                <Busy text={t("変えています")} />
+              ) : (
+                <button class="btn pri" type="submit">
+                  {t("パスワードを変える")}
+                </button>
+              ))}
+            <button class="login-f" type="button" onClick={toLogin}>
+              {ME.user ? t("やめる") : t("ログインに戻る")}
+            </button>
+          </>
+        )}
+        {!ME.user && <LangSwitch />}
       </form>
     </div>
   );

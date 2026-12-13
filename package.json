@@ -11,6 +11,7 @@
     "start": "tsx src/server.ts",
     "dev": "tsx watch --include \"web/**/*\" src/server.ts",
     "demo": "tsx scripts/demo.ts",
+    "reset-link": "tsx scripts/reset-link.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "build": "tsx scripts/build.ts"

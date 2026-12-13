@@ -313,7 +313,7 @@ export const GROUP: SchemaKind = {
 
 /** 全体のデータの形（スキーマ core）：プロジェクトの一覧・使う人・ログイン */
 export const CORE: SchemaKind = {
-  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens"],
+  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets"],
   idTables: ["projects", "users"],
   migrations: [
     `
@@ -359,6 +359,15 @@ export const CORE: SchemaKind = {
   `,
     // その人が選んだ言語（en・ja）。画面が言語を送らないとき（ブラウザの拡張）に使う
     `ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en';`,
+    // パスワードを決め直すリンクの印（リンクの中身そのものは置かず、ハッシュだけ。使えるのは1回で、期限がある）
+    `
+  CREATE TABLE resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
   ],
 };
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
 import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
-import { Join, LangSwitch, Login, NoProject, Who } from "./Login";
+import { Join, LangSwitch, Login, NoProject, Reset, Who } from "./Login";
 import { Brief } from "./screens/Brief";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
@@ -185,6 +185,8 @@ function App() {
   // 途中のまとめて追加があれば、続きを進める
   useEffect(resumeImport, []);
 
+  // パスワードを決め直すリンクを、ログインしたまま開いたとき
+  if (at === "reset" && ME.auth) return <Reset token={route.path[1] ?? ""} />;
   if (at === "start")
     return (
       <div class="s-start">
@@ -262,6 +264,12 @@ function App() {
   );
 }
 
+/** ログインしていないとき：ログインの画面。パスワードを決め直すリンクを開いたときは、新しいパスワードの画面 */
+function Gate() {
+  const route = useRoute();
+  return route.path[0] === "reset" ? <Reset token={route.path[1] ?? ""} /> : <Login />;
+}
+
 // ログインして使うとき：ログインしていなければ、ログインの画面だけ
 void api
   .get<Me>("/api/auth/me")
@@ -276,7 +284,7 @@ void api
     }
     // この端末でまだ言語を選んでいなければ、その人が前に選んだ言語にする
     if (m.user && !CHOSEN && m.lang && m.lang !== LANG) return setLang(m.lang);
-    render(m.auth && !m.user ? <Login /> : <App />, document.getElementById("app")!);
+    render(m.auth && !m.user ? <Gate /> : <App />, document.getElementById("app")!);
   });
 // スマホにインストールして「共有」から受け取れるように（中身はためない）
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

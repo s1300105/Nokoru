@@ -23,6 +23,7 @@ import { pickLang, withLang } from "./lang.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
 import { createLlm, LlmError, type Llm } from "./llm/index.js";
 import { logEvent, saveFeedback } from "./log.js";
+import { mailerFromEnv, resetMail, type Mailer } from "./mail.js";
 import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
 import { cleanLink, createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type Link, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
@@ -40,6 +41,8 @@ export interface AppDeps {
   today?: () => string;
   /** ログインして使う。false なら、画面が送るメンバー（A・B・C さん）で使う（試しのデータ・試験） */
   auth?: boolean;
+  /** メールの送り方（パスワードを決め直すリンクを送る）。なければ送らず、画面は運営者に頼むよう案内する */
+  mailer?: Mailer | null;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
@@ -67,6 +70,7 @@ export async function createApp(deps: AppDeps) {
   const day = deps.today ?? today;
 
   const authOn = deps.auth === true;
+  const mailer = deps.mailer ?? null;
   // メンバーごとの個人のデータ。ログインしていればその人の、していなければ画面が送る x-member（A・B・C さん）の
   const opened = new Map<string, DB>();
   const personal = (m: string) => {
@@ -156,7 +160,7 @@ export async function createApp(deps: AppDeps) {
   };
   app.get("/api/auth/me", async (_req, res) => {
     const u = als.getStore()?.user ?? null;
-    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false, lang: u?.lang ?? null });
+    res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false, lang: u?.lang ?? null, mail: !!mailer });
   });
   app.post("/api/auth/register", async (req, res) => {
     needAuth();
@@ -179,6 +183,27 @@ export async function createApp(deps: AppDeps) {
     needAuth();
     await auth.endSession(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
     res.clearCookie(auth.COOKIE, { httpOnly: true, sameSite: "lax", secure: req.secure, path: "/" });
+    res.json({ ok: true });
+  });
+  // パスワードを忘れたとき：決め直すリンクをメールで送る。登録されていないアドレスでも、同じ返事をする
+  // （登録の画面は「登録されています」と答えるので、登録があるかどうかまでは隠していない。返事にかかる時間はそろえていない）
+  app.post("/api/auth/forgot", async (req, res) => {
+    needAuth();
+    if (!mailer) throw new UserError(t("メールを送る設定がまだありません。運営者に、パスワードを決め直すリンクを頼んでください。"));
+    const r = await auth.forgot(pdb, req.body?.email);
+    // 送れなかったときも、返事は変えない（理由は記録に残す）
+    if (r) await mailer(resetMail(r.email, r.token)).catch((e: unknown) => console.error(`[mail] ${e instanceof Error ? e.message : String(e)}`));
+    res.json({ ok: true });
+  });
+  // リンクを開いたとき：使えるリンクか（リンクの印は、URL ではなく本文で受け取る）
+  app.post("/api/auth/reset/check", async (req, res) => {
+    needAuth();
+    res.json({ email: (await auth.resetOwner(pdb, req.body?.token)).email });
+  });
+  // 新しいパスワードにする（ログインはさせない。新しいパスワードで、ふつうにログインしてもらう）
+  app.post("/api/auth/reset", async (req, res) => {
+    needAuth();
+    await auth.resetPassword(pdb, req.body ?? {});
     res.json({ ok: true });
   });
   // ブラウザの拡張の鍵を作る（作り直すと前の鍵は使えない）
@@ -617,6 +642,7 @@ export async function createApp(deps: AppDeps) {
 /**
  * Vercel は、この既定の書き出し（Express）を呼ぶ。準備（データベース・鍵）は最初のリクエストで一度だけ行う。
  * 環境変数：DATABASE_URL（Supabase の Postgres）・WAKELINE_DATA_KEY（本文の暗号化の鍵）・ANTHROPIC_API_KEY
+ * パスワードを決め直すメールを送るなら、RESEND_API_KEY と MAIL_FROM も（なければ送らない）
  */
 let booted: Promise<express.Express> | null = null;
 async function boot(): Promise<express.Express> {
@@ -624,7 +650,7 @@ async function boot(): Promise<express.Express> {
   if (!process.env.WAKELINE_DATA_KEY?.trim()) throw new Error(t("WAKELINE_DATA_KEY が設定されていません。"));
   ensureDataKey();
   await prepareEmbedder();
-  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: process.env.AUTH !== "off" });
+  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: process.env.AUTH !== "off", mailer: mailerFromEnv() });
 }
 const vercel = express();
 vercel.disable("x-powered-by");
@@ -659,7 +685,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   for (const m of members) await syncEmbeddings(personalDb(backend, m), m === members[0] ? undefined : () => {});
   const llm = createLlm();
   // ログインして使う。AUTH=off なら、ログインせずに1人で使う（前と同じ）
-  const app = await createApp({ backend, llm, auth: authOn });
+  const mailer = mailerFromEnv();
+  const app = await createApp({ backend, llm, auth: authOn, mailer });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {
@@ -673,5 +700,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(`Wakeline: http://localhost:${config.port}`);
     console.log(`  AI: ${llm.mode === "mock" ? t("mock（API を呼びません）") : config.model}`);
     console.log(t("  埋め込み: {0}", embedder().name));
+    if (authOn) console.log(mailer ? t("  メール: 送れます（パスワードを決め直すリンク）") : t("  メール: 設定なし（パスワードを忘れた人には、npm run reset-link でリンクを出します）"));
   });
 }

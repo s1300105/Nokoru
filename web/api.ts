@@ -17,9 +17,11 @@ export interface Me {
   extKey: boolean;
   /** その人が前に選んだ言語（ログインしていないときは null） */
   lang: Lang | null;
+  /** パスワードを決め直すリンクを、メールで送れるか（送れなければ、運営者に頼んでもらう） */
+  mail: boolean;
 }
 /** 起動したときに読んだ、ログインしている人 */
-export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false, lang: null };
+export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extKey: false, lang: null, mail: false };
 export const setMe = (m: Me) => {
   ME = m;
 };

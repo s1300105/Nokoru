@@ -1,14 +1,20 @@
+import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkPassword, hashPassword, readCookie } from "../src/auth.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { checkPassword, hashPassword, readCookie, resetByHand } from "../src/auth.js";
+import { coreDb } from "../src/db.js";
 import * as group from "../src/group.js";
+import { mailerFromEnv, resendMailer, type Mail } from "../src/mail.js";
 import { createApp } from "../src/server.js";
 import { setup } from "./helpers.js";
 
 let server: Server;
 let base = "";
 let ctx: Awaited<ReturnType<typeof setup>>;
+/** 送ったことにしたメール（試験では、実際には送らない） */
+const sent: Mail[] = [];
+let mailDown = false;
 
 /** ブラウザ1つ分（クッキーを覚える） */
 function browser() {
@@ -28,7 +34,11 @@ function browser() {
 
 beforeAll(async () => {
   ctx = await setup();
-  const app = await createApp({ backend: ctx.backend, llm: ctx.llm, today: () => ctx.today, auth: true });
+  const mailer = async (m: Mail) => {
+    if (mailDown) throw new Error("503 application_error");
+    sent.push(m);
+  };
+  const app = await createApp({ backend: ctx.backend, llm: ctx.llm, today: () => ctx.today, auth: true, mailer });
   await new Promise<void>((ok) => {
     server = app.listen(0, "127.0.0.1", () => ok());
   });
@@ -150,5 +160,172 @@ describe("ログイン", () => {
     // 作り直すと、前の鍵は使えない
     await b.call("POST", "/api/ext-key");
     expect((await ext.call("POST", "/api/convs/capture", { text: "x" }, auth)).status).toBe(401);
+  });
+});
+
+describe("パスワードを決め直す", () => {
+  const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+  /** メールの中のリンクの印 */
+  const tokenIn = (m: Mail) => /#\/reset\/([\w-]{40,})/.exec(m.text)![1]!;
+  const MORI = "mori@example.com";
+
+  beforeAll(() => {
+    process.env.APP_URL = "https://wakeline.example/";
+  });
+  afterAll(() => {
+    delete process.env.APP_URL;
+  });
+
+  it("メールで届くリンクで、新しいパスワードにできる。リンクは1回だけ使え、ログインはすべて切れる", async () => {
+    const b = browser();
+    await b.call("POST", "/api/auth/register", { name: "森", email: MORI, password: "password-old" });
+    expect((await b.call("GET", "/api/auth/me")).json.mail).toBe(true);
+    // 別の端末でもログインしている
+    const other = browser();
+    await other.call("POST", "/api/auth/login", { email: MORI, password: "password-old" });
+
+    // 登録されていないアドレスでも、同じ返事をする（メールは送らない）。アドレスの形がおかしいときだけ断る
+    const anon = browser();
+    expect((await anon.call("POST", "/api/auth/forgot", { email: "nobody@example.com" })).json).toEqual({ ok: true });
+    expect(sent).toHaveLength(0);
+    expect((await anon.call("POST", "/api/auth/forgot", { email: "nope" })).status).toBe(400);
+
+    expect((await anon.call("POST", "/api/auth/forgot", { email: " Mori@Example.com " })).json).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    const m = sent[0]!;
+    expect(m.to).toBe(MORI);
+    expect(m.subject).toBe("Wakeline のパスワードの再設定");
+    // リンクの頭は、設定した URL（送られてきた Host からは作らない）
+    expect(m.text).toMatch(/\nhttps:\/\/wakeline\.example\/#\/reset\/[\w-]{43}\n/);
+    expect(m.html).toContain('<a href="https://wakeline.example/#/reset/');
+    const token = tokenIn(m);
+    // データには、リンクの印そのものではなくハッシュだけを置く
+    const rows = await coreDb(ctx.backend).prepare("SELECT token_hash FROM resets").all<{ token_hash: string }>();
+    expect(rows.map((r) => r.token_hash)).toEqual([sha(token)]);
+
+    expect((await anon.call("POST", "/api/auth/reset/check", { token })).json).toEqual({ email: MORI });
+    expect((await anon.call("POST", "/api/auth/reset/check", { token: `${token}x` })).json.error).toMatch(/使えません/);
+    expect((await anon.call("POST", "/api/auth/reset/check", {})).json.error).toMatch(/使えません/);
+    // 短いパスワードは断る（リンクは、まだ使える）
+    expect((await anon.call("POST", "/api/auth/reset", { token, password: "short" })).json.error).toMatch(/8文字/);
+    const done = await anon.call("POST", "/api/auth/reset", { token, password: "password-new" });
+    expect(done.json).toEqual({ ok: true });
+    // ログインはさせない（新しいパスワードで、ふつうにログインしてもらう）
+    expect(done.setCookie).toBe("");
+    expect((await anon.call("GET", "/api/state")).status).toBe(401);
+    // ログインしていた端末は、すべて切れる
+    expect((await b.call("GET", "/api/state")).status).toBe(401);
+    expect((await other.call("GET", "/api/state")).status).toBe(401);
+    expect((await b.call("POST", "/api/auth/login", { email: MORI, password: "password-old" })).json.error).toMatch(/違います/);
+    expect((await b.call("POST", "/api/auth/login", { email: MORI, password: "password-new" })).status).toBe(200);
+    // 同じリンクは、2回は使えない
+    expect((await anon.call("POST", "/api/auth/reset", { token, password: "password-3rd" })).json.error).toMatch(/使えません/);
+    expect((await anon.call("POST", "/api/auth/reset/check", { token })).json.error).toMatch(/使えません/);
+    expect((await b.call("GET", "/api/state")).status).toBe(200);
+  });
+
+  it("メールは画面の言語で書く。同じ人には1時間に3通まで。決め直すと、ほかのリンクも使えなくなる", async () => {
+    sent.length = 0;
+    const anon = browser();
+    await anon.call("POST", "/api/auth/forgot", { email: MORI }, { "x-lang": "en" });
+    expect(sent[0]!.subject).toBe("Reset your Wakeline password");
+    expect(sent[0]!.text).toContain("The link works for 1 hour and can be used once.");
+    // 同時にいくつ送られても、3通まで（返事はどれも同じ）
+    const more = await Promise.all([1, 2, 3, 4, 5].map(() => anon.call("POST", "/api/auth/forgot", { email: MORI })));
+    expect(more.map((r) => r.json)).toEqual(more.map(() => ({ ok: true })));
+    expect(sent).toHaveLength(3);
+    expect(sent[1]!.subject).toBe("Wakeline のパスワードの再設定");
+
+    // 同じリンクで同時に2回送られても、通るのは1回だけ
+    const [t1, t2] = [tokenIn(sent[0]!), tokenIn(sent[1]!)];
+    const both = await Promise.all(["password-aaa", "password-bbb"].map((password) => browser().call("POST", "/api/auth/reset", { token: t2, password })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    const won = both[0]!.status === 200 ? "password-aaa" : "password-bbb";
+    expect((await browser().call("POST", "/api/auth/login", { email: MORI, password: won })).status).toBe(200);
+    // 残っていたほかのリンクも使えない
+    expect((await anon.call("POST", "/api/auth/reset/check", { token: t1 })).json.error).toMatch(/使えません/);
+    // 決め直したあとは、また送れる
+    await anon.call("POST", "/api/auth/forgot", { email: MORI });
+    expect(sent).toHaveLength(4);
+  });
+
+  it("メールを送れなかったときも、返事は変えない", async () => {
+    sent.length = 0;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mailDown = true;
+    try {
+      const r = await browser().call("POST", "/api/auth/forgot", { email: MORI });
+      expect(r.status).toBe(200);
+      expect(r.json).toEqual({ ok: true });
+      expect(sent).toHaveLength(0);
+      expect(log.mock.calls.map((c) => String(c[0]))).toEqual(["[mail] 503 application_error"]);
+    } finally {
+      mailDown = false;
+      log.mockRestore();
+    }
+  });
+
+  it("期限が切れたリンクは使えない。運営者が手渡すリンクは24時間。間違いが続いて止まっていても、決め直せばログインできる", async () => {
+    const pdb = coreDb(ctx.backend);
+    const b = browser();
+    for (let i = 0; i < 5; i++) await b.call("POST", "/api/auth/login", { email: MORI, password: "nope-nope" });
+    expect((await b.call("POST", "/api/auth/login", { email: MORI, password: "nope-nope" })).json.error).toMatch(/10分/);
+
+    expect(await resetByHand(pdb, "nobody@example.com")).toBeNull();
+    const old = (await resetByHand(pdb, MORI))!;
+    const row = (await pdb.prepare("SELECT expires FROM resets WHERE token_hash = ?").get<{ expires: string }>(sha(old)))!;
+    const hours = (Date.parse(row.expires) - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(23.9);
+    expect(hours).toBeLessThanOrEqual(24);
+    // 期限を過ぎたことにする
+    await pdb.prepare("UPDATE resets SET expires = ? WHERE token_hash = ?").run(new Date(Date.now() - 1000).toISOString(), sha(old));
+    expect((await b.call("POST", "/api/auth/reset/check", { token: old })).json.error).toMatch(/使えません/);
+    expect((await b.call("POST", "/api/auth/reset", { token: old, password: "password-5th" })).json.error).toMatch(/使えません/);
+
+    const token = (await resetByHand(pdb, " Mori@example.com"))!;
+    expect((await b.call("POST", "/api/auth/reset", { token, password: "password-5th" })).status).toBe(200);
+    expect((await b.call("POST", "/api/auth/login", { email: MORI, password: "password-5th" })).status).toBe(200);
+  });
+
+  it("メールの設定がなければ、送らずに、運営者に頼むよう返す", async () => {
+    const app = await createApp({ backend: ctx.backend, llm: ctx.llm, today: () => ctx.today, auth: true });
+    const s = await new Promise<Server>((ok) => {
+      const x = app.listen(0, "127.0.0.1", () => ok(x));
+    });
+    try {
+      const u = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+      expect(((await (await fetch(`${u}/api/auth/me`)).json()) as { mail: boolean }).mail).toBe(false);
+      const r = await fetch(`${u}/api/auth/forgot`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: MORI }) });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error: string }).error).toMatch(/運営者/);
+    } finally {
+      s.close();
+    }
+  });
+
+  it("メールを送る API（Resend）の呼び方", async () => {
+    const from = "Wakeline <no-reply@mail.example.com>";
+    expect(mailerFromEnv({})).toBeNull();
+    expect(mailerFromEnv({ RESEND_API_KEY: "re_test" })).toBeNull();
+    expect(mailerFromEnv({ MAIL_FROM: from })).toBeNull();
+    expect(mailerFromEnv({ RESEND_API_KEY: "re_test", MAIL_FROM: from })).toBeTypeOf("function");
+
+    const calls: { url: string; init: RequestInit }[] = [];
+    let reply = () => new Response(JSON.stringify({ id: "49a3999c" }), { status: 200 });
+    const fake = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return reply();
+    }) as typeof fetch;
+    const send = resendMailer("re_test", from, fake);
+    await send({ to: "a@example.com", subject: "件名", text: "本文", html: "<p>本文</p>" });
+    expect(calls[0]!.url).toBe("https://api.resend.com/emails");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(calls[0]!.init.headers).toEqual({ Authorization: "Bearer re_test", "Content-Type": "application/json", "User-Agent": "wakeline" });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ from, to: ["a@example.com"], subject: "件名", text: "本文", html: "<p>本文</p>" });
+    // 断られたら、理由つきで失敗にする
+    reply = () => new Response(JSON.stringify({ statusCode: 403, name: "validation_error", message: "The example.com domain is not verified." }), { status: 403 });
+    await expect(send({ to: "a@example.com", subject: "s", text: "t", html: "" })).rejects.toThrow("403 validation_error The example.com domain is not verified.");
+    reply = () => new Response("oops", { status: 502 });
+    await expect(send({ to: "a@example.com", subject: "s", text: "t", html: "" })).rejects.toThrow("502");
   });
 });

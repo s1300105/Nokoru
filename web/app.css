@@ -359,13 +359,16 @@ a.shd:hover{background:#ECE7DC}
 .login{min-height:100vh;display:grid;place-items:center;padding:16px;box-sizing:border-box;background:#F6F3EC}
 .login-b{display:flex;flex-direction:column;gap:12px;width:min(360px,100%);padding:22px 20px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;box-sizing:border-box}
 .login-b .ws{margin:0 0 4px;padding:0}
-.login-b .sub{margin:0}
+.login-b .sub{margin:0;overflow-wrap:anywhere}
 .login-b input{min-height:40px;padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FFF;font:inherit;font-size:15px}
 .login-b .btn.pri{min-height:40px;justify-content:center}
 .login-t{display:flex;gap:2px;padding:3px;border-radius:999px;background:#EFEBE2}
 .login-t button{flex:1;min-height:32px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:14px;color:#5E594F;cursor:pointer}
 .login-t button[aria-pressed=true]{background:#26231E;color:#F6F3EC}
 .login-b .err{margin:0}
+.login-h{margin:0;font-size:16px;font-weight:700;color:#26231E}
+.login-f{align-self:center;min-height:32px;padding:0 8px;border:0;background:transparent;font:inherit;font-size:13px;color:#5E594F;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.login-f:hover{color:#26231E}
 /* 招待リンク・拡張の鍵 */
 .dlg.inv .inv-l,.dlg.ext .ext-k input{width:100%;min-height:36px;padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FFF;font:inherit;font-size:13px;box-sizing:border-box}
 .dlg.inv .sub,.dlg.inv .inv-m{margin:0}
