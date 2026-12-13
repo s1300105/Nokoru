@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, md, MEMBER, track } from "../api";
 import { Importer } from "../Importer";
+import { onImportEnd } from "../importRun";
 import { SharedMark, useMyShares } from "../Mine";
 import { ShareButton } from "../Share";
 import { go, type Route } from "../route";
@@ -58,6 +59,8 @@ export function Inbox({ route }: { route: Route }) {
   };
   useEffect(() => {
     void load();
+    // まとめて追加が終わったら、増えた分を出す
+    return onImportEnd(() => void load());
   }, []);
 
   const importPaste = async (text: string) => {

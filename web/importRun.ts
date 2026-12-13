@@ -42,6 +42,8 @@ interface Watch {
 }
 /** 今、様子を聞き続けている追加 */
 let cur: Watch | null = null;
+/** 追加が終わった（止まった）ときに呼ぶもの。地図や一覧が、増えた分を読み直すのに使う */
+const ends = new Set<() => void>();
 
 async function tick(w: Watch): Promise<void> {
   w.timer = null;
@@ -60,6 +62,7 @@ async function tick(w: Watch): Promise<void> {
     return;
   }
   cur = null;
+  for (const f of ends) f();
   // 追加の画面を見ていないときに終わったら、知らせる（席を外していても気づけるよう、押すまで出しておく）
   if (w.subs.size) return;
   if (j.status === "done") toast(`追加が終わりました（${j.result?.placed ?? j.done} 件）`, () => go(`#/start?job=${w.id}&r`), "結果を見る", true);
@@ -80,6 +83,12 @@ export function watchImport(id: number, on: Sub["on"], err: Sub["err"]): () => v
   const s: Sub = { on, err };
   w.subs.add(s);
   return () => void w.subs.delete(s);
+}
+
+/** 追加が終わった（止まった）ときに f を呼ぶ。返すのは、やめる関数 */
+export function onImportEnd(f: () => void): () => void {
+  ends.add(f);
+  return () => void ends.delete(f);
 }
 
 /** 途中の追加の番号（なければ null） */

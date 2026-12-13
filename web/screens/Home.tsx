@@ -4,6 +4,7 @@ import { api, md, track, type MapData, type MapNode } from "../api";
 import { readConvFile, sendConvs } from "../convFile";
 import { REL, REL_OF_KIND } from "../kinds";
 import { Importer } from "../Importer";
+import { onImportEnd } from "../importRun";
 import { ExtGuide, FirstCard } from "../First";
 import { ForMe } from "../Mine";
 import { ProjectSwitch } from "../Projects";
@@ -195,7 +196,30 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       .get<{ running: number | null }>("/api/state")
       .then((s) => setRunning(s.running))
       .catch(() => {});
+    // まとめて追加が終わったら、「追加しています」の帯を消し、増えた点を出す
+    return onImportEnd(() => {
+      setRunning(null);
+      load().catch(() => {});
+    });
   }, []);
+
+  // はじめの1件のカードが出ているあいだ、上に出る知らせ（帯と、画面の上の知らせ）をカードに重ねない。
+  // 横に並ぶ広さならカードの右のまん中へ、狭ければカードの下へ（地図の左上からの位置）
+  const noteAt = !card ? null : size.w - card.w >= 420 ? { x: Math.round(card.w + (size.w - card.w) / 2), y: 24, w: size.w - card.w - 24 } : { x: Math.round(size.w / 2), y: card.h + 8, w: size.w - 32 };
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const names = ["--toast-left", "--toast-top", "--toast-max"];
+    const clear = () => names.forEach((n) => root.removeProperty(n));
+    const r = box.current?.getBoundingClientRect();
+    // 画面の上の知らせ（上から 24〜66px）がカードにかかるときだけ動かす（スマホでは、カードは上のメニューの下にある）
+    if (noteAt && r && r.top + 16 < 66) {
+      root.setProperty("--toast-left", `${Math.round(r.left + noteAt.x)}px`);
+      root.setProperty("--toast-top", `${Math.round(r.top + noteAt.y)}px`);
+      root.setProperty("--toast-max", `${Math.round(noteAt.w)}px`);
+    } else clear();
+    return clear;
+  }, [noteAt?.x, noteAt?.y, noteAt?.w]);
+  const barAt = noteAt ? `left:${noteAt.x}px;top:${noteAt.y}px;max-width:${Math.round(noteAt.w)}px` : undefined;
 
   // 地図の大きさ
   useEffect(() => {
@@ -1286,7 +1310,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         </div>
       )}
       {parFrom && (
-        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
+        <div class="bar2" role="status" style={barAt} onClick={(e) => e.stopPropagation()}>
           <span>親を選ぶ</span>
           <button
             class="btn q"
@@ -1302,7 +1326,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
         </div>
       )}
       {!parFrom && running && (
-        <div class="bar2" role="status" onClick={(e) => e.stopPropagation()}>
+        <div class="bar2" role="status" style={barAt} onClick={(e) => e.stopPropagation()}>
           <span>聞いたことを追加しています</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
             進み具合

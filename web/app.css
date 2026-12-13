@@ -18,7 +18,7 @@ html,body{margin:0}
 .rd .cs i{animation:rd 1s ease-in-out infinite}
 
 /* 知らせ（地図の UI案の黒い帯） */
-.toast{position:fixed;z-index:80;top:24px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:6px 8px 6px 16px;border-radius:999px;background:#26231E;color:#F6F3EC;font-size:14px;box-sizing:border-box}
+.toast{position:fixed;z-index:80;top:var(--toast-top,24px);left:var(--toast-left,50%);transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:min(calc(100vw - 32px),var(--toast-max,100vw));padding:6px 8px 6px 16px;border-radius:999px;background:#26231E;color:#F6F3EC;font-size:14px;box-sizing:border-box}
 .toast>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toast .btn.q{min-height:30px;color:#F6F3EC}
 .toast .btn.q:hover{background:rgba(246,243,236,.12);color:#F6F3EC}
