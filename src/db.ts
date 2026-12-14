@@ -313,7 +313,7 @@ export const GROUP: SchemaKind = {
 
 /** 全体のデータの形（スキーマ core）：プロジェクトの一覧・使う人・ログイン */
 export const CORE: SchemaKind = {
-  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets", "ai_usage"],
+  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets", "ai_usage", "activity"],
   idTables: ["projects", "users"],
   migrations: [
     `
@@ -378,6 +378,17 @@ export const CORE: SchemaKind = {
     n INTEGER NOT NULL DEFAULT 0,
     tokens_in BIGINT NOT NULL DEFAULT 0,
     tokens_out BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, who, kind)
+  );
+  `,
+    // 使われ方（1日・1人・種類ごとの回数）。who は users.member。運営者が合計だけを見る（src/stats.ts・npm run stats）。day は協定世界時（UTC）の日付
+    //   open＝その日に使った（1日に1回だけ書く）／add＝聞いたことを追加した／share＝グループに出した／asked＝出したときに「もう誰かが聞いています」が出た
+    `
+  CREATE TABLE activity (
+    day TEXT NOT NULL,
+    who TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    n INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, who, kind)
   );
   `,

@@ -199,6 +199,38 @@ npm run reset-link -- someone@example.com
 
 リンクの頭は `APP_URL` です（なければ、Vercel では本番のドメイン、手元では `http://localhost:ポート`）。送られてきた Host からは作りません。データベースには、リンクの中身ではなくハッシュだけを置きます。
 
+### 使われ方を見る
+
+ログインして使うときは、使われ方を記録します（`AUTH=off` では記録しません）。運営者は、次のコマンドで合計だけを見ます（人ごとの値は出しません）。英語で出すときは `npm run stats -- --en` です。
+
+```bash
+npm run stats
+```
+
+```
+使われ方（記録を始めた日: 2026-12-14）
+  登録した人数: 12
+  1件以上追加した人数: 9
+  グループに出した人数: 4
+  「もう誰かが聞いています」が出た回数: 3
+  登録から2週目に戻った人数: 2 / 5（登録から14日以上たった人のうち）
+```
+
+- 登録した人数は、これまでに登録した全員です。追加した人数・出した人数・「もう誰かが聞いています」の回数は、記録を始めた日からの数です（その前の分は数えません）。
+- 「2週目に戻った」は、登録した日を1日目として、8〜14日目のどこかで Wakeline を使ったことです。数えるのは、記録を始めたあとに登録し、登録から14日以上たった人だけです。日は協定世界時（UTC）で区切ります。
+- 「もう誰かが聞いています」は、グループに出したときに、ほかの人が出した近いものが出た回数です。
+- つなぐ先は `npm run reset-link` と同じです（`.env` の `DATABASE_URL`。なければ手元の PGlite で、Wakeline を止めてから実行します）。本番の数は、本番の `DATABASE_URL` を付けて実行します。
+- 記録は `core.activity` に、日・人（`core.users` の `member`）・種類ごとの回数で置きます。種類は `open`（その日に使った。1日に1回だけ書く）・`add`（新しく追加した。同じものは数えない）・`share`（グループに出した。出し直しも1回）・`asked`（「もう誰かが聞いています」が出た）です。集計の問い合わせで見るときの例です。
+
+```sql
+-- 日ごとの、使った人数・追加した数・出した数
+SELECT day,
+  COUNT(DISTINCT who) FILTER (WHERE kind = 'open') AS people,
+  SUM(n) FILTER (WHERE kind = 'add') AS adds,
+  SUM(n) FILTER (WHERE kind = 'share') AS shares
+FROM core.activity GROUP BY day ORDER BY day DESC LIMIT 14;
+```
+
 ### 聞いたことを追加する
 
 - **まとめて**：ChatGPT（設定 → データコントロール → データをエクスポート）や Claude（設定 → プライバシー → データをエクスポート）から届く ZIP を、そのまま「ファイルから」か地図に落とします（メニューの名前は変わることがあります）。
@@ -225,6 +257,7 @@ npm run reset-link -- someone@example.com
 - 削除：同じ画面で、聞いたことを 1 件ずつ・テーマごと・すべて（確認の言葉を入れたとき）消せます。最初からやり直すには、サーバーを止めて `data/pg` を消します。
 - 中の分け方：人ごとの個人のデータ（`m_<名前>`）、プロジェクトごとの出したものの写し（個人情報は伏せたあと、`p_<番号>`）、プロジェクトの一覧とログインの情報（`core`）を、Postgres の schema で分けています。
 - あとで振り返れるよう、画面の操作（どのボタンを押したか、AI の判定への反応、ご意見）を記録しています。書き出しに含まれます。
+- ログインして使うときは、`core` に、AI を使った回数（`ai_usage`）と使われ方（`activity`）を、日・人・種類ごとの数で残します（中身は残しません。上の「AI の利用の上限」「使われ方を見る」）。
 
 ## 設定（.env）
 
@@ -278,12 +311,14 @@ src/
   group.ts           グループ（プロジェクト・出す・近いもの・共有の棚・共有の地図）と、ログインなしのときのメンバー
   auth.ts            ログイン（メールとパスワード・ログインの印・招待リンク・拡張の鍵・パスワードを決め直すリンク）
   mail.ts            メールを送る（パスワードを決め直すリンク。Resend の API）
+  usage.ts stats.ts  AI の利用の上限と、使われ方の記録・合計
   extzip.ts          ブラウザの拡張を、ダウンロード用の zip にまとめる
 web/                 画面（Preact + TSX）。見た目は design.css（UI案「Nokoru UI案」の CSS をそのまま写したもの）と、アプリだけで要る app.css。画面の文の英語の訳は en.ts
 public/              index.html、アイコン、manifest.webmanifest と sw.js（スマホの「共有」の受け口）、試し用のエクスポートファイル（samples/chatgpt-export.json と、英語の chatgpt-export.en.json）
 extension/           ブラウザの拡張（AI の会話のページから送る）。文は _locales/（英語・日本語）
 scripts/demo.ts      試し用のデータを入れて起動する
 scripts/reset-link.ts 運営者用：パスワードを忘れた人に手渡すリンクを出す
+scripts/stats.ts     運営者用：使われ方の合計を出す（npm run stats）
 scripts/build.ts     Vercel 用に画面を組み立てる（public/app.js・app.css・fonts・拡張の zip）
 vercel.json          Vercel の設定
 scripts/make-sample.ts 試し用の聞いたこと（作り話）とエクスポートファイルを作る（日本語と英語の 2 つ。英語の中身は sample-en.ts）

@@ -13,6 +13,8 @@ export interface Ctx {
   db: DB;
   llm: Llm;
   today: string;
+  /** 新しく置けたとき（同じものだったときは呼ばない）。使われ方の記録に使う */
+  onSaved?: () => Promise<void>;
 }
 
 export interface ImportResult {
@@ -89,7 +91,7 @@ export async function importConv(
   const near = opts.themeId || byAi ? null : await nearestTheme(db, convEmb!);
 
   const now = nowIso();
-  return db.tx(async () => {
+  const r = await db.tx(async () => {
     const themeId = opts.themeId ?? (near && near.sim >= e.th.near ? near.id : await themeByName(db, out.theme, now));
     const pos = await placeIn(db, themeId, convEmb!);
     const id = Number(
@@ -121,6 +123,8 @@ export async function importConv(
     if (parent) (await db.prepare("UPDATE convs SET parent = ? WHERE id = ?").run(parent, id));
     return { status: "saved" as const, id, ref: ref("c", id), masked, hidden, warning };
   });
+  if (r.status === "saved") await ctx.onSaved?.();
+  return r;
 }
 
 export async function noteText(db: DB, noteId: number): Promise<string> {

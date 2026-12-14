@@ -30,6 +30,7 @@ import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
 import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
 import { isFull, limitsFromEnv, limitsLine, metered, type Limits } from "./usage.js";
+import { tracker } from "./stats.js";
 
 /** Vercel の上で動いているか */
 const ON_VERCEL = !!process.env.VERCEL;
@@ -101,6 +102,8 @@ export async function createApp(deps: AppDeps) {
   const me = () => als.getStore()?.member ?? "a";
   // AI の窓口。上限があるときは、呼ぶ前に今の人の回数を数える（src/usage.ts）
   const llm = deps.limits ? metered(deps.llm, pdb, deps.limits, me, deps.now) : deps.llm;
+  // 使われ方の記録（ログインして使うときだけ。src/stats.ts）
+  const act = authOn ? tracker(pdb, deps.now) : null;
   const cur = () => als.getStore()?.db ?? personal("a");
   // ルートの中の db は、今のメンバーの個人のデータ
   const db = new Proxy(personal("a"), {
@@ -110,7 +113,7 @@ export async function createApp(deps: AppDeps) {
       return typeof v === "function" ? v.bind(real) : v;
     },
   });
-  const ctx = (): Ctx => ({ db: cur(), llm, today: day() });
+  const ctx = (): Ctx => ({ db: cur(), llm, today: day(), onSaved: act ? () => act.mark(me(), "add") : undefined });
   const gctx = (project = als.getStore()?.project ?? projectOf(null)): group.GCtx => {
     if (!project) throw new UserError(t("まだプロジェクトがありません。プロジェクトを作るか、招待リンクから入ってください。"));
     return { g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal };
@@ -140,6 +143,7 @@ export async function createApp(deps: AppDeps) {
       const user = bearer && req.path === "/convs/capture" ? await auth.tokenUser(pdb, bearer) : await auth.sessionUser(pdb, auth.readCookie(req.get("cookie"), auth.COOKIE));
       await withLang(pickLang(sent, user?.lang), async () => {
         if (!user && !req.path.startsWith("/auth/")) return void res.status(401).json({ error: bearer ? t("拡張の鍵が違います。Wakeline で作り直してください。") : t("ログインしてください。") });
+        if (user && act) await act.open(user.member);
         const projects = await loadProjects(user);
         const names = user ? await auth.nameResolver(pdb) : () => undefined;
         group.names.run(names, () =>
@@ -542,7 +546,9 @@ export async function createApp(deps: AppDeps) {
     // チームのために書いたノートは、書き始めたときのプロジェクトに出す
     const tf = (await getNote(db, id))?.teamFor;
     const tp = tf ? group.projectOfTeamFor(tf) : 0;
-    res.json({ ...r, team: tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null });
+    const team = tp && myProjects().some((p) => p.id === tp) ? await group.shareTeamNote(gctx(tp), id) : null;
+    if (team?.shared) await act?.mark(me(), "share");
+    res.json({ ...r, team });
   });
   // ノートの画面を離れたとき：「書いて出す」などで作ったまま何も書いていなければ消す
   app.post("/api/notes/:id/leave", async (req, res) => void res.json({ dropped: await group.dropEmptyDraft(db, num(req.params.id)) }));
@@ -600,14 +606,16 @@ export async function createApp(deps: AppDeps) {
   app.get("/api/group/preview", async (req, res) =>
     void res.json(await group.previewShare(gctx(req.query.to ? projectOf(req.query.to) : undefined), kindOf(req.query.kind), num(req.query.id))),
   );
-  app.post("/api/group/share", async (req, res) =>
-    void res.json(
-      await group.share(gctx(req.body?.to ? projectOf(req.body.to) : undefined), kindOf(req.body?.kind), num(req.body?.id), {
-        memo: String(req.body?.memo ?? ""),
-        unsure: req.body?.unsure === true,
-      }),
-    ),
-  );
+  app.post("/api/group/share", async (req, res) => {
+    const r = await group.share(gctx(req.body?.to ? projectOf(req.body.to) : undefined), kindOf(req.body?.kind), num(req.body?.id), {
+      memo: String(req.body?.memo ?? ""),
+      unsure: req.body?.unsure === true,
+    });
+    await act?.mark(me(), "share");
+    // 画面に「もう誰かが聞いています」が出る
+    if (r.near.length) await act?.mark(me(), "asked");
+    res.json(r);
+  });
   app.get("/api/group/shelf", async (_req, res) => void res.json(await group.shelf(gctx())));
   app.get("/api/group/items/:id", async (req, res) => void res.json(await group.itemDetail(gctx(), num(req.params.id))));
   app.post("/api/group/items/:id/take", async (req, res) => void res.json(await group.take(gctx(), num(req.params.id), req.body?.on !== false)));

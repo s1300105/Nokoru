@@ -120,6 +120,17 @@ export const EN: Dict = {
     `Wakeline has reached today's overall limit for AI use. It works again in about ${pl(h, "hour")}.`,
   "{0} は 0 以上の整数で指定してください（今の値: {1}）。初めの値の {2} を使います。": "{0} must be a whole number of 0 or more (current value: {1}). Using the default, {2}.",
   "  AI の上限（1日）: 1人あたり 追加 {0}・テスト {1}・分析 {2} ／ 全体 {3}": "  AI limits (per day): per person: add {0}, quiz {1}, analysis {2} / everyone: {3}",
+
+  /* ───── 使われ方（npm run stats） ───── */
+  "使われ方（記録を始めた日: {0}）": "Usage (recording started: {0})",
+  "使われ方（まだ記録がありません）": "Usage (nothing recorded yet)",
+  "  登録した人数: {0}": "  People registered: {0}",
+  "  1件以上追加した人数: {0}": "  People who added at least one chat: {0}",
+  "  グループに出した人数: {0}": "  People who shared to a group: {0}",
+  "  「もう誰かが聞いています」が出た回数: {0}": "  Times \"Someone has already asked this\" was shown: {0}",
+  "  登録から2週目に戻った人数: {0} / {1}（登録から14日以上たった人のうち）": "  People who came back in their second week: {0} / {1} (of those who registered 14 or more days ago)",
+  "  登録から2週目に戻った人数: まだ数えられません（記録を始めてから14日たっていません）": "  People who came back in their second week: not countable yet (fewer than 14 days since recording started)",
+  "  追加した人数・出した人数は、記録を始めた日からの数です（日は協定世界時）。": "  Adding and sharing are counted from the day recording started (days are in UTC).",
   "相づち・お礼": "Fillers & thanks",
   "AIへの操作の指示": "Instructions to the AI",
   "コード・エラーの出力": "Code & error output",
