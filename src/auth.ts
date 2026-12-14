@@ -9,6 +9,7 @@ import { t } from "./i18n.js";
  * ログイン：メールとパスワード。プロジェクトには招待リンクで入る。
  *   - パスワードは scrypt でハッシュにして置く（N=2^17, r=8, p=1。OWASP の Password Storage Cheat Sheet の最小値）
  *   - パスワードを忘れたときは、1回だけ使えるリンクで決め直す（メールで送る。メールの設定がなければ、運営者が手渡す）
+ *   - メールの設定があれば、登録した人はメールで届いたリンクを開いて、アドレスを確かめてからログインする
  *   - ログインの印はクッキー（httpOnly・SameSite=Lax）。データには印のハッシュだけを置く
  *   - ブラウザの拡張は「拡張の鍵」で送る（Authorization: Bearer）
  * データはプロジェクトの一覧と同じファイル（group.openProjectsDb）に置く。
@@ -75,7 +76,7 @@ function cleanPassword(v: unknown) {
 const noUsers = async (p: GDB) => !(await p.prepare("SELECT 1 FROM users").get());
 
 /** 誰でも登録できる（プロジェクトに入るのは、登録のあと招待リンクの「入る」で） */
-export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }, lang: Lang): Promise<User> {
+export async function register(p: GDB, input: { email?: unknown; name?: unknown; password?: unknown }, lang: Lang, verified = true): Promise<User> {
   const email = cleanEmail(input.email);
   const name = String(input.name ?? "")
     .replace(/\s+/g, " ")
@@ -89,7 +90,7 @@ export async function register(p: GDB, input: { email?: unknown; name?: unknown;
   return p.tx(async () => {
     if ((await p.prepare("SELECT 1 FROM users WHERE email = ?").get(email))) throw new UserError(t("このメールアドレスは登録されています。ログインしてください。"));
     const first = await noUsers(p);
-    const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, lang, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, lang, nowIso())).lastInsertRowid);
+    const id = Number((await p.prepare("INSERT INTO users(email, name, pass_hash, member, lang, created_at, verified) VALUES (?, ?, ?, ?, ?, ?, ?)").run(email, name, hash, `new-${email}`, lang, nowIso(), verified ? 1 : 0)).lastInsertRowid);
     // 最初の人は、前からのデータ（A さん）と、まだ誰もいないプロジェクトを引き継ぐ
     const member = first ? "a" : `u${id}`;
     await p.prepare("UPDATE users SET member = ? WHERE id = ?").run(member, id);
@@ -108,12 +109,13 @@ const fails = new Map<string, { n: number; until: number }>();
 const MAX_FAILS = 5;
 const LOCK_MS = 10 * 60 * 1000;
 
-export async function login(p: GDB, input: { email?: unknown; password?: unknown }): Promise<User> {
+/** ログインする。メールアドレスを確かめていない人は、user ではなく { unverified: email } を返す（needVerified のときだけ） */
+export async function login(p: GDB, input: { email?: unknown; password?: unknown }, needVerified = false): Promise<User | { unverified: string }> {
   const email = String(input.email ?? "").trim().toLowerCase();
   const password = String(input.password ?? "");
   const f = fails.get(email);
   if (f && f.n >= MAX_FAILS && f.until > Date.now()) throw new UserError(t("何度も間違えたので、10分ほどしてからお試しください。"));
-  const row = (await p.prepare(`SELECT ${userCols}, pass_hash FROM users WHERE email = ?`).get(email)) as (User & { pass_hash: string }) | undefined;
+  const row = (await p.prepare(`SELECT ${userCols}, pass_hash, verified FROM users WHERE email = ?`).get(email)) as (User & { pass_hash: string; verified: number }) | undefined;
   const ok = row ? await checkPassword(password, row.pass_hash) : (await checkPassword(password, await (dummy ??= hashPassword("dummy-password"))), false);
   if (!row || !ok) {
     const n = f && f.until > Date.now() ? f.n + 1 : 1;
@@ -122,7 +124,8 @@ export async function login(p: GDB, input: { email?: unknown; password?: unknown
     throw new UserError(t("メールアドレスかパスワードが違います。"));
   }
   fails.delete(email);
-  const { pass_hash: _, ...user } = row;
+  const { pass_hash: _, verified, ...user } = row;
+  if (needVerified && !Number(verified)) return { unverified: user.email };
   return user;
 }
 
@@ -183,12 +186,62 @@ export async function resetPassword(p: GDB, input: { token?: unknown; password?:
     // 印を消せた1回だけが通る（同時に2回送られても、1回だけ）
     const used = await p.prepare("DELETE FROM resets WHERE token_hash = ? AND expires > ?").run(sha(String(input.token ?? "")), nowIso());
     if (!used.changes) throw badReset();
-    await p.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(hash, owner.id);
+    // リンクはメールで届いた（か、運営者が本人に手渡した）ので、アドレスも確かめたことにする
+    await p.prepare("UPDATE users SET pass_hash = ?, verified = 1 WHERE id = ?").run(hash, owner.id);
     await p.prepare("DELETE FROM sessions WHERE user_id = ?").run(owner.id);
     await p.prepare("DELETE FROM resets WHERE user_id = ?").run(owner.id);
   });
   // 間違いが続いて止まっていても、すぐログインできるように
   fails.delete(owner.email);
+}
+
+/* ───────── メールアドレスを確かめる ───────── */
+
+/** 確かめるリンクは24時間使える。同じ人に送るのは、1時間に3通まで */
+const VERIFY_MIN = 24 * 60;
+const VERIFY_MAILS_PER_HOUR = 3;
+
+const badVerify = () => new UserError(t("このリンクは使えません（期限切れか使用済み）。ログインの画面から、もう一度送ってください。"));
+
+/**
+ * 確かめるリンクの印を作る。まだ確かめていない人だけ。送りすぎのとき・いない人・確かめ済みの人は null
+ * （呼ぶ側は、どれでも同じ返事をする）
+ */
+export async function newVerify(p: GDB, input: unknown): Promise<{ email: string; token: string } | null> {
+  const email = cleanEmail(input);
+  return p.tx(async () => {
+    const u = (await p.prepare("SELECT id, verified FROM users WHERE email = ? FOR UPDATE").get(email)) as { id: number; verified: number } | undefined;
+    if (!u || Number(u.verified)) return null;
+    const now = Date.now();
+    const { n } = (await p.prepare("SELECT COUNT(*) AS n FROM verifies WHERE user_id = ? AND created_at > ?").get(u.id, new Date(now - 60 * 60_000).toISOString())) as { n: number };
+    if (Number(n) >= VERIFY_MAILS_PER_HOUR) return null;
+    const tk = token();
+    await p.prepare("DELETE FROM verifies WHERE expires <= ?").run(new Date(now).toISOString());
+    await p.prepare("INSERT INTO verifies(token_hash, user_id, expires, created_at) VALUES (?, ?, ?, ?)").run(sha(tk), u.id, new Date(now + VERIFY_MIN * 60_000).toISOString(), new Date(now).toISOString());
+    return { email, token: tk };
+  });
+}
+
+/** リンクの印が使えるか。使えるなら、その人のメールアドレス（画面に出す） */
+export async function verifyOwner(p: GDB, tk: unknown): Promise<string> {
+  const r = (await p.prepare("SELECT u.email FROM verifies v JOIN users u ON u.id = v.user_id WHERE v.token_hash = ? AND v.expires > ?").get(sha(String(tk ?? "")), nowIso())) as { email: string } | undefined;
+  if (!r) throw badVerify();
+  return r.email;
+}
+
+/**
+ * 確かめる（画面の「確定する」ボタン。リンクを開いただけでは確かめない：メールの検査がリンクを先に開くことがあるため）。
+ * ログインはさせない（他人が先にそのアドレスで登録していたときに、その人のアカウントに入ってしまわないように）
+ */
+export async function verifyEmail(p: GDB, tk: unknown): Promise<string> {
+  const email = await verifyOwner(p, tk);
+  await p.tx(async () => {
+    const r = (await p.prepare("SELECT user_id FROM verifies WHERE token_hash = ? AND expires > ?").get(sha(String(tk ?? "")), nowIso())) as { user_id: number } | undefined;
+    if (!r) throw badVerify();
+    await p.prepare("UPDATE users SET verified = 1 WHERE id = ?").run(r.user_id);
+    await p.prepare("DELETE FROM verifies WHERE user_id = ?").run(r.user_id);
+  });
+  return email;
 }
 
 /* ───────── ログインの印（セッション） ───────── */

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
 import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
-import { Join, LangSwitch, Login, NoProject, Reset, Who } from "./Login";
+import { Join, LangSwitch, Login, NoProject, Reset, Verify, Who } from "./Login";
 import { Brief } from "./screens/Brief";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
@@ -187,6 +187,7 @@ function App() {
 
   // パスワードを決め直すリンクを、ログインしたまま開いたとき
   if (at === "reset" && ME.auth) return <Reset token={route.path[1] ?? ""} />;
+  if (at === "verify" && ME.auth) return <Verify token={route.path[1] ?? ""} join={route.q.get("join") ?? ""} />;
   if (at === "start")
     return (
       <div class="s-start">
@@ -264,10 +265,12 @@ function App() {
   );
 }
 
-/** ログインしていないとき：ログインの画面。パスワードを決め直すリンクを開いたときは、新しいパスワードの画面 */
+/** ログインしていないとき：ログインの画面。パスワードを決め直すリンク・メールアドレスを確かめるリンクを開いたときは、その画面 */
 function Gate() {
   const route = useRoute();
-  return route.path[0] === "reset" ? <Reset token={route.path[1] ?? ""} /> : <Login />;
+  if (route.path[0] === "reset") return <Reset token={route.path[1] ?? ""} />;
+  if (route.path[0] === "verify") return <Verify token={route.path[1] ?? ""} join={route.q.get("join") ?? ""} />;
+  return <Login />;
 }
 
 // ログインして使うとき：ログインしていなければ、ログインの画面だけ

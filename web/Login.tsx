@@ -22,11 +22,20 @@ export function Login() {
   const [sentTo, setSentTo] = useState("");
   // 招待リンク（#/join/<印>）から来た人。ログインか登録のあと、「入る」の画面が出る
   const join = location.hash.startsWith("#/join/");
+  // 招待リンクの印（メールアドレスを確かめるリンクに付けて、確かめたあと招待に戻す）
+  const joinToken = /^#\/join\/([^?/]+)/.exec(location.hash)?.[1] ?? "";
+  // 人には見えない欄（自動で登録するプログラムだけが埋める）
+  const [hp, setHp] = useState("");
+  // メールアドレスを確かめるのを待っている（登録したとき・まだ確かめずにログインしようとしたとき）
+  const [check, setCheck] = useState<{ email: string; again: boolean } | null>(null);
+  const [resent, setResent] = useState(false);
   // 切り替えたら、前のエラーは消す
   const pick = (m: "in" | "new" | "forgot") => {
     setMode(m);
     setErr("");
     setSentTo("");
+    setCheck(null);
+    setResent(false);
   };
   const send = async (e: Event) => {
     e.preventDefault();
@@ -39,8 +48,17 @@ export function Login() {
         setBusy(false);
         return;
       }
-      const r = await api.post<{ member: string }>(mode === "in" ? "/api/auth/login" : "/api/auth/register", { name, email, password: pass });
-      localStorage.setItem("member", r.member);
+      const r = await api.post<{ member?: string; verify?: boolean; email?: string; again?: boolean }>(
+        mode === "in" ? "/api/auth/login" : "/api/auth/register",
+        mode === "in" ? { email, password: pass } : { name, email, password: pass, website: hp, join: joinToken },
+      );
+      if (r.verify) {
+        setCheck({ email: r.email ?? email.trim(), again: !!r.again });
+        setResent(false);
+        setBusy(false);
+        return;
+      }
+      localStorage.setItem("member", r.member ?? "");
       location.reload();
     } catch (x) {
       setErr((x as Error).message);
@@ -58,6 +76,37 @@ export function Login() {
       {err}
     </p>
   );
+  const resend = async () => {
+    if (!check) return;
+    try {
+      await api.post("/api/auth/verify/send", { email: check.email, join: joinToken });
+      setResent(true);
+    } catch (x) {
+      toast((x as Error).message);
+    }
+  };
+  if (check)
+    return (
+      <div class="login">
+        <div class="login-b">
+          <Brand />
+          <h1 class="login-h">{t("メールを確かめてください")}</h1>
+          <p class="sub" role="status">
+            {check.again ? t("{0} は、まだ確かめていません。届いたメールのリンクを開いてください", check.email) : t("{0} にリンクを送りました。開いて「確定する」を押すと、ログインできます", check.email)}
+          </p>
+          <p class="sub">{resent ? t("もう一度送りました。届かないときは、迷惑メールとアドレスを確かめてください") : t("届かないときは、迷惑メールとアドレスを確かめてください")}</p>
+          <Tip text={t("確かめるリンクを、もう一度メールで送る")}>
+            <button class="btn q" type="button" aria-label={t("確かめるリンクを、もう一度メールで送る")} onClick={resend}>
+              {t("もう一度送る")}
+            </button>
+          </Tip>
+          <button class="login-f" type="button" onClick={() => pick("in")}>
+            {t("ログインに戻る")}
+          </button>
+          <LangSwitch />
+        </div>
+      </div>
+    );
   if (mode === "forgot")
     return (
       <div class="login">
@@ -104,6 +153,11 @@ export function Login() {
             {t("新しく登録")}
           </button>
         </div>
+        {mode === "new" && (
+          <div class="hp" aria-hidden="true">
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" value={hp} onInput={(e) => setHp(e.currentTarget.value)} />
+          </div>
+        )}
         {mode === "new" && (
           <label class="shr-l">
             <span>{t("名前")}</span>
@@ -239,6 +293,88 @@ export function Reset({ token }: { token: string }) {
         )}
         {!ME.user && <LangSwitch />}
       </form>
+    </div>
+  );
+}
+
+/**
+ * メールアドレスを確かめるリンク（#/verify/<印>）を開いたとき。開いただけでは確かめず、「確定する」を押して確かめる
+ * （メールの検査がリンクを先に開くことがあるため）。確かめたら、ふつうにログインしてもらう。招待から来た人は、招待に戻す
+ */
+export function Verify({ token, join }: { token: string; join: string }) {
+  const [email, setEmail] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setEmail("");
+    setErr("");
+    // リンクの印は、URL ではなく本文で送る（サーバーの記録に残さない）
+    api
+      .post<{ email: string }>("/api/auth/verify/check", { token })
+      .then((r) => live && setEmail(r.email))
+      .catch((e: Error) => live && setErr(e.message));
+    return () => {
+      live = false;
+    };
+  }, [token]);
+  const confirm = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await api.post("/api/auth/verify", { token });
+      // 使い終わったリンクを、アドレスの欄と履歴に残さない
+      history.replaceState(null, "", "#/");
+      setDone(true);
+    } catch (x) {
+      setErr((x as Error).message);
+    }
+    setBusy(false);
+  };
+  // ログインの画面へ（招待から来た人は、招待のリンクのまま。ログインのあと「入る」の画面が出る）
+  const toLogin = () => {
+    location.hash = join && /^[A-Za-z0-9_-]+$/.test(join) ? `/join/${join}` : "/";
+    location.reload();
+  };
+  return (
+    <div class="login">
+      <div class="login-b">
+        <Brand />
+        <h1 class="login-h">{t("メールアドレスの確かめ")}</h1>
+        {done ? (
+          <>
+            <p class="sub" role="status">
+              {t("確かめました。ログインしてください")}
+            </p>
+            <button class="btn pri" type="button" onClick={toLogin}>
+              {t("ログインへ")}
+            </button>
+          </>
+        ) : (
+          <>
+            {email && <p class="sub">{email}</p>}
+            {!email && !err && <Busy text={t("リンクを確かめています")} />}
+            {err && (
+              <p class="err" role="alert">
+                {err}
+              </p>
+            )}
+            {email &&
+              (busy ? (
+                <Busy text={t("確定しています")} />
+              ) : (
+                <button class="btn pri" type="button" onClick={confirm}>
+                  {t("確定する")}
+                </button>
+              ))}
+            <button class="login-f" type="button" onClick={toLogin}>
+              {t("ログインに戻る")}
+            </button>
+          </>
+        )}
+        {!ME.user && <LangSwitch />}
+      </div>
     </div>
   );
 }

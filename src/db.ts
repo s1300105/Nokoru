@@ -313,7 +313,7 @@ export const GROUP: SchemaKind = {
 
 /** 全体のデータの形（スキーマ core）：プロジェクトの一覧・使う人・ログイン */
 export const CORE: SchemaKind = {
-  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets", "ai_usage", "activity"],
+  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets", "ai_usage", "activity", "verifies", "signups"],
   idTables: ["projects", "users"],
   migrations: [
     `
@@ -390,6 +390,23 @@ export const CORE: SchemaKind = {
     kind TEXT NOT NULL,
     n INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, who, kind)
+  );
+  `,
+    // メールアドレスの確かめ（src/auth.ts）。今いる人は確かめ済み（1）。メールの設定があるときに登録した人は、確かめるまで 0。
+    // verifies は確かめるリンクの印（ハッシュだけ。1回だけ・期限つき）。
+    // signups は登録の数を数える（src/signup.ts）。ip_hash は接続元を鍵つきハッシュにしたもの（元に戻せない）。2日たった行は消す
+    `
+  ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE verifies (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE signups (
+    key TEXT PRIMARY KEY,
+    ip_hash TEXT NOT NULL,
+    at TEXT NOT NULL
   );
   `,
   ],

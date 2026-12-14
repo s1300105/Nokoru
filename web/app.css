@@ -360,6 +360,8 @@ a.shd:hover{background:#ECE7DC}
 .login-b{display:flex;flex-direction:column;gap:12px;width:min(360px,100%);padding:22px 20px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;box-sizing:border-box}
 .login-b .ws{margin:0 0 4px;padding:0}
 .login-b .sub{margin:0;overflow-wrap:anywhere}
+/* 人には見えない欄（自動で登録するプログラムをはじく） */
+.hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
 .login-b input{min-height:40px;padding:0 10px;border:1px solid #D6D0C2;border-radius:8px;background:#FFF;font:inherit;font-size:15px}
 .login-b .btn.pri{min-height:40px;justify-content:center}
 .login-t{display:flex;gap:2px;padding:3px;border-radius:999px;background:#EFEBE2}

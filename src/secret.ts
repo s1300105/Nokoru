@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { config } from "./config.js";
@@ -52,4 +52,10 @@ export function unseal(buf: Buffer): string {
   const d = createDecipheriv("aes-256-gcm", need(), buf.subarray(1, 13));
   d.setAuthTag(buf.subarray(13, 29));
   return inflateRawSync(Buffer.concat([d.update(buf.subarray(29)), d.final()])).toString("utf8");
+}
+
+/** 元に戻せない形にする（鍵つきハッシュ。用途ごとに鍵を分ける）。登録の数を数えるとき、接続元をこの形で置く */
+export function keyed(use: string, text: string): string {
+  const sub = createHmac("sha256", need()).update(`wakeline:${use}`).digest();
+  return createHmac("sha256", sub).update(text).digest("hex");
 }

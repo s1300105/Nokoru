@@ -23,7 +23,7 @@ import { pickLang, withLang } from "./lang.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
 import { createLlm, LimitError, LlmError, type Llm } from "./llm/index.js";
 import { logEvent, saveFeedback } from "./log.js";
-import { mailerFromEnv, resetMail, type Mailer } from "./mail.js";
+import { cleanJoin, mailerFromEnv, resetMail, verifyMail, type Mailer } from "./mail.js";
 import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
 import { cleanLink, createNote, deleteNote, getNote, kindName, listNotes, saveNote, updateNote, type Link, type NoteIn } from "./notes.js";
 import { syncEmbeddings } from "./reembed.js";
@@ -31,6 +31,7 @@ import { ensureDataKey } from "./secret.js";
 import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
 import { isFull, limitsFromEnv, limitsLine, metered, type Limits } from "./usage.js";
 import { tracker } from "./stats.js";
+import { reserveSignup, signupLimitsFromEnv, signupLine, type SignupLimits } from "./signup.js";
 
 /** Vercel の上で動いているか */
 const ON_VERCEL = !!process.env.VERCEL;
@@ -49,6 +50,10 @@ export interface AppDeps {
   limits?: Limits | null;
   /** 今の時刻（上限の日の区切りを、試験で進めるため） */
   now?: () => Date;
+  /** 登録したメールアドレスを、届いたリンクで確かめてからログインさせる（mailer があるときだけ） */
+  verify?: boolean;
+  /** 登録の上限（同じ接続元から・全体）。なければ上限なし（試験） */
+  signups?: SignupLimits | null;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
@@ -77,6 +82,8 @@ export async function createApp(deps: AppDeps) {
 
   const authOn = deps.auth === true;
   const mailer = deps.mailer ?? null;
+  // メールアドレスを確かめるか（メールを送れるときだけ。送れなければ、今までどおり確かめずに使う）
+  const verifyOn = authOn && !!mailer && deps.verify === true;
   // メンバーごとの個人のデータ。ログインしていればその人の、していなければ画面が送る x-member（A・B・C さん）の
   const opened = new Map<string, DB>();
   const personal = (m: string) => {
@@ -173,9 +180,29 @@ export async function createApp(deps: AppDeps) {
     const u = als.getStore()?.user ?? null;
     res.json({ auth: authOn, user: u ? { name: u.name, email: u.email } : null, member: me(), projects: myProjects().length, extKey: u ? await auth.hasApiToken(pdb, u.id) : false, lang: u?.lang ?? null, mail: !!mailer });
   });
+  // 確かめるリンクを送る。送れなかったときも、返事は変えない（理由は記録に残す）
+  const sendVerify = async (email: unknown, join: unknown) => {
+    const r = await auth.newVerify(pdb, email);
+    if (r && mailer) await mailer(verifyMail(r.email, r.token, cleanJoin(join))).catch((e: unknown) => console.error(`[mail] ${e instanceof Error ? e.message : String(e)}`));
+  };
   app.post("/api/auth/register", async (req, res) => {
     needAuth();
-    await signIn(req, res, await auth.register(pdb, req.body ?? {}, lang()));
+    const body = req.body ?? {};
+    // 人には見えない欄。埋まっていれば、自動で登録するプログラム
+    if (String(body.website ?? "").trim()) throw new UserError(t("登録できませんでした。"));
+    // 登録の上限（同じ接続元から・全体）。登録できなかったら、数えた分を戻す
+    const release = deps.signups ? await reserveSignup(pdb, deps.signups, req.ip ?? "", deps.now?.()) : null;
+    let user: auth.User;
+    try {
+      user = await auth.register(pdb, body, lang(), !verifyOn);
+    } catch (e) {
+      await release?.();
+      throw e;
+    }
+    if (!verifyOn) return signIn(req, res, user);
+    // メールアドレスを確かめるまでは、ログインさせない
+    await sendVerify(user.email, body.join);
+    res.json({ verify: true, email: user.email });
   });
   // 言語を切り替えたとき：選んだ言語を覚える（ほかの端末と、ブラウザの拡張で使う）
   app.post("/api/lang", async (req, res) => {
@@ -188,7 +215,10 @@ export async function createApp(deps: AppDeps) {
   });
   app.post("/api/auth/login", async (req, res) => {
     needAuth();
-    await signIn(req, res, await auth.login(pdb, req.body ?? {}));
+    const r = await auth.login(pdb, req.body ?? {}, verifyOn);
+    // まだ確かめていない：ログインさせず、画面で「もう一度送る」を出す
+    if ("unverified" in r) return void res.json({ verify: true, email: r.unverified, again: true });
+    await signIn(req, res, r);
   });
   app.post("/api/auth/logout", async (req, res) => {
     needAuth();
@@ -216,6 +246,23 @@ export async function createApp(deps: AppDeps) {
     needAuth();
     await auth.resetPassword(pdb, req.body ?? {});
     res.json({ ok: true });
+  });
+  // 確かめるリンクをもう一度送る。いない人・確かめ済みの人・送りすぎでも、同じ返事をする
+  app.post("/api/auth/verify/send", async (req, res) => {
+    needAuth();
+    if (!verifyOn) throw new UserError(t("メールアドレスの確かめは使っていません。"));
+    await sendVerify(req.body?.email, req.body?.join);
+    res.json({ ok: true });
+  });
+  // 確かめるリンクを開いたとき：使えるリンクか（リンクの印は、URL ではなく本文で受け取る）
+  app.post("/api/auth/verify/check", async (req, res) => {
+    needAuth();
+    res.json({ email: await auth.verifyOwner(pdb, req.body?.token) });
+  });
+  // 「確定する」を押したとき（ログインはさせない。ふつうにログインしてもらう）
+  app.post("/api/auth/verify", async (req, res) => {
+    needAuth();
+    res.json({ email: await auth.verifyEmail(pdb, req.body?.token) });
   });
   // ブラウザの拡張の鍵を作る（作り直すと前の鍵は使えない）
   app.post("/api/ext-key", async (_req, res) => {
@@ -669,7 +716,7 @@ export async function createApp(deps: AppDeps) {
 /**
  * Vercel は、この既定の書き出し（Express）を呼ぶ。準備（データベース・鍵）は最初のリクエストで一度だけ行う。
  * 環境変数：DATABASE_URL（Supabase の Postgres）・WAKELINE_DATA_KEY（本文の暗号化の鍵）・ANTHROPIC_API_KEY
- * パスワードを決め直すメールを送るなら、RESEND_API_KEY と MAIL_FROM も（なければ送らない）
+ * パスワードを決め直すメールと、登録したアドレスを確かめるメールを送るなら、RESEND_API_KEY と MAIL_FROM も（なければ送らず、確かめもしない）
  */
 let booted: Promise<express.Express> | null = null;
 async function boot(): Promise<express.Express> {
@@ -679,7 +726,15 @@ async function boot(): Promise<express.Express> {
   await prepareEmbedder();
   const authOn = process.env.AUTH !== "off";
   // 利用の上限は、ログインして使うときだけ
-  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: authOn, mailer: mailerFromEnv(), limits: authOn ? limitsFromEnv() : null });
+  return createApp({
+    backend: await backendFrom(config.databaseUrl, config.pgDir),
+    llm: createLlm(),
+    auth: authOn,
+    mailer: mailerFromEnv(),
+    verify: true,
+    limits: authOn ? limitsFromEnv() : null,
+    signups: authOn ? signupLimitsFromEnv() : null,
+  });
 }
 const vercel = express();
 vercel.disable("x-powered-by");
@@ -717,7 +772,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const mailer = mailerFromEnv();
   // 利用の上限は、ログインして使うときだけ（1人で使う AUTH=off では数えない）
   const limits = authOn ? limitsFromEnv() : null;
-  const app = await createApp({ backend, llm, auth: authOn, mailer, limits });
+  // 登録の上限も、ログインして使うときだけ
+  const signups = authOn ? signupLimitsFromEnv() : null;
+  const app = await createApp({ backend, llm, auth: authOn, mailer, verify: true, limits, signups });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {
@@ -731,7 +788,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(`Wakeline: http://localhost:${config.port}`);
     console.log(`  AI: ${llm.mode === "mock" ? t("mock（API を呼びません）") : config.model}`);
     console.log(t("  埋め込み: {0}", embedder().name));
-    if (authOn) console.log(mailer ? t("  メール: 送れます（パスワードを決め直すリンク）") : t("  メール: 設定なし（パスワードを忘れた人には、npm run reset-link でリンクを出します）"));
+    if (authOn)
+      console.log(
+        mailer
+          ? t("  メール: 送れます（パスワードを決め直すリンク・登録したアドレスの確かめ）")
+          : t("  メール: 設定なし（登録したアドレスは確かめません。パスワードを忘れた人には、npm run reset-link でリンクを出します）"),
+      );
     if (limits) console.log(limitsLine(limits));
+    if (signups) console.log(signupLine(signups));
   });
 }

@@ -2,12 +2,12 @@ import { config } from "./config.js";
 import { t } from "./i18n.js";
 
 /**
- * メールを送る（今は、パスワードを決め直すリンクだけ）。Resend の API を呼ぶ。
+ * メールを送る（パスワードを決め直すリンクと、メールアドレスを確かめるリンク）。Resend の API を呼ぶ。
  *   POST https://api.resend.com/emails
  *   見出し：Authorization: Bearer <鍵>・Content-Type: application/json・User-Agent（ないと 403 で断られる）
  *   本文：from・to・subject・text・html　　失敗の返事：{ name, message, statusCode }
  * 環境変数：RESEND_API_KEY（鍵）と MAIL_FROM（差出人。Resend で確認したドメインのアドレス）。
- * どちらかがなければメールは送らない（画面は、運営者に頼むよう案内する）。
+ * どちらかがなければメールは送らない（画面は、運営者に頼むよう案内する。登録したアドレスも確かめない）。
  */
 export interface Mail {
   to: string;
@@ -53,6 +53,25 @@ export function resetMail(to: string, token: string): Mail {
   return {
     to,
     subject: t("Wakeline のパスワードの再設定"),
+    text: [head, "", link, "", ...notes].join("\n"),
+    html: `<p>${esc(head)}</p><p><a href="${esc(link)}">${esc(link)}</a></p><p>${notes.map(esc).join("<br>")}</p>`,
+  };
+}
+
+/** 招待リンクの印の形（確かめたあと招待に戻すため、確かめるリンクに付ける）。形が違えば付けない */
+export const cleanJoin = (v: unknown): string => (typeof v === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(v) ? v : "");
+
+/** メールアドレスを確かめるリンク。招待から登録した人は、確かめたあと招待に戻す */
+export const verifyLink = (token: string, join = "") => `${config.appUrl}/#/verify/${token}${join ? `?join=${join}` : ""}`;
+
+/** メールアドレスを確かめるリンクのメール（今の言語で書く） */
+export function verifyMail(to: string, token: string, join = ""): Mail {
+  const link = verifyLink(token, join);
+  const head = t("Wakeline に登録したメールアドレスを確かめるためのリンクです。開いて「確定する」を押してください。");
+  const notes = [t("このリンクは24時間使えます。"), t("心当たりがなければ、このメールは無視してください。登録は確定しません。")];
+  return {
+    to,
+    subject: t("Wakeline のメールアドレスの確かめ"),
     text: [head, "", link, "", ...notes].join("\n"),
     html: `<p>${esc(head)}</p><p><a href="${esc(link)}">${esc(link)}</a></p><p>${notes.map(esc).join("<br>")}</p>`,
   };
