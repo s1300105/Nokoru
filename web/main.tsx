@@ -15,6 +15,7 @@ import { Start } from "./screens/Start";
 import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
 import { Item, Shelf } from "./screens/Group";
+import { Welcome } from "./Welcome";
 import { resumeImport } from "./importRun";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
@@ -81,6 +82,7 @@ const SKIN: Record<string, string> = {
   convs: "inbox",
   share: "notes",
   join: "notes",
+  welcome: "notes",
   themes: "brief",
   quiz: "analysis",
   g: "group",
@@ -256,10 +258,13 @@ function App() {
     case "join":
       screen = <Join route={route} />;
       break;
+    case "welcome":
+      screen = <Welcome />;
+      break;
     case "g":
       screen = ME.auth && !ME.projects ? <NoProject /> : {
         item: <Item route={route} />,
-        shelf: <Shelf />,
+        shelf: <Shelf joined={route.q.get("joined") === "1"} />,
       }[route.path[1] ?? ""] ?? <Home key="team" route={route} team />;
       break;
     default:

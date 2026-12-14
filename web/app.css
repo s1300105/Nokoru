@@ -396,3 +396,16 @@ a.shd:hover{background:#ECE7DC}
 .side .who-n{flex:1;min-width:0;padding:0 10px;font-size:13px;color:#5E594F;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side .who-o{width:auto;flex:none;font-size:13px}
 @media(max-width:720px){.side .who{margin:0;padding:0;border:0;flex:none}.side .who-n{display:none}}
+/* 登録した直後の分かれ道（1人で始める・チームで始める） */
+.wel .wel-c{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wel .wel-b{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:18px 18px 20px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4;font:inherit;color:#1E1B17;text-align:left;cursor:pointer}
+.wel .wel-b:hover,.wel .wel-b:focus-visible{border-color:#1E1B17}
+.wel .wel-b b{font-size:17px}
+.wel .wel-b span{font-size:14px;line-height:1.7;color:#4A443B}
+.wel .wel-s{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0 0 0 18px;font-size:13px;color:#8A8377}
+.wel .wel-s li.on{color:#1E1B17;font-weight:600}
+.wel .inv-l{flex:1;min-width:0;min-height:36px;font-size:13px}
+@media(max-width:720px){.wel .wel-c{grid-template-columns:1fr}}
+/* 招待リンクから入った直後の、共有の棚の案内 */
+.joined{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4}
+.joined p{margin:0;font-size:14px;line-height:1.7;color:#4A443B}

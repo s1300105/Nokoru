@@ -233,15 +233,36 @@ const relText = (n: Record<RelKind, number>) =>
     .join("");
 
 /* ───────── 共有の棚 ───────── */
-export function Shelf() {
+export function Shelf({ joined = false }: { joined?: boolean }) {
   const { data, err, load } = useLoad<Cat<Row>[]>("/api/group/shelf");
   const { tools, group } = useGView("shelfView");
   const project = useProjectName();
+  // 招待リンクから入った直後：まず棚を見て、自分も1件入れて出す案内
+  const hello = joined && project && (
+    <section class="joined" aria-label={t("プロジェクトに入りました")}>
+      <b>{t("「{0}」に入りました", project)}</b>
+      <p>{t("まずは、チームが出したものを見てみましょう。自分もAIに聞いたことを1件入れて「チームに出す」と、ここに並びます")}</p>
+      <div class="rcv-a">
+        <Tip text={t("個人のホームで、AIに聞いたことを1件入れる")}>
+          <a class="btn pri" href="#/">
+            {t("1件入れる")}
+          </a>
+        </Tip>
+        <Tip text={t("この案内を閉じる")}>
+          <button class="btn q" type="button" onClick={() => go("#/g/shelf", true)}>
+            {t("閉じる")}
+          </button>
+        </Tip>
+      </div>
+    </section>
+  );
   if (err) return frame(t("共有の棚"), <p class="err">{err}</p>, undefined, undefined, project);
   if (!data) return frame(t("共有の棚"), <Busy text={t("読み込んでいます")} />, undefined, undefined, project);
   return frame(
     t("共有の棚"),
-    data.length === 0 ? (
+    <>
+    {hello}
+    {data.length === 0 ? (
       <p class="sub">
         {t("まだ誰も出していません。聞いたことやノートの「出す」から出せます")}
       </p>
@@ -267,7 +288,8 @@ export function Shelf() {
           </ul>
         </section>
       ))
-    ),
+    )}
+    </>,
     undefined,
     <div class="gtools">
       <Tip text={t("ノートを書く。保存すると、このプロジェクトに出る")}>

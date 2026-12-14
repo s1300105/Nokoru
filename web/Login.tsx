@@ -4,7 +4,7 @@ import type { Route } from "./route";
 import { Busy, Tip, toast } from "./ui";
 import { LANG, setLang, t, type Lang } from "./i18n";
 
-const copy = (text: string) =>
+export const copy = (text: string) =>
   navigator.clipboard
     .writeText(text)
     .then(() => toast(t("コピーしました")))
@@ -59,6 +59,8 @@ export function Login() {
         return;
       }
       localStorage.setItem("member", r.member ?? "");
+      // 登録した直後は、1人で始めるか・チームで始めるかの分かれ道へ（招待リンクから来た人は、招待の「入る」へ）
+      if (mode === "new" && !joinToken) location.hash = "/welcome";
       location.reload();
     } catch (x) {
       setErr((x as Error).message);
@@ -334,7 +336,8 @@ export function Verify({ token, join }: { token: string; join: string }) {
   };
   // ログインの画面へ（招待から来た人は、招待のリンクのまま。ログインのあと「入る」の画面が出る）
   const toLogin = () => {
-    location.hash = join && /^[A-Za-z0-9_-]+$/.test(join) ? `/join/${join}` : "/";
+    // 招待から来ていない人は、ログインのあと分かれ道（1人で始める・チームで始める）へ
+    location.hash = join && /^[A-Za-z0-9_-]+$/.test(join) ? `/join/${join}` : ME.user ? "/" : "/welcome";
     location.reload();
   };
   return (
@@ -417,7 +420,8 @@ export function Join({ route }: { route: Route }) {
   const join = async () => {
     try {
       const { id } = await api.post<{ id: number }>(`/api/invites/${encodeURIComponent(token)}`);
-      setProject(id, "/g");
+      // 入ったら、まずチームが出したもの（共有の棚）から。棚の上に、1件入れて出す案内を出す
+      setProject(id, "/g/shelf?joined=1");
     } catch (e) {
       toast((e as Error).message);
     }
