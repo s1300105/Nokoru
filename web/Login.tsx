@@ -244,7 +244,7 @@ export function Reset({ token }: { token: string }) {
   };
   // ログインの画面へ（この人のログインは、すべて切れている）
   const toLogin = () => {
-    location.hash = "/";
+    location.hash = "/login";
     location.reload();
   };
   return (
@@ -578,7 +578,7 @@ export function Who() {
     try {
       await api.post("/api/auth/logout");
     } finally {
-      location.hash = "/";
+      location.hash = "/login";
       location.reload();
     }
   };

@@ -63,3 +63,11 @@ describe("はじめのページ", () => {
     expect(src("src", "server.ts")).toMatch(/samples: authOn/);
   });
 });
+
+describe("ログインの画面へ戻る所", () => {
+  it("ログアウトと、パスワードを決め直したあとの「ログインへ」は、はじめのページではなくログインの画面へ", () => {
+    const login = src("web", "Login.tsx");
+    expect(login).toMatch(/const toLogin = \(\) => \{\s*location\.hash = "\/login";/);
+    expect(login).toMatch(/api\.post\("\/api\/auth\/logout"\);\s*\} finally \{\s*location\.hash = "\/login";/);
+  });
+});
