@@ -6,6 +6,7 @@ import { t } from "./i18n";
 /**
  * まとめて追加の進み具合。サーバーは返事のあとに処理を続けられないので、画面が様子を聞きに行くたびに少し進む。
  * Wakeline を開いている間は、どの画面にいても聞き続ける（追加の画面を離れても止まらない）。
+ * 1日に追加できる数の上限に達すると、サーバーは休む（paused）。聞くのをやめ、次に Wakeline を開いたときに続きから進む。
  */
 export interface ImportJob {
   id: number;
@@ -30,6 +31,8 @@ export interface ImportJob {
     insights: { kind: string; text: string; to: string }[];
   } | null;
   error: string;
+  /** 利用の上限で休んでいるときの理由（休んでいなければ空） */
+  paused?: string;
 }
 
 interface Sub {
@@ -58,7 +61,7 @@ async function tick(w: Watch): Promise<void> {
   }
   if (cur !== w) return;
   for (const s of w.subs) s.on(j);
-  if (j.status === "running") {
+  if (j.status === "running" && !j.paused) {
     w.timer = setTimeout(() => void tick(w), 800);
     return;
   }
@@ -68,6 +71,7 @@ async function tick(w: Watch): Promise<void> {
   if (w.subs.size) return;
   if (j.status === "done") toast(t("追加が終わりました（{0} 件）", j.result?.placed ?? j.done), () => go(`#/start?job=${w.id}&r`), t("結果を見る"), true);
   else if (j.status === "failed") toast(t("追加が途中で止まりました"), () => go(`#/start?job=${w.id}`), t("確かめる"), true);
+  else toast(t("今日の上限に達したので、追加を休んでいます"), () => go(`#/start?job=${w.id}`), t("確かめる"), true);
 }
 
 function begin(id: number): Watch {
@@ -95,12 +99,12 @@ export function onImportEnd(f: () => void): () => void {
 /** 途中の追加の番号（なければ null） */
 export const runningImport = (): number | null => cur?.id ?? null;
 
-/** Wakeline を開いたとき：途中の追加があれば、続きを進める */
+/** Wakeline を開いたとき：途中の追加があれば、続きを進める（上限で休んでいる間は、聞き続けない） */
 export function resumeImport(): void {
   api
     .get<ImportJob | null>("/api/import/latest")
     .then((j) => {
-      if (j?.status === "running" && !cur) begin(j.id);
+      if (j?.status === "running" && !j.paused && !cur) begin(j.id);
     })
     .catch(() => {});
 }

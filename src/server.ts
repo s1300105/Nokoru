@@ -21,7 +21,7 @@ import * as group from "./group.js";
 import { isLang, lang, t } from "./i18n.js";
 import { pickLang, withLang } from "./lang.js";
 import { answerItem, getQuiz, listQuiz, noteFromItem, startConvQuiz, startQuiz } from "./quiz.js";
-import { createLlm, LlmError, type Llm } from "./llm/index.js";
+import { createLlm, LimitError, LlmError, type Llm } from "./llm/index.js";
 import { logEvent, saveFeedback } from "./log.js";
 import { mailerFromEnv, resetMail, type Mailer } from "./mail.js";
 import { chooseParent, fold, hide, mapView, merge, moveNode, moveTheme, moveToTheme, recordImport, undo, UserError } from "./map.js";
@@ -29,6 +29,7 @@ import { cleanLink, createNote, deleteNote, getNote, kindName, listNotes, saveNo
 import { syncEmbeddings } from "./reembed.js";
 import { ensureDataKey } from "./secret.js";
 import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreKind, restoreTemplate, updateKind, updateTemplate, saveTemplate } from "./templates.js";
+import { isFull, limitsFromEnv, limitsLine, metered, type Limits } from "./usage.js";
 
 /** Vercel の上で動いているか */
 const ON_VERCEL = !!process.env.VERCEL;
@@ -43,6 +44,10 @@ export interface AppDeps {
   auth?: boolean;
   /** メールの送り方（パスワードを決め直すリンクを送る）。なければ送らず、画面は運営者に頼むよう案内する */
   mailer?: Mailer | null;
+  /** AI の利用の上限（1人1日・全体1日）。なければ上限なし（ログインせずに使うとき・試験） */
+  limits?: Limits | null;
+  /** 今の時刻（上限の日の区切りを、試験で進めるため） */
+  now?: () => Date;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
@@ -66,7 +71,7 @@ async function bundle(): Promise<{ js: string; css: string }> {
 }
 
 export async function createApp(deps: AppDeps) {
-  const { llm, backend } = deps;
+  const { backend } = deps;
   const day = deps.today ?? today;
 
   const authOn = deps.auth === true;
@@ -94,6 +99,8 @@ export async function createApp(deps: AppDeps) {
   /** 送られてきたプロジェクトの番号。なければ（消えていれば）最初のプロジェクト。1つもなければ 0 */
   const projectOf = (v: unknown, ps = myProjects()) => ps.find((p) => p.id === Number(v))?.id ?? ps[0]?.id ?? 0;
   const me = () => als.getStore()?.member ?? "a";
+  // AI の窓口。上限があるときは、呼ぶ前に今の人の回数を数える（src/usage.ts）
+  const llm = deps.limits ? metered(deps.llm, pdb, deps.limits, me, deps.now) : deps.llm;
   const cur = () => als.getStore()?.db ?? personal("a");
   // ルートの中の db は、今のメンバーの個人のデータ
   const db = new Proxy(personal("a"), {
@@ -264,6 +271,7 @@ export async function createApp(deps: AppDeps) {
   /* ───────── 全体 ───────── */
   app.get("/api/state", async (_req, res) => {
     const n = async (sql: string) => ((await db.prepare(sql).get()) as { n: number }).n;
+    const running = ((await db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get()) as { id: number } | undefined)?.id ?? null;
     res.json({
       llmMode: llm.mode,
       model: llm.mode === "mock" ? "mock" : config.model,
@@ -271,7 +279,9 @@ export async function createApp(deps: AppDeps) {
       today: day(),
       convs: await n("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'"),
       notes: await n("SELECT COUNT(*) n FROM notes WHERE status = 'saved'"),
-      running: ((await db.prepare("SELECT id FROM jobs WHERE status = 'running' ORDER BY id DESC LIMIT 1").get()) as { id: number } | undefined)?.id ?? null,
+      running,
+      // 途中の追加が、今日の上限で休んでいるか
+      paused: running !== null && !!deps.limits && (await isFull(pdb, me() || "?", "add", deps.limits, (deps.now ?? (() => new Date()))())),
     });
   });
 
@@ -369,15 +379,19 @@ export async function createApp(deps: AppDeps) {
     if (!keys.length) throw new UserError(t("追加するテーマを1つ以上選んでください。"));
     res.json(await start(ctx(), num(req.params.id), { keys, period: String(req.body?.period ?? "all"), mask: req.body?.mask !== false }));
   });
+  // 画面が様子を聞きに来るたびに、少し進める（サーバーは返事のあとに処理を続けられないため）。
+  // 利用の上限で休んでいるときは、その理由を paused に入れる（画面は聞きに来るのをやめ、次に開いたときに続きから進む）
+  const stepJob = async (id: number) => {
+    const paused = await advance(ctx(), id);
+    const v = await jobView(db, id);
+    return v && { ...v, paused };
+  };
   app.get("/api/import/latest", async (_req, res) => {
     const j = (await db.prepare("SELECT id FROM jobs WHERE status NOT IN ('uploading', 'staged') ORDER BY id DESC LIMIT 1").get()) as { id: number } | undefined;
-    if (j) await advance(ctx(), j.id);
-    res.json(j ? await jobView(db, j.id) : null);
+    res.json(j ? await stepJob(j.id) : null);
   });
   app.get("/api/import/:id", async (req, res) => {
-    // 画面が様子を聞きに来るたびに、少し進める（サーバーは返事のあとに処理を続けられないため）
-    await advance(ctx(), num(req.params.id));
-    const v = await jobView(db, num(req.params.id));
+    const v = await stepJob(num(req.params.id));
     if (!v) throw new UserError(t("追加の処理が見つかりません。"));
     res.json(v);
   });
@@ -621,6 +635,11 @@ export async function createApp(deps: AppDeps) {
   app.get("/{*rest}", async (_req, res) => void res.sendFile(path.join(ROOT, "public", "index.html")));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    // 利用の上限に達した：どの上限かも返す
+    if (err instanceof LimitError) {
+      res.status(429).json({ error: err.message, limit: err.scope });
+      return;
+    }
     if (err instanceof UserError || err instanceof LlmError) {
       res.status(err instanceof LlmError ? 502 : 400).json({ error: err.message });
       return;
@@ -650,7 +669,9 @@ async function boot(): Promise<express.Express> {
   if (!process.env.WAKELINE_DATA_KEY?.trim()) throw new Error(t("WAKELINE_DATA_KEY が設定されていません。"));
   ensureDataKey();
   await prepareEmbedder();
-  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: process.env.AUTH !== "off", mailer: mailerFromEnv() });
+  const authOn = process.env.AUTH !== "off";
+  // 利用の上限は、ログインして使うときだけ
+  return createApp({ backend: await backendFrom(config.databaseUrl, config.pgDir), llm: createLlm(), auth: authOn, mailer: mailerFromEnv(), limits: authOn ? limitsFromEnv() : null });
 }
 const vercel = express();
 vercel.disable("x-powered-by");
@@ -686,7 +707,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const llm = createLlm();
   // ログインして使う。AUTH=off なら、ログインせずに1人で使う（前と同じ）
   const mailer = mailerFromEnv();
-  const app = await createApp({ backend, llm, auth: authOn, mailer });
+  // 利用の上限は、ログインして使うときだけ（1人で使う AUTH=off では数えない）
+  const limits = authOn ? limitsFromEnv() : null;
+  const app = await createApp({ backend, llm, auth: authOn, mailer, limits });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {
@@ -701,5 +724,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(`  AI: ${llm.mode === "mock" ? t("mock（API を呼びません）") : config.model}`);
     console.log(t("  埋め込み: {0}", embedder().name));
     if (authOn) console.log(mailer ? t("  メール: 送れます（パスワードを決め直すリンク）") : t("  メール: 設定なし（パスワードを忘れた人には、npm run reset-link でリンクを出します）"));
+    if (limits) console.log(limitsLine(limits));
   });
 }

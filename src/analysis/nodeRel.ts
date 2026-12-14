@@ -1,7 +1,7 @@
 import type { Ctx } from "../convs/importer.js";
 import { parseRef, ref } from "../convs/store.js";
 import { dot, embedder, fromBlob } from "../embed.js";
-import { LlmError } from "../llm/index.js";
+import { LimitError, LlmError } from "../llm/index.js";
 import { relate, versionOf } from "../llm/tasks.js";
 import { logReaction } from "../log.js";
 import { UserError } from "../map.js";
@@ -70,6 +70,8 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
   let asked = await cacheGet(db, `rel:${r}`, stamp) as Record<string, string> | null;
   if (!asked) {
     asked = {};
+    /** 利用の上限で頼めなかった（結果を覚えない。次に開いたときに、もう一度頼む） */
+    let rested = false;
     const th = embedder().th.related;
     const cands = pts
       .filter((p) => p.ref !== r && !known.has(p.ref) && p.v && me.v)
@@ -89,10 +91,13 @@ export async function nodeAnalysis(ctx: Ctx, r: string) {
         for (const x of out.rels) if (cands[x.id] && x.kind !== "なし") asked[cands[x.id]!.p.ref] = x.kind;
       } catch (err) {
         if (!(err instanceof LlmError)) throw err;
+        rested = err instanceof LimitError;
       }
     }
-    await cacheSet(db, `rel:${r}`, stamp, asked);
-    await logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: versionOf(relate) });
+    if (!rested) {
+      await cacheSet(db, `rel:${r}`, stamp, asked);
+      await logReaction(db, { stype: "node-analysis", target: r, reaction: "run", method: "embedding+llm", model: llm.modelFor(relate as never), promptVersion: versionOf(relate) });
+    }
   }
   return pts.flatMap((p) => {
     const kind = p.ref === r ? undefined : (known.get(p.ref) ?? asked![p.ref]);

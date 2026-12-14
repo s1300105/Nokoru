@@ -53,6 +53,9 @@ export const headers = (json: boolean): Record<string, string> => ({
 /** グループの中身へのリンク（今と違うプロジェクトなら、開いたときに切り替える） */
 export const itemHref = (id: number, project?: number) => `#/g/item/${id}${project && String(project) !== PROJECT ? `?p=${project}` : ""}`;
 
+/** 利用の上限で断られたときの文。この文の知らせは、読んで閉じるまで出しておく（ui.tsx の toast が見る） */
+export const limitNotes = new Set<string>();
+
 /** サーバーとのやりとり。失敗したら、画面に出せる理由つきで投げる */
 async function call<T>(method: string, url: string, body?: unknown, raw?: Blob | ArrayBuffer): Promise<T> {
   let res: Response;
@@ -68,7 +71,12 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob |
   const data = await res.json().catch(() => null);
   // ログインが切れたら、読み込み直してログインの画面へ
   if (res.status === 401 && !url.startsWith("/api/auth/")) location.reload();
-  if (!res.ok) throw new Error((data && (data as { error?: string }).error) || t("うまくいきませんでした（{0}）", res.status));
+  if (!res.ok) {
+    const d = data as { error?: string; limit?: string } | null;
+    const message = d?.error || t("うまくいきませんでした（{0}）", res.status);
+    if (res.status === 429 && d?.limit) limitNotes.add(message);
+    throw new Error(message);
+  }
   return data as T;
 }
 

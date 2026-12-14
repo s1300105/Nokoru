@@ -143,6 +143,7 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   const [dragging, setDragging] = useState(false);
   const [fresh, setFresh] = useState("");
   const [running, setRunning] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
   const [vb, setVb] = useState<VB | null>(null);
   const [size, setSize] = useState({ w: 1000, h: 700 });
   // ドラッグ中・確かめ中の点の位置（見えている地図の座標）と、ほかのテーマへ移すかの確かめ
@@ -196,13 +197,19 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
   useEffect(() => {
     load().catch((e: Error) => setErr(e.message));
     if (team) return;
-    api
-      .get<{ running: number | null }>("/api/state")
-      .then((s) => setRunning(s.running))
-      .catch(() => {});
-    // まとめて追加が終わったら、「追加しています」の帯を消し、増えた点を出す
+    // 途中のまとめて追加（進んでいるか、今日の上限で休んでいるか）
+    const state = () =>
+      api
+        .get<{ running: number | null; paused: boolean }>("/api/state")
+        .then((s) => {
+          setRunning(s.running);
+          setPaused(s.paused);
+        })
+        .catch(() => {});
+    void state();
+    // まとめて追加が終わったら「追加しています」の帯を消し（休んだら、帯の言葉を変え）、増えた点を出す
     return onImportEnd(() => {
-      setRunning(null);
+      void state();
       load().catch(() => {});
     });
   }, []);
@@ -1331,9 +1338,9 @@ export function Home({ route, team = false }: { route: Route; team?: boolean }) 
       )}
       {!parFrom && running && (
         <div class="bar2" role="status" style={barAt} onClick={(e) => e.stopPropagation()}>
-          <span>{t("聞いたことを追加しています")}</span>
+          <span>{paused ? t("追加を休んでいます") : t("聞いたことを追加しています")}</span>
           <a class="btn q" href={`#/start?job=${running}`} style="min-height:30px;color:#F6F3EC;text-decoration:underline">
-            {t("進み具合")}
+            {paused ? t("確かめる") : t("進み具合")}
           </a>
         </div>
       )}

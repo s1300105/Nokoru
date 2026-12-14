@@ -313,7 +313,7 @@ export const GROUP: SchemaKind = {
 
 /** 全体のデータの形（スキーマ core）：プロジェクトの一覧・使う人・ログイン */
 export const CORE: SchemaKind = {
-  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets"],
+  tables: ["projects", "users", "sessions", "project_members", "invites", "api_tokens", "resets", "ai_usage"],
   idTables: ["projects", "users"],
   migrations: [
     `
@@ -366,6 +366,19 @@ export const CORE: SchemaKind = {
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires TEXT NOT NULL,
     created_at TEXT NOT NULL
+  );
+  `,
+    // AI の利用（1日・1人・区分ごとの回数と、使ったトークン数）。who は個人のデータの名前（users.member）で、'*' の行は全体の合計。
+    // 利用の上限を数えるのと、実際にかかった量を確かめるのに使う（src/usage.ts）。day は協定世界時（UTC）の日付
+    `
+  CREATE TABLE ai_usage (
+    day TEXT NOT NULL,
+    who TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    n INTEGER NOT NULL DEFAULT 0,
+    tokens_in BIGINT NOT NULL DEFAULT 0,
+    tokens_out BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, who, kind)
   );
   `,
   ],

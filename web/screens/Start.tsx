@@ -43,8 +43,12 @@ export function Start({ route }: { route: Route }) {
 
   useEffect(() => {
     api
-      .get<{ today: string }>("/api/state")
-      .then((s) => setToday(s.today))
+      .get<{ today: string; running: number | null }>("/api/state")
+      .then((s) => {
+        setToday(s.today);
+        // 途中の追加（上限で休んでいるものも）があれば、その続きを見せる
+        if (!jobId && s.running) go(`#/start?job=${s.running}`, true);
+      })
       .catch(() => {});
   }, []);
 
@@ -289,16 +293,23 @@ export function Start({ route }: { route: Route }) {
           <div style="display: flex; flex-direction: column; gap: 20px">
             <div style="display: flex; flex-direction: column; gap: 8px">
               <h1 class="pt" style="font-size: clamp(24px, 3vw, 30px)">
-                {job.status === "done" ? t("追加が終わりました") : job.status === "failed" ? t("途中で止まりました") : t("追加しています")}
+                {job.status === "done" ? t("追加が終わりました") : job.status === "failed" ? t("途中で止まりました") : job.paused ? t("追加を休んでいます") : t("追加しています")}
               </h1>
               {job.status === "running" && (
                 <p class="sub" style="font-size: 14px">
-                  {t("ほかの画面を見ていても進みます。Wakeline は開いたままにしてください")}
+                  {job.paused ? t("{0}残りは、そのあと Wakeline を開くと、続きから追加します。", job.paused) : t("ほかの画面を見ていても進みます。Wakeline は開いたままにしてください")}
                 </p>
               )}
             </div>
             <Progress job={job} />
             {job.status === "failed" && <p class="err">{job.error}</p>}
+            {job.status === "running" && job.paused && (
+              <div style="display: flex; justify-content: flex-end">
+                <a class="btn q" href="#/">
+                  {t("ホームへ")}
+                </a>
+              </div>
+            )}
             {job.status === "done" && (
               <div style="display: flex; justify-content: flex-end">
                 <button class="btn pri" type="button" onClick={() => setReport(true)}>

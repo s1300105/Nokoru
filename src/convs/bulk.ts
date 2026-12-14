@@ -1,7 +1,7 @@
 import { addDays, nowIso } from "../config.js";
 import type { DB } from "../db.js";
 import { dot, embedder } from "../embed.js";
-import { LlmError } from "../llm/index.js";
+import { LimitError, LlmError } from "../llm/index.js";
 import { nameThemes } from "../llm/tasks.js";
 import { UserError } from "../map.js";
 import { seal, unseal } from "../secret.js";
@@ -19,7 +19,7 @@ import { lang, t } from "../i18n.js";
  *   upload  … 画面が読んだファイルの会話を、何回かに分けて受け取る（1件ずつ暗号化して置く）
  *   stage   … すでにあるものを除き、テーマの候補に分ける（範囲を選ぶ画面のため）。分けるのは AI。AI を使えないときは、似た会話どうしでまとめる
  *   start   … 選んだ範囲を置き始める
- *   advance … 画面が様子を聞きに来るたびに、少しずつ地図に置く
+ *   advance … 画面が様子を聞きに来るたびに、少しずつ地図に置く。利用の上限に達したら休み、次の日に続きから置く
  */
 interface Group {
   key: string;
@@ -33,7 +33,8 @@ interface Staged {
   days: string[];
   groups: Group[];
   duplicates: number;
-  options?: { keys: string[]; period: string; mask: boolean };
+  /** since は、期間の始まりの日（始めたときに決める。何日かに分けて置いても、選んだ範囲が変わらないように） */
+  options?: { keys: string[]; period: string; mask: boolean; since?: string };
   progress?: { placed: number; masked: number; warning: string };
 }
 
@@ -244,17 +245,20 @@ export async function start(ctx: Ctx, jobId: number, options: { keys: string[]; 
   const j = (await db.prepare("SELECT status FROM jobs WHERE id = ?").get(jobId)) as { status: string } | undefined;
   if (j?.status !== "staged") throw new UserError(t("追加の処理が見つかりません。はじめからやり直してください。"));
   const st = await load(db, jobId);
-  st.options = options;
+  st.options = { ...options, since: sinceOf(options.period, ctx.today) };
   st.progress = { placed: 0, masked: 0, warning: "" };
   await save(db, jobId, st);
   await db.prepare("UPDATE jobs SET status = 'running', step = 1, done = 0, error = '', lease = '', updated_at = ? WHERE id = ?").run(nowIso(), jobId);
   return jobView(db, jobId);
 }
 
+/** 期間の始まりの日（すべてなら空） */
+const sinceOf = (period: string, today: string) => (period === "3m" ? addDays(today, -92) : period === "1y" ? addDays(today, -365) : "");
+
 /** 選んだ範囲の会話の番号を、決まった順番で並べる（何件目まで進んだかを done で覚える） */
 function pickedOf(st: Staged, today: string) {
   const opt = st.options!;
-  const since = opt.period === "3m" ? addDays(today, -92) : opt.period === "1y" ? addDays(today, -365) : "";
+  const since = opt.since ?? sinceOf(opt.period, today);
   const picked: { idx: number; group: Group }[] = [];
   for (const g of st.groups) {
     if (!opt.keys.includes(g.key)) continue;
@@ -267,14 +271,16 @@ function pickedOf(st: Staged, today: string) {
  * 取り込みを少し進める。画面が様子を聞きに来るたびに呼ぶ。
  * サーバーは返事のあとに処理を続けられないので、1回の呼び出しで ms ミリ秒ぶんだけ進め、続きは次の呼び出しで行う。
  * 同時に呼ばれたときは、先に来たほうだけが進める（lease）。
+ * 利用の上限に達したら、そこで休み、その理由（画面に出す文）を返す。休んでいなければ空。
+ * 休んでいる間も処理は「進行中」のままで、上限が戻ったあとに呼ばれると、続きから置く。
  */
-export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<void> {
+export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<string> {
   const { db } = ctx;
   const t0 = Date.now();
   const now = new Date(t0).toISOString();
   const until = new Date(t0 + ms + 60_000).toISOString();
   const got = await db.prepare("UPDATE jobs SET lease = ? WHERE id = ? AND status = 'running' AND lease < ?").run(until, jobId, now);
-  if (!got.changes) return;
+  if (!got.changes) return "";
   const set = async (fields: Record<string, unknown>) => {
     const keys = Object.keys(fields);
     await db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => fields[k]), nowIso(), jobId);
@@ -291,14 +297,33 @@ export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<voi
     for (let first = true; done < picked.length && (first || Date.now() - t0 < ms); first = false) {
       const batch = picked.slice(done, done + 3);
       const convs = await convsOf(db, jobId, batch.map((b) => b.idx));
-      // テーマは先に1つずつ決める（並べて作ると、同じ名前のテーマが2つできる）
+      // テーマは先に1つずつ決める（並べて作ると、同じ名前のテーマが2つできる）。
+      // 分けたときにあったテーマが、休んでいる間になくなっていたら（中身を消すと片付く）、同じ名前で作り直す
       const themeIds: number[] = [];
-      for (const item of batch) themeIds.push(item.group.themeId ?? (await themeByName(db, item.group.name, nowIso())));
-      const rs = await Promise.all(batch.map((item, k) => importConv(ctx, convs.get(item.idx)!, { mask: opt.mask, themeId: themeIds[k]! })));
+      for (const item of batch) {
+        const had = item.group.themeId && (await db.prepare("SELECT 1 FROM themes WHERE id = ?").get(item.group.themeId)) ? item.group.themeId : null;
+        themeIds.push(had ?? (await themeByName(db, item.group.name, nowIso())));
+      }
+      const rs = await Promise.allSettled(batch.map((item, k) => importConv(ctx, convs.get(item.idx)!, { mask: opt.mask, themeId: themeIds[k]! })));
+      const broken = rs.find((r) => r.status === "rejected" && !(r.reason instanceof LimitError));
+      if (broken) throw (broken as PromiseRejectedResult).reason;
+      let limit: LimitError | null = null;
       for (const r of rs) {
-        if (r.status === "saved") pr.placed++;
-        pr.masked += r.masked;
-        if (r.warning) pr.warning = r.warning;
+        if (r.status === "rejected") {
+          limit = r.reason as LimitError;
+          continue;
+        }
+        if (r.value.status === "saved") pr.placed++;
+        pr.masked += r.value.masked;
+        if (r.value.warning) pr.warning = r.value.warning;
+      }
+      if (limit) {
+        // 利用の上限に達した：置けた分の数を覚えて休む。done は、断られたものの手前まで進める
+        // （次は断られたものからやり直す。そのあとに置けていたものは、もう一度来ても二重にならない）
+        done += rs.findIndex((r) => r.status === "rejected");
+        await save(db, jobId, st);
+        await set({ done, lease: "" });
+        return limit.message;
       }
       done += batch.length;
       await save(db, jobId, st);
@@ -306,7 +331,7 @@ export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<voi
     }
     if (done < picked.length) {
       await set({ lease: "" });
-      return;
+      return "";
     }
     await set({ step: 3 });
     // 隠した発言の数は、選んだ範囲のものだけ数え直す
@@ -320,6 +345,7 @@ export async function advance(ctx: Ctx, jobId: number, ms = 20_000): Promise<voi
   } catch (err) {
     await set({ status: "failed", error: (err as Error).message, lease: "" });
   }
+  return "";
 }
 
 async function summary(db: DB, reasons: Partial<Record<HideReason, number>>, pr: NonNullable<Staged["progress"]>, mask: boolean) {

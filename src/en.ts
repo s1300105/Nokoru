@@ -1,4 +1,4 @@
-import type { Dict } from "./i18n.js";
+import { pl, type Dict } from "./i18n.js";
 
 /**
  * サーバーの文言の英語（左が日本語の文、右が訳）。
@@ -110,6 +110,16 @@ export const EN: Dict = {
   "JSON として読めませんでした。": "Could not read the file as JSON.",
   "ChatGPT か Claude のエクスポートの形ではないようです。": "This does not look like a ChatGPT or Claude export.",
   "AI に名前を付けてもらえなかったので、仮の名前で置きました（{0}）": "The AI could not name this chat, so it was placed under a temporary name ({0})",
+
+  /* ───── AI の利用の上限 ───── */
+  "今日追加できる数（{0}件）に達しました。約{1}時間後に、また追加できます。": (n: number, h: number) =>
+    `You've reached today's limit for adding chats (${n}). You can add more in about ${pl(h, "hour")}.`,
+  "今日テストに使える回数の上限に達しました。約{0}時間後に、また使えます。": (h: number) => `You've reached today's limit for quizzes. They work again in about ${pl(h, "hour")}.`,
+  "今日の AI の分析の上限に達しました。約{0}時間後に、また使えます。": (h: number) => `Today's limit for AI analysis was reached. It works again in about ${pl(h, "hour")}.`,
+  "今日は、Wakeline 全体で AI を使える上限に達しました。約{0}時間後に、また使えます。": (h: number) =>
+    `Wakeline has reached today's overall limit for AI use. It works again in about ${pl(h, "hour")}.`,
+  "{0} は 0 以上の整数で指定してください（今の値: {1}）。初めの値の {2} を使います。": "{0} must be a whole number of 0 or more (current value: {1}). Using the default, {2}.",
+  "  AI の上限（1日）: 1人あたり 追加 {0}・テスト {1}・分析 {2} ／ 全体 {3}": "  AI limits (per day): per person: add {0}, quiz {1}, analysis {2} / everyone: {3}",
   "相づち・お礼": "Fillers & thanks",
   "AIへの操作の指示": "Instructions to the AI",
   "コード・エラーの出力": "Code & error output",

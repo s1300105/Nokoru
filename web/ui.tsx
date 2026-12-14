@@ -1,5 +1,6 @@
 import { cloneElement, isValidElement, type ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
+import { limitNotes } from "./api";
 import { styleOf, type CustomKind } from "./kinds";
 import { t } from "./i18n";
 
@@ -17,7 +18,8 @@ let push: ((t: ToastMsg | null) => void) | null = null;
 let seq = 0;
 
 export function toast(text: string, undo?: () => void | Promise<void>, label = t("元に戻す"), stay = false): void {
-  push?.({ id: ++seq, text, undo, label, stay });
+  // 利用の上限の知らせは「いつまた使えるか」まで読めるよう、自分では消さない
+  push?.({ id: ++seq, text, undo, label, stay: stay || limitNotes.has(text) });
 }
 
 export function Toaster() {

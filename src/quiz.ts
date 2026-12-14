@@ -47,12 +47,15 @@ async function themeConvs(ctx: Ctx, themeId: number) {
     .all(themeId)) as ConvRef[];
 }
 
+/** AI に見せるノートの数の上限（1回の呼び出しの大きさを決まった範囲に収める。多いときは新しいものから） */
+const MAX_NOTES = 40;
+
+/** そのテーマのノート（新しいものから MAX_NOTES 件を、古い順に） */
 async function themeNotes(ctx: Ctx, themeId: number) {
-  return (await ctx.db.prepare("SELECT id, title, day FROM notes WHERE theme_id = ? AND status = 'saved' AND template != 'bp' ORDER BY day").all(themeId)) as {
-    id: number;
-    title: string;
-    day: string;
-  }[];
+  const rows = (await ctx.db
+    .prepare("SELECT id, title, day FROM notes WHERE theme_id = ? AND status = 'saved' AND template != 'bp' ORDER BY day DESC, id DESC LIMIT ?")
+    .all(themeId, MAX_NOTES)) as { id: number; title: string; day: string }[];
+  return rows.reverse();
 }
 
 /** 聞いたことごとに、ほぼ同じことを聞いた日（別々の会話で聞き直していれば、その日も入る） */

@@ -1,7 +1,7 @@
 import { nowIso } from "../config.js";
 import type { DB } from "../db.js";
 import { dot, embedder, fromBlob, toBlob } from "../embed.js";
-import { LlmError, type Llm } from "../llm/index.js";
+import { LimitError, LlmError, type Llm } from "../llm/index.js";
 import { nameConv, versionOf, type NameConvOut } from "../llm/tasks.js";
 import { fingerprint } from "./fingerprint.js";
 import type { RawConv } from "./parse.js";
@@ -77,7 +77,8 @@ export async function importConv(
   try {
     out = await llm.run(nameConv, { text, themes, notes });
   } catch (err) {
-    if (!(err instanceof LlmError)) throw err;
+    // 利用の上限に達したときは、仮の名前では置かずに断る（ここまで、データベースには何も書いていない）
+    if (!(err instanceof LlmError) || err instanceof LimitError) throw err;
     out = nameConv.mock({ text, themes, notes: [] });
     warning = t("AI に名前を付けてもらえなかったので、仮の名前で置きました（{0}）", err.message);
     namedBy = "";

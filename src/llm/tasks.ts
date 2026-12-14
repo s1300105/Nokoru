@@ -24,9 +24,13 @@ export interface Prompt<I, O> {
   schema: Json;
   check(json: unknown, input: I): O;
 }
+/** 利用の上限を数える区分（src/usage.ts）：add＝追加（1件に1回）／quiz＝テスト（出題と答え合わせ）／analysis＝分析（関係の判定・テーマ分け） */
+export type Use = "add" | "quiz" | "analysis";
 export interface Task<I, O> extends Prompt<I, O> {
   id: string;
   version: string;
+  /** 利用の上限を数える区分 */
+  use: Use;
   /** 効く説明のように、重いモデルを使う仕事 */
   heavy?: boolean;
   effort: "low" | "medium" | "high";
@@ -124,6 +128,7 @@ export interface NameConvOut {
 export const nameConv: Task<NameConvIn, NameConvOut> = {
   id: "name-conv",
   version: "name-conv/7",
+  use: "add",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -226,6 +231,7 @@ export interface NameThemesIn {
 export const nameThemes: Task<NameThemesIn, { names: string[] }> = {
   id: "name-themes",
   version: "name-themes/1",
+  use: "analysis",
   effort: "low",
   maxTokens: 1500,
   system:
@@ -270,6 +276,7 @@ export interface SortThemesOut {
 export const sortThemes: Task<SortThemesIn, SortThemesOut> = {
   id: "sort-themes",
   version: "sort-themes/5",
+  use: "analysis",
   effort: "low",
   maxTokens: 6000,
   system: [
@@ -342,6 +349,7 @@ export interface RelateIn {
 export const relate: Task<RelateIn, { rels: { id: number; kind: RelKind }[] }> = {
   id: "relate",
   version: "relate/1",
+  use: "analysis",
   effort: "low",
   maxTokens: 2000,
   system: [
@@ -419,6 +427,7 @@ export interface QuizQ {
 export const makeQuiz: Task<QuizIn, { items: QuizQ[] }> = {
   id: "make-quiz",
   version: "make-quiz/1",
+  use: "quiz",
   heavy: true,
   effort: "medium",
   maxTokens: 2000,
@@ -507,6 +516,7 @@ export interface GradeOut {
 export const gradeAnswer: Task<GradeIn, GradeOut> = {
   id: "grade-answer",
   version: "grade-answer/2",
+  use: "quiz",
   heavy: true,
   effort: "medium",
   maxTokens: 3000,
