@@ -1,6 +1,25 @@
 import { LANG, t, type Lang } from "./i18n";
-/** 今のメンバー（ログインした人の個人のデータの名前。試しのデータでは A・B・C さん） */
+/** ログインせずに見本を見ている（はじめのページの「サンプルを見る」。このタブのあいだだけ） */
+export const SAMPLE = (() => {
+  try {
+    return sessionStorage.getItem("sample") === "1";
+  } catch {
+    return false;
+  }
+})();
+/** お試しを始める・やめる（画面を読み込み直す） */
+export function setSample(on: boolean, hash = "/") {
+  if (on) sessionStorage.setItem("sample", "1");
+  else {
+    sessionStorage.removeItem("sample");
+    sessionStorage.removeItem("sample-project");
+  }
+  location.hash = hash;
+  location.reload();
+}
+/** 今のメンバー（ログインした人の個人のデータの名前。試しのデータでは A・B・C さん。お試しでは A さん） */
 export const MEMBER = (() => {
+  if (SAMPLE) return "a";
   try {
     const m = localStorage.getItem("member") ?? "";
     return /^[a-z0-9]{1,20}$/.test(m) ? m : "a";
@@ -25,17 +44,19 @@ export let ME: Me = { auth: false, user: null, member: MEMBER, projects: 1, extK
 export const setMe = (m: Me) => {
   ME = m;
 };
-/** 今のプロジェクトの番号（グループで使う。空ならサーバーが最初のプロジェクトにする） */
+/** 今のプロジェクトの番号（グループで使う。空ならサーバーが最初のプロジェクトにする）。お試しのあいだは、別に覚える */
+const PROJECT_KEY = SAMPLE ? "sample-project" : "project";
+const projectStore = () => (SAMPLE ? sessionStorage : localStorage);
 export const PROJECT = (() => {
   try {
-    return localStorage.getItem("project") ?? "";
+    return projectStore().getItem(PROJECT_KEY) ?? "";
   } catch {
     return "";
   }
 })();
 /** プロジェクトを切り替える（画面を読み込み直す） */
 export function setProject(id: number, hash?: string) {
-  localStorage.setItem("project", String(id));
+  projectStore().setItem(PROJECT_KEY, String(id));
   if (hash !== undefined) location.hash = hash;
   location.reload();
 }
@@ -47,6 +68,7 @@ export interface Project {
 export const headers = (json: boolean): Record<string, string> => ({
   "x-member": MEMBER,
   "x-lang": LANG,
+  ...(SAMPLE ? { "x-sample": LANG } : {}),
   ...(PROJECT ? { "x-project": PROJECT } : {}),
   ...(json ? { "Content-Type": "application/json" } : {}),
 });

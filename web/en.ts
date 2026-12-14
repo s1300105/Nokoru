@@ -660,4 +660,19 @@ export const EN: Dict = {
   "重複した送信": "Duplicate messages",
   "コード（{0}行）": (n: number) => `Code (${n} ${n === 1 ? "line" : "lines"})`,
   "{0}…（長い文章）": "{0}… (long text)",
+  // はじめのページ・お試し
+  "チームの誰かが、もうAIに聞いています。": "Someone on your team already asked AI that.",
+  "AIに聞いたこと、どれだけ残っていますか？": "You asked AI. How much of it stuck?",
+  "メンバーがAIに聞いたことを、チームの地図と棚に。同じことを聞く前に、誰かの答えとノートが見つかります。":
+    "Your team's AI chats on one shared map and shelf. Before you ask again, find a teammate's answer and notes.",
+  "AIとのチャットを入れると、テーマごとの地図とノートになります。短いテストで、思い出せるか確かめられます。":
+    "Add your AI chats and they become a map of themes and notes. Short quizzes show what you still remember.",
+  "Wakeline の画面：チームの共有の地図（作り話のデータ）": "Wakeline screen: a team's shared map (made-up data)",
+  "Wakeline の画面：自分の地図（作り話のデータ）": "Wakeline screen: a personal map (made-up data)",
+  "メールアドレスで登録する": "Sign up with your email address",
+  "登録せずに、作り話のデータで見る": "Look around with made-up data, without signing up",
+  "サンプルを見る": "See a sample",
+  "サンプル（見るだけ）": "Sample (read-only)",
+  "登録して、自分のデータで使う": "Sign up and use your own data",
+  "はじめのページに戻る": "Back to the start page",
 };

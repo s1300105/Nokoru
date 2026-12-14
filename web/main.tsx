@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import "./design.css";
 import "./app.css";
-import { api, ME, MEMBER, PROJECT, setMe, setProject, track, type Me } from "./api";
+import { api, ME, MEMBER, PROJECT, SAMPLE, setMe, setProject, track, type Me } from "./api";
 import { Join, LangSwitch, Login, NoProject, Reset, Verify, Who } from "./Login";
 import { Brief } from "./screens/Brief";
 import { Home } from "./screens/Home";
@@ -16,6 +16,7 @@ import { Quiz } from "./screens/Quiz";
 import { Receive } from "./screens/Receive";
 import { Item, Shelf } from "./screens/Group";
 import { Welcome } from "./Welcome";
+import { Landing, SampleBar, variantOf } from "./Landing";
 import { resumeImport } from "./importRun";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
@@ -48,7 +49,7 @@ function Dev({ group }: { group: boolean }) {
           </button>
         </Tip>
       </div>
-      {!ME.auth && <div class="sg">
+      {!ME.auth && !SAMPLE && <div class="sg">
         {MEMBERS.map((m) => (
           <Tip key={m} text={t("{0}さんとして使う（開発用）", m.toUpperCase())} down>
             <button
@@ -293,18 +294,23 @@ function App() {
           <span>{t("ありがとうございます")}</span>
         </div>
       )}
+      {SAMPLE && <SampleBar />}
       <Toaster />
       <Asker />
     </div>
   );
 }
 
-/** ログインしていないとき：ログインの画面。パスワードを決め直すリンク・メールアドレスを確かめるリンクを開いたときは、その画面 */
+/**
+ * ログインしていないとき：はじめのページ（#/）。ほかの画面のアドレスで開いたときは、ログインの画面（#/login。?new=1 なら登録）。
+ * パスワードを決め直すリンク・メールアドレスを確かめるリンクを開いたときは、その画面
+ */
 function Gate() {
   const route = useRoute();
   if (route.path[0] === "reset") return <Reset token={route.path[1] ?? ""} />;
   if (route.path[0] === "verify") return <Verify token={route.path[1] ?? ""} join={route.q.get("join") ?? ""} />;
-  return <Login />;
+  if (!route.path[0]) return <Landing variant={variantOf(location.search, route.q)} />;
+  return <Login key={route.q.get("new") ?? ""} start={route.path[0] === "login" && route.q.get("new") === "1" ? "new" : "in"} />;
 }
 
 // ログインして使うとき：ログインしていなければ、ログインの画面だけ

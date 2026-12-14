@@ -409,3 +409,23 @@ a.shd:hover{background:#ECE7DC}
 /* 招待リンクから入った直後の、共有の棚の案内 */
 .joined{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid #DCD6C9;border-radius:12px;background:#FBF9F4}
 .joined p{margin:0;font-size:14px;line-height:1.7;color:#4A443B}
+/* はじめのページ（ログインしていない人） */
+.lp{min-height:100vh;background:#F6F3EC;color:#26231E;box-sizing:border-box}
+.lp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1080px;margin:0 auto;padding:16px 20px;box-sizing:border-box}
+.lp-top .ws{margin:0;padding:0}
+.lp-nav{display:flex;align-items:center;gap:6px}
+.lp-nav .login-f{display:inline-flex;align-items:center;text-decoration:none;font-size:14px}
+.lp-nav .lang{width:auto}
+.lp-main{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:1080px;margin:0 auto;padding:32px 20px 48px;box-sizing:border-box;text-align:center}
+.lp-h{margin:0;max-width:22em;font-family:"Noto Serif JP",serif;font-size:clamp(26px,4.4vw,40px);line-height:1.3;font-weight:700;overflow-wrap:anywhere}
+.lp-sub{margin:0;max-width:34em;font-size:16px;line-height:1.7;color:#5E594F;overflow-wrap:anywhere}
+.lp-act{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:6px 0 10px}
+.lp-act .btn{min-height:42px;padding:0 20px;font-size:15px;text-decoration:none}
+.lp-shot{display:block;width:100%;max-width:1000px;height:auto;border:1px solid #DCD6C9;border-radius:12px;box-shadow:0 10px 30px rgba(38,35,30,.12);background:#FBF9F4}
+@media (max-width:560px){.lp-main{padding-top:16px}.lp-sub{font-size:15px}}
+/* お試しのあいだの帯（画面の下） */
+.smp{position:fixed;z-index:70;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 24px);padding:6px 6px 6px 16px;border-radius:24px;background:#26231E;color:#F6F3EC;font-size:14px;box-shadow:0 6px 20px rgba(38,35,30,.25);box-sizing:border-box}
+.smp>span{min-width:0;overflow-wrap:anywhere}
+.smp .btn{min-height:32px;white-space:nowrap}
+.smp .btn.q{color:#F6F3EC}
+.smp .btn.q:hover{background:rgba(246,243,236,.12);color:#F6F3EC}

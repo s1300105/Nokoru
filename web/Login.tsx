@@ -11,8 +11,8 @@ export const copy = (text: string) =>
     .catch(() => toast(t("コピーできませんでした")));
 
 /** ログイン・新しく登録・パスワードを忘れたとき（ログインしていないときは、この画面だけ） */
-export function Login() {
-  const [mode, setMode] = useState<"in" | "new" | "forgot">("in");
+export function Login({ start = "in" }: { start?: "in" | "new" } = {}) {
+  const [mode, setMode] = useState<"in" | "new" | "forgot">(start);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");

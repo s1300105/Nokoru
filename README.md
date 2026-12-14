@@ -188,6 +188,17 @@ http://localhost:3000 を開き、「新しく登録」（英語の画面では 
 - 1人で使い、ログインが要らないときは `AUTH=off npm start`（前と同じく、ログインの画面を出しません）。
 - パスワードを忘れたら、ログインの画面の「パスワードを忘れたとき」から決め直します（下の「パスワードを忘れたとき」）。
 
+### はじめのページとサンプル
+
+- ログインしていない人が `#/` を開くと、はじめのページが出ます。見出し 1 つと、画面の写真 1 枚、「登録」「サンプルを見る」。上の「ログイン」でログインの画面（`#/login`）へ。
+- 見出しは 2 案あり、アドレスで切り替えて試します：`/?v=team`（既定）「Someone on your team already asked AI that.」、`/?v=me`「You asked AI. How much of it stuck?」。日本語は「チームの誰かが、もうAIに聞いています。」「AIに聞いたこと、どれだけ残っていますか？」。
+- 「登録」は登録の画面（`#/login?new=1`）を開きます。
+- 「サンプルを見る」は、登録せずに作り話のデータ（`npm run demo` と同じ中身。言語は画面の言語）を見るだけで使えます。team の案はグループの共有の地図、me の案は個人のホームから始まります。画面の下に「サンプル（見るだけ）」の帯が出て、「登録」「戻る」でやめます（このタブのあいだだけ）。
+  - サーバーは、見本をメモリの中の DB（PGlite）に入れて使います。ふだんの DB には触りません。言語ごとに 1 つ、はじめて開かれたときに作ります（数秒）。
+  - 変える操作（保存・追加・削除など）は断り、「お試しでは、見るだけです。」と出します。見るだけの操作でも、DB に書いたものは毎回元に戻します。AI は呼びません。
+  - `AUTH=off` のときは、はじめのページもサンプルもありません（前と同じ）。
+- 写真は `public/landing/`（`team`・`me` × `en`・`ja`）。見本の画面を撮り直すときは、Playwright が入っている所で `npx tsx scripts/landing-shots.ts`。
+
 ### メールアドレスの確かめと、登録の上限
 
 メールを送る設定（`RESEND_API_KEY` と `MAIL_FROM`。下の「パスワードを忘れたとき」）があるときは、登録したメールアドレスを確かめてからログインします。設定がないとき（手元など）は、今までどおり確かめずに、登録してすぐ使えます。
@@ -346,7 +357,7 @@ src/
   usage.ts stats.ts  AI の利用の上限と、使われ方の記録・合計
   signup.ts          登録の上限（同じ接続元から・全体）
   extzip.ts          ブラウザの拡張を、ダウンロード用の zip にまとめる
-  sample/            見本のデータ（作り話。日本語と英語）：convs（聞いたこと）、text（ノートとグループの文）、seed（入れ方。npm run demo が使う）
+  sample/            見本のデータ（作り話。日本語と英語）：convs（聞いたこと）、text（ノートとグループの文）、seed（入れ方。npm run demo とサンプルが使う）、guest（登録せずに見るサンプルの入口）
 web/                 画面（Preact + TSX）。見た目は design.css（UI案「Nokoru UI案」の CSS をそのまま写したもの）と、アプリだけで要る app.css。画面の文の英語の訳は en.ts
 public/              index.html、アイコン、manifest.webmanifest と sw.js（スマホの「共有」の受け口）、試し用のエクスポートファイル（samples/chatgpt-export.json と、英語の chatgpt-export.en.json）
 extension/           ブラウザの拡張（AI の会話のページから送る）。文は _locales/（英語・日本語）
@@ -355,6 +366,7 @@ scripts/reset-link.ts 運営者用：パスワードを忘れた人に手渡す�
 scripts/stats.ts     運営者用：使われ方の合計を出す（npm run stats）
 scripts/build.ts     Vercel 用に画面を組み立てる（public/app.js・app.css・fonts・拡張の zip）
 vercel.json          Vercel の設定
+scripts/landing-shots.ts はじめのページの写真（public/landing/）を、見本の画面から撮る
 scripts/make-sample.ts 試し用のエクスポートファイルを作る（日本語と英語の 2 つ。中身は src/sample/convs.ts と convs-en.ts）
 test/                自動テスト
 ```
