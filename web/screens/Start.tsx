@@ -277,6 +277,7 @@ export function Start({ route }: { route: Route }) {
               <input type="checkbox" checked={mask} onChange={() => setMask(!mask)} />
               <span>{t("AIに送る前に個人情報を伏せる")}</span>
             </label>
+            <p class="sub" style="margin: 0; font-size: 13px">{t("メール・電話番号・敬称つきの名前などを伏せます。英語の名前は一部だけで、伏せきれないことがあります")}</p>
             {err && <p class="err">{err}</p>}
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
               <button class="btn q" type="button" onClick={() => go("#/start", true)}>

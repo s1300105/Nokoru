@@ -1,6 +1,8 @@
 import { t } from "../i18n.js";
+import { nameSpans } from "./names.js";
 /**
  * AI に送る前に、個人情報を伏せる（画面と保存は元のまま）。決まった規則だけで判定する。
+ * 名前は、敬称つき（田中さん・Mr. Smith）と、英語の名前のうち一覧と前後の言葉で見分けられるものだけ。すべては伏せきれない。
  */
 const RULES: [RegExp, (m: string, ...g: string[]) => string][] = [
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, () => t("［メールアドレス］")],
@@ -30,5 +32,15 @@ export function maskPii(text: string): { text: string; count: number } {
       return r;
     });
   }
-  return { text: out, count };
+  // 英語の敬称のない名前（名前の一覧と前後の言葉で見分ける。漏れることがある）
+  const spans = nameSpans(out).sort((a, b) => a[0] - b[0]);
+  let masked = "";
+  let pos = 0;
+  for (const [a, b] of spans) {
+    if (a < pos) continue;
+    masked += out.slice(pos, a) + t("［名前］{0}", "");
+    pos = b;
+    count++;
+  }
+  return { text: masked + out.slice(pos), count };
 }

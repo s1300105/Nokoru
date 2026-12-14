@@ -266,6 +266,36 @@ describe("英語の聞いたこと", () => {
     expect(en(same)).toBe(same);
     expect(maskPii("2019-2020年と〒123-4567").text).toBe("2019-2020年と［郵便番号］");
   });
+
+  it("敬称のない英語の名前も、名前の一覧と前後の言葉で伏せる（A5）", () => {
+    const en = (s: string) => withLang("en", () => maskPii(s));
+    expect(en("Can you help me reply to Sarah? She wants the report by Friday.").text).toBe("Can you help me reply to [name]? She wants the report by Friday.");
+    expect(en("Rachel Thompson from finance approved the budget.").text).toBe("[name] from finance approved the budget.");
+    expect(en("Hi Tom, the webhook that Fatima set up is failing.").text).toBe("Hi [name], the webhook that [name] set up is failing.");
+    expect(en("my boss mike wants this today").text).toBe("my boss [name] wants this today");
+    // 人だと分かる手がかりがあれば、ふつうの語と同じつづりの名前も伏せる
+    expect(en("Could you summarize what Mark wrote in the thread?").text).toBe("Could you summarize what [name] wrote in the thread?");
+    expect(en("Ask Mr. Smith and Grace.").count).toBe(2);
+  });
+
+  it("名前と同じつづりの、ふつうの語・地名・月・製品名・人の名前のついた用語は伏せない", () => {
+    for (const s of [
+      "Will this query use the index?",
+      "Mark the task as done and grant access to the repo.",
+      "We launch in Austin in April and in Paris in June.",
+      "Is Julia faster than Python for this simulation?",
+      "Explain the Taylor series and Bayes' theorem simply.",
+      "How do I run Jenkins behind a proxy?",
+    ])
+      expect(withLang("en", () => maskPii(s)).count).toBe(0);
+    // 日本語だけの文では、英語の一覧を使わない
+    expect(maskPii("会議を短くするには、目的と終わる時刻を先に決めます。").count).toBe(0);
+  });
+
+  it("漏れることがある（英語圏以外の名前・ふつうの語と同じつづりで手がかりがない名前）。説明にそう書いてある", () => {
+    expect(withLang("en", () => maskPii("Shirin and Farhad are presenting before me.")).count).toBe(0);
+    expect(readFileSync(path.join(ROOT, "web", "Share.tsx"), "utf8")).toContain('t("名前は伏せきれないことがあります。出す前に中身を確かめてください")');
+  });
 });
 
 describe("英語のサンプル", () => {

@@ -114,7 +114,11 @@ export function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: 
             <pre class="shr-p" aria-label={t("グループに見える中身")}>
               {pv.text}
             </pre>
-            {pv.masked > 0 && <p class="sub">{t("個人情報を {0} か所伏せました", pv.masked)}</p>}
+            <p class="sub">
+              {pv.masked > 0
+                ? t("個人情報を {0} か所伏せました。名前は伏せきれないことがあります。出す前に中身を確かめてください", pv.masked)
+                : t("名前は伏せきれないことがあります。出す前に中身を確かめてください")}
+            </p>
             <label class="shr-l">
               <span>{t("一言")}</span>
               <input type="text" value={memo} maxLength={120} placeholder={t("例：合っているか自信がない")} onInput={(e) => setMemo(e.currentTarget.value)} />

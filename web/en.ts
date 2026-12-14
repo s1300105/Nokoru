@@ -199,7 +199,10 @@ export const EN: Dict = {
   "出す先": "Share to",
   "出す先のプロジェクトがまだありません。{0}でプロジェクトを作るか、招待リンクから入ると出せます。": "You have no project to share to yet. Create one in {0}, or join one with an invite link.",
   "グループに見える中身": "What the group will see",
-  "個人情報を {0} か所伏せました": (n: number) => `Masked personal info in ${pl(n, "place")}`,
+  "名前は伏せきれないことがあります。出す前に中身を確かめてください": "Some names may not be masked. Check the content before sharing",
+  "個人情報を {0} か所伏せました。名前は伏せきれないことがあります。出す前に中身を確かめてください": (n: number) =>
+    `Masked personal info in ${pl(n, "place")}. Some names may not be masked. Check the content before sharing`,
+  "メール・電話番号・敬称つきの名前などを伏せます。英語の名前は一部だけで、伏せきれないことがあります": "Masks emails, phone numbers, names with titles, and more. Only some English names are caught, so some may slip through",
   "一言": "Comment",
   "例：合っているか自信がない": "e.g. Not sure this is right",
   "まだよく分かっていない": "I don't fully understand this yet",
