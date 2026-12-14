@@ -4,6 +4,13 @@ html,body{margin:0}
 .side{position:sticky;top:0;height:100vh;align-self:flex-start}
 .side .nav{display:flex;flex-direction:column;gap:2px}
 .side .grow{flex:1}
+/* ほかの機能（テスト・部品と雛形・テーマ別の要点をまとめる） */
+.side .nav>.tipw{display:flex}
+.side .nav>.tipw>.si{flex:1}
+.si.more i{margin-left:auto;font-style:normal;font-size:11px;color:#8A8478}
+.si.more.in{color:#1E1B17}
+.nav-more{display:flex;flex-direction:column;gap:2px}
+.si.sub{padding-left:22px;font-size:13px}
 .main{min-height:100vh}
 [hidden]{display:none!important}
 
@@ -99,6 +106,9 @@ html,body{margin:0}
   /* 右はしをぼかして、メニューが横に続いていることを見せる */
   .side::after{content:"";position:sticky;right:-10px;flex:none;align-self:stretch;width:36px;margin-left:-12px;background:linear-gradient(to right,rgba(246,243,236,0),#F6F3EC 75%);pointer-events:none}
   .side .nav{flex-direction:row;gap:0 2px}
+  .side .nav>.tipw{flex:none}
+  .nav-more{flex-direction:row;gap:0 2px}
+  .si.sub{padding-left:8px}
   .side .grow{display:none}
   .side .si{min-height:34px;padding:0 8px;font-size:13px;white-space:nowrap;flex:none}
   .side button.si{width:auto}

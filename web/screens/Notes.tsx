@@ -6,7 +6,7 @@ import { SharedMark, useMyShares } from "../Mine";
 import { itemHref } from "../api";
 import { styleOf, type CustomKind } from "../kinds";
 import type { Route } from "../route";
-import { ask, toast } from "../ui";
+import { ask, Tip, toast } from "../ui";
 import { t, themeName } from "../i18n";
 
 /** ノート一覧（検索もここ）：テーマ・週・月でまとめ、押すと中身がひらく（UI案「ノート一覧」） */
@@ -100,6 +100,11 @@ export function Notes({ route }: { route: Route }) {
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
         <h1 class="h1">{t("ノート一覧")}</h1>
         <div class="bar">
+        <Tip text={t("新しいノートを書く")}>
+          <a class="btn pri" href="#/page/new" aria-label={t("新しいノートを書く")}>
+            {t("新しく書く")}
+          </a>
+        </Tip>
         <div class="vw" role="group" aria-label={t("まとめ方")}>
           {VIEWS.map(([v, name]) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => pick(v)}>

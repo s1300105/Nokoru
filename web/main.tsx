@@ -18,16 +18,11 @@ import { Item, Shelf } from "./screens/Group";
 import { resumeImport } from "./importRun";
 import { useRoute } from "./route";
 import { Asker, Tip, Toaster } from "./ui";
-import { CHOSEN, LANG, setLang, t } from "./i18n";
+import { CHOSEN, LANG, setLang, t, tc } from "./i18n";
+import { isAt, MORE, NAV, type NavItem } from "./nav";
 
-const NAV: [string, string, string][] = [
-  ["", t("ホーム"), "#/"],
-  ["page", t("ノート作成"), "#/page/new"],
-  ["convs", t("AIに聞いたこと"), "#/convs"],
-  ["notes", t("ノート一覧"), "#/notes"],
-  ["quiz", t("テスト"), "#/quiz"],
-  ["parts", t("部品と雛形"), "#/parts"],
-];
+/** メニューの名前（「ノート」はメニューでは複数形の英語にする） */
+const navLabel = (label: string) => (label === "ノート" ? tc("メニュー", label) : t(label));
 
 /** グループ（プロジェクト）のメニュー */
 const NAV_G: [string, string, string][] = [
@@ -95,15 +90,32 @@ const SKIN: Record<string, string> = {
 function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: () => void }) {
   const group = at === "g";
   const gAt = sub === "item" ? "g/shelf" : NAV_G.some(([k]) => k === `g/${sub}`) ? `g/${sub}` : "g";
-  const on = (k: string) =>
-    group ? k === gAt : k === at || (k === "parts" && (at === "template" || at === "part"));
-  const item = ([k, label, href]: [string, string, string]) => (
-    <a key={k} class={on(k) ? "si on" : "si"} href={href} aria-current={on(k) ? "page" : undefined}>
+  const gItem = ([k, label, href]: [string, string, string]) => (
+    <a key={k} class={k === gAt ? "si on" : "si"} href={href} aria-current={k === gAt ? "page" : undefined}>
       <span>{label}</span>
     </a>
   );
-  // スマホ：メニューは上で横に流れる。今の画面の名前が見えるところまで送る
+  const item = (sub: boolean) => (n: NavItem) => {
+    const on = isAt(n, at);
+    return (
+      <a key={n[0]} class={`si${sub ? " sub" : ""}${on ? " on" : ""}`} href={n[2]} aria-current={on ? "page" : undefined}>
+        <span>{navLabel(n[1])}</span>
+      </a>
+    );
+  };
   const side = useRef<HTMLElement>(null);
+  // ほかの機能：押すと中が開く。中の画面にいるときは、開いておく
+  const inMore = !group && MORE.some((n) => isAt(n, at));
+  const [more, setMore] = useState(false);
+  const moreOpen = more || inMore;
+  // スマホ：開いたら、中の3つが見えるところまで送る
+  useEffect(() => {
+    const el = side.current;
+    const box = el?.querySelector<HTMLElement>(".nav-more");
+    if (!more || !el || !box || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft = Math.max(el.scrollLeft, box.offsetLeft + box.offsetWidth - el.clientWidth + 40);
+  }, [more]);
+  // スマホ：メニューは上で横に流れる。今の画面の名前が見えるところまで送る
   useEffect(() => {
     const el = side.current;
     const cur = el?.querySelector<HTMLElement>(".si.on");
@@ -119,12 +131,29 @@ function Side({ at, sub, onFeedback }: { at: string; sub: string; onFeedback: ()
       </div>
       <Dev group={group} />
       <nav class="nav" aria-label={t("メインメニュー")}>
-        {(group ? NAV_G : NAV).map(item)}
+        {group ? NAV_G.map(gItem) : NAV.map(item(false))}
+        {!group && (
+          <Tip text={t("テスト・部品と雛形・テーマ別の要点")}>
+            <button
+              class={`si more${inMore ? " in" : ""}`}
+              type="button"
+              aria-expanded={moreOpen}
+              aria-controls="nav-more"
+              aria-label={t("ほかの機能（テスト・部品と雛形・テーマ別の要点）")}
+              onClick={() => setMore(!moreOpen)}
+            >
+              <span>{t("ほかの機能")}</span>
+              <i aria-hidden="true">{moreOpen ? "▾" : "▸"}</i>
+            </button>
+          </Tip>
+        )}
+        {!group && moreOpen && (
+          <div id="nav-more" class="nav-more" role="group" aria-label={t("ほかの機能")}>
+            {MORE.map(item(true))}
+          </div>
+        )}
       </nav>
       <div class="grow" />
-      {!group && <a class={on("themes") ? "si on" : "si"} href="#/themes" aria-current={on("themes") ? "page" : undefined} style="font-size:13px">
-        <span>{t("テーマ別の要点")}</span>
-      </a>}
       <button class="si fb" type="button" onClick={onFeedback}>
         <span>{t("ご意見を送る")}</span>
       </button>
