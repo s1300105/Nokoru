@@ -32,6 +32,7 @@ import { addKind, deleteKind, deleteTemplate, listKinds, listTemplates, restoreK
 import { isFull, limitsFromEnv, limitsLine, metered, type Limits } from "./usage.js";
 import { tracker } from "./stats.js";
 import { reserveSignup, signupLimitsFromEnv, signupLine, type SignupLimits } from "./signup.js";
+import { sampleEntrance } from "./sample/guest.js";
 
 /** Vercel の上で動いているか */
 const ON_VERCEL = !!process.env.VERCEL;
@@ -54,6 +55,10 @@ export interface AppDeps {
   verify?: boolean;
   /** 登録の上限（同じ接続元から・全体）。なければ上限なし（試験） */
   signups?: SignupLimits | null;
+  /** ログインせずに見るお試し（src/sample/guest.ts）を受ける。画面が x-sample を送ったリクエストを、見本に回す */
+  samples?: boolean;
+  /** お試しの見本の Wakeline として作る（画面の組み立てをしない） */
+  guest?: boolean;
 }
 
 /** 画面の部品（web/）を1つのファイルにまとめる */
@@ -126,11 +131,13 @@ export async function createApp(deps: AppDeps) {
     return { g: gdbOf(project), pid: project, me: me(), llm, today: day(), personal };
   };
   // Vercel では npm run build で public/ に組み立ててあり、そこから配られる
-  const assets = ON_VERCEL ? null : await bundle();
+  const assets = ON_VERCEL || deps.guest ? null : await bundle();
   const app = express();
   app.disable("x-powered-by");
   // Vercel では前に中継があるので、https かどうかを中継の見出しから読む（ログインのクッキーに Secure を付けるため）
   if (ON_VERCEL) app.set("trust proxy", true);
+  // ログインせずに見るお試し：x-sample のついたリクエストは、見本に回す（見るだけ）
+  if (deps.samples) app.use(sampleEntrance(createApp, day));
   app.use("/api", express.json({ limit: "20mb" }));
   app.use("/api", async (req, res, next) => {
     try {
@@ -734,6 +741,7 @@ async function boot(): Promise<express.Express> {
     verify: true,
     limits: authOn ? limitsFromEnv() : null,
     signups: authOn ? signupLimitsFromEnv() : null,
+    samples: authOn,
   });
 }
 const vercel = express();
@@ -774,7 +782,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const limits = authOn ? limitsFromEnv() : null;
   // 登録の上限も、ログインして使うときだけ
   const signups = authOn ? signupLimitsFromEnv() : null;
-  const app = await createApp({ backend, llm, auth: authOn, mailer, verify: true, limits, signups });
+  const app = await createApp({ backend, llm, auth: authOn, mailer, verify: true, limits, signups, samples: authOn });
   const host = process.env.HOST || "127.0.0.1";
   app.listen(config.port, host, (err?: NodeJS.ErrnoException) => {
     if (err) {

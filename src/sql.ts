@@ -118,6 +118,24 @@ export const backendFrom = (url: string, dir: string) => (url ? pgBackend(url) :
 /** トランザクションの中なら、そのつなぎを使う */
 const inTx = new AsyncLocalStorage<{ b: Backend; c: Conn }>();
 
+const ROLLBACK = Symbol("rollback");
+/**
+ * fn の中の書き込みを、終わったあとにすべて取り消す（ログインせずに見るお試しで、見るだけにするため）。
+ * 中で使うスキーマは、先に作っておくこと（ここで作ると、取り消されたのに作ったと覚えてしまう）。
+ */
+export async function rolledBack<T>(backend: Backend, fn: () => Promise<T>): Promise<T> {
+  let out: T | undefined;
+  try {
+    await backend.tx(async (c) => {
+      out = await inTx.run({ b: backend, c }, fn);
+      throw ROLLBACK;
+    });
+  } catch (e) {
+    if (e !== ROLLBACK) throw e;
+  }
+  return out as T;
+}
+
 /* ───────── SQL の書き換え（SQLite の書き方 → Postgres） ───────── */
 
 const KEYWORDS = /\b(FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)(\s+)([a-z_][a-z0-9_]*)\b/gi;

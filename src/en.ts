@@ -277,4 +277,6 @@ export const EN: Dict = {
   "  登録の上限: 同じ接続元から 1時間に {0}・24時間に {1} ／ 全体で 24時間に {2}": "  Sign-up limits: from one address {0} per hour, {1} per 24 hours / overall {2} per 24 hours",
   "この接続元からの登録が多すぎます。しばらくしてからお試しください。": "Too many sign-ups from this network. Please try again later.",
   "今は新しい登録を受け付けていません。しばらくしてからお試しください。": "We aren't accepting new sign-ups right now. Please try again later.",
+  "お試しでは AI を使いません。登録すると使えます。": "The sample does not use AI. Sign up to use it.",
+  "お試しでは、見るだけです。登録すると、自分のデータで使えます。": "The sample is read-only. Sign up to use Wakeline with your own data.",
 };
