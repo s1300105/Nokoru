@@ -429,3 +429,5 @@ a.shd:hover{background:#ECE7DC}
 .smp .btn{min-height:32px;white-space:nowrap}
 .smp .btn.q{color:#F6F3EC}
 .smp .btn.q:hover{background:rgba(246,243,236,.12);color:#F6F3EC}
+/* スマホの幅では、右下の「＋ 追加」に重ならないよう、左に寄せて細くする */
+@media (max-width:560px){.smp{left:12px;transform:none;max-width:calc(100vw - 124px);gap:2px;padding-left:12px;font-size:13px}.smp .btn{padding:0 10px}}
