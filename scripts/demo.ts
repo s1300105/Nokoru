@@ -5,28 +5,18 @@
  * - データは data/demo-pg（PGlite。起動のたびに作り直す）。ふだんのデータ（data/pg）には触らない。
  * - AI は mock（API を呼ばない・料金はかからない）。答えは決まった形の仮のものです。
  * - 日付は、今日から数えて入れ直す（いちばん新しい会話が昨日）。
- * - グループ用に、B・C さんの個人のデータと、プロジェクトのデータも作り直す（中身は demo-team.ts）。
+ * - 中身は src/sample/seed.ts（A・B・C さんの個人のデータと、2 つのプロジェクト）。日本語の作り話を入れる。
  */
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import path from "node:path";
-import { repeatGroups } from "../src/analysis/repeats.js";
-import { addDays, config, daysBetween, nowIso, ROOT, today } from "../src/config.js";
-import { importConv, type Ctx } from "../src/convs/importer.js";
-import { parseFile } from "../src/convs/parse.js";
-import { themeByName } from "../src/convs/store.js";
-import { coreDb, groupDb, personalDb, type DB } from "../src/db.js";
-import { pgliteBackend } from "../src/sql.js";
-import * as group from "../src/group.js";
+import { config, ROOT, today } from "../src/config.js";
 import { embedder, prepareEmbedder } from "../src/embed.js";
 import { setDefaultLang } from "../src/lang.js";
 import { createLlm } from "../src/llm/index.js";
-import { chooseParent } from "../src/map.js";
-import { createNote, saveNote, type PartIn } from "../src/notes.js";
-import { syncEmbeddings } from "../src/reembed.js";
+import { seedSample } from "../src/sample/seed.js";
 import { setDataKey } from "../src/secret.js";
 import { createApp } from "../src/server.js";
-import { seedProject2, seedTeam } from "./demo-team.js";
-import { SAMPLE } from "./make-sample.js";
+import { pgliteBackend } from "../src/sql.js";
 
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 22) {
@@ -42,118 +32,12 @@ setDataKey("6e6f6b6f72752d64656d6f2d6b65792d6f6e6c792d666f722d64656d6f2d2121");
 const dir = path.join(ROOT, "data", "demo-pg");
 rmSync(dir, { recursive: true, force: true });
 const backend = await pgliteBackend(dir);
-const db = personalDb(backend, "a");
-const dbs = new Map<string, DB>([["a", db], ["b", personalDb(backend, "b")], ["c", personalDb(backend, "c")]]);
-const pdb = coreDb(backend);
-const p1 = (await group.createProject(pdb, "チームの勉強会")).id;
-const p2 = (await group.createProject(pdb, "家計簿アプリ")).id;
-const gdbs = new Map<number, group.GDB>();
-const gdbOf = (pid: number) => {
-  if (!gdbs.has(pid)) gdbs.set(pid, groupDb(backend, pid));
-  return gdbs.get(pid)!;
-};
-const gdb = gdbOf(p1);
 await prepareEmbedder();
-for (const d of dbs.values()) await syncEmbeddings(d, () => {});
 const llm = createLlm("mock");
 const day0 = today();
-const ctx = (d: string): Ctx => ({ db, llm, today: d });
-
-/* ───── 会話（サンプルのエクスポートを読み、日付を今日に合わせる） ───── */
-const parsed = parseFile("conversations.json", readFileSync(path.join(ROOT, "public", "samples", "chatgpt-export.json")), day0);
-const latest = parsed.convs.map((c) => c.day).sort().at(-1)!;
-const shift = daysBetween(latest, addDays(day0, -1));
-const convId = new Map<string, number>();
-const themeOf = new Map(SAMPLE.map((s) => [s.title, s.theme]));
-
-/* ───── ノート（作り話）。d は今日から何日前に書いたか ───── */
-interface N {
-  d: number;
-  title: string;
-  conv?: string;
-  parts: [kind: string, text: string][];
-}
-const NOTES: N[] = [
-  { d: 37, title: "円高と株価のきほん", conv: "円高と株価のきほん", parts: [["sum", "円高になると、日本の株は下がる。"], ["reason", "輸出企業の利益が減るから。"], ["q", "円高でも上がる株はある？"]] },
-  {
-    d: 21,
-    title: "為替と株価の動き",
-    conv: "為替と日経平均",
-    parts: [["goal", "為替と日経平均の動きを見比べる"], ["sum", "為替と株価の動きには、あまり関係がないように見えた。"], ["basis", "為替が動いた日でも、株価が動かない日があった。"], ["q", "関係が見えないのは、見ている期間が短いから？"]],
-  },
-  { d: 29, title: "会議メモ", conv: "会議が長引く原因", parts: [["sum", "会議の前に問いを1つ決めておくと、話がずれにくい。"], ["basis", "問いを決めた会議は、時間内に結論が出た。"]] },
-  { d: 26, title: "ランニングの距離", conv: "ランニングの距離", parts: [["sum", "週に3回、5kmずつ走るのが続けやすい。"], ["q", "距離を伸ばすなら、何週間ごとに増やす？"]] },
-  { d: 24, title: "献立の決め方", conv: "献立の決め方", parts: [["sum", "週末に1週間分の献立を決めると、平日が楽になる。"], ["reason", "平日の夕方に考える時間が一番しんどいから。"]] },
-  {
-    d: 7,
-    title: "決算の週のメモ",
-    conv: "決算シーズンの見方",
-    parts: [["sum", "決算発表が続いた週。個別株の動きが指数より大きく感じた。"], ["q", "決算の週は、指数より個別株を見たほうがいい？"], ["ng", "どの決算を見ればいいかまでは調べられなかった。"]],
-  },
-  {
-    d: 5,
-    title: "膝の違和感",
-    conv: "膝が張るとき",
-    parts: [["sum", "走った翌日に膝が張る。距離より速さの問題かもしれない。"], ["basis", "ゆっくり走った日は、翌日に張りが出なかった。"], ["q", "走る前と後、どちらのストレッチが効く？"]],
-  },
-];
-
-type Ev = { day: string; run: () => Promise<void> };
-const events: Ev[] = [];
-for (const c of parsed.convs) {
-  c.day = addDays(c.day, shift);
-  events.push({
-    day: c.day,
-    run: async () => {
-      const name = themeOf.get(c.title ?? "") ?? "その他";
-      const r = await importConv(ctx(c.day), c, { mask: true, themeId: await themeByName(db, name, nowIso()) });
-      convId.set(c.title ?? "", r.id);
-    },
-  });
-}
-const noteId = new Map<string, number>();
-for (const n of NOTES) {
-  const d = addDays(day0, -n.d);
-  events.push({
-    day: d,
-    run: async () => {
-      const cols = [40, 420, 800];
-      const parts: PartIn[] = n.parts.map(([kind, text], i) => ({
-        key: `p${i}`,
-        kind,
-        label: "",
-        text,
-        x: cols[i % 3]!,
-        y: 130 + Math.floor(i / 3) * 210,
-        w: 320,
-        fromConv: null,
-      }));
-      const id = await createNote(db, d, { title: n.title, sideConv: n.conv ? (convId.get(n.conv) ?? null) : null, parts, links: parts.slice(1).map((p) => [parts[0]!.key, p.key]) });
-      await saveNote(ctx(d), id);
-      noteId.set(n.title, id);
-    },
-  });
-}
-events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-for (const e of events) await e.run();
-
-// 「円高と株価のきほん」を「為替と株価の動き」の親にする
-await chooseParent(db, `n${noteId.get("為替と株価の動き")}`, `n${noteId.get("円高と株価のきほん")}`);
-
-const count = async (sql: string) => ((await db.prepare(sql).get()) as { n: number }).n;
-console.log(
-  `  聞いたこと ${await count("SELECT COUNT(*) n FROM convs WHERE source != 'wakeline'")} 件、ノート ${await count("SELECT COUNT(*) n FROM notes")} 件、聞き直し ${(await repeatGroups(db)).length} か所を入れました`,
-);
-
-/* ───── グループ：A・B・C さんの約 3 週間（scripts/demo-team.ts） ───── */
-const personal = (m: string) => dbs.get(m)!;
-const as = (me: string, pid = p1): group.GCtx => ({ g: gdbOf(pid), pid, me, llm, today: day0, personal });
-await seedTeam({ g: gdb, personal, llm, day0, aConv: convId, aNote: noteId });
-await seedProject2({ g: gdbOf(p2), pid: p2, personal, llm, day0 });
-for (const pid of [p1, p2]) {
-  const n = (await group.shelf(as("a", pid))).reduce((k, c) => k + c.items.length, 0);
-  console.log(`  プロジェクト「${(await group.listProjects(pdb)).find((p) => p.id === pid)!.name}」：出したもの ${n} 件`);
-}
+const s = await seedSample(backend, { lang: "ja", day0, llm });
+console.log(`  聞いたこと ${s.convs} 件、ノート ${s.notes} 件、聞き直し ${s.repeats} か所を入れました`);
+for (const p of s.projects) console.log(`  プロジェクト「${p.name}」：出したもの ${p.items} 件`);
 
 const app = await createApp({ backend, llm, today: () => day0 });
 const port = config.port;

@@ -18,7 +18,7 @@ import type { LlmProvider, LlmRequest } from "../src/llm/types.js";
 import { kindNameNow } from "../src/notes.js";
 import { createApp } from "../src/server.js";
 import { SAMPLE, toChatGptExport, type C } from "../scripts/make-sample.js";
-import { SAMPLE_EN } from "../scripts/sample-en.js";
+import { SAMPLE_EN } from "../src/sample/convs-en.js";
 import { EN as SCREEN } from "../web/en.js";
 import { setup } from "./helpers.js";
 

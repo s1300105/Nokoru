@@ -87,7 +87,7 @@ npm run demo
 
 http://localhost:3000 を開きます。作り話の聞いたこと 19 件（日経株価・仕事・運動・家事）とノート 7 件を、今日から数えた日付で入れて起動します。
 
-- データは `data/demo-pg` に入れ、起動のたびに作り直します（グループと B・C さんのデータも同じ所。中身は `scripts/demo-team.ts`。B・C さんの個人の聞いたこととノートと、2 つのプロジェクトが入ります。「チームの勉強会」は約 3 週間ぶんのやりとり（出したもの 30 件ほど、まとめ中・まとめ済みの聞いたこと、補足・反対・質問）、「家計簿アプリ」はお金の聞いたことが少し）。ふだんのデータ（`data/pg`）には触りません。
+- データは `data/demo-pg` に入れ、起動のたびに作り直します（グループと B・C さんのデータも同じ所。中身は `src/sample/`（`seed.ts` が入れ方、`text.ts` がノートやグループの文、`convs.ts` が聞いたこと）。B・C さんの個人の聞いたこととノートと、2 つのプロジェクトが入ります。「チームの勉強会」は約 3 週間ぶんのやりとり（出したもの 30 件ほど、まとめ中・まとめ済みの聞いたこと、補足・反対・質問）、「家計簿アプリ」はお金の聞いたことが少し）。ふだんのデータ（`data/pg`）には触りません。
 - AI は mock（API を呼びません）。AI の答えは決まった形の仮のものなので、「考えが変わった」の判定などは中身に合っていないことがあります。
   埋め込み（似ている聞いたこと・ノートを探す）は本物のモデルで動きます。
 - 初回だけ、埋め込みモデルを取ってくるので少し待ちます（2回目からは `data/models` から読みます）。
@@ -346,6 +346,7 @@ src/
   usage.ts stats.ts  AI の利用の上限と、使われ方の記録・合計
   signup.ts          登録の上限（同じ接続元から・全体）
   extzip.ts          ブラウザの拡張を、ダウンロード用の zip にまとめる
+  sample/            見本のデータ（作り話。日本語と英語）：convs（聞いたこと）、text（ノートとグループの文）、seed（入れ方。npm run demo が使う）
 web/                 画面（Preact + TSX）。見た目は design.css（UI案「Nokoru UI案」の CSS をそのまま写したもの）と、アプリだけで要る app.css。画面の文の英語の訳は en.ts
 public/              index.html、アイコン、manifest.webmanifest と sw.js（スマホの「共有」の受け口）、試し用のエクスポートファイル（samples/chatgpt-export.json と、英語の chatgpt-export.en.json）
 extension/           ブラウザの拡張（AI の会話のページから送る）。文は _locales/（英語・日本語）
@@ -354,7 +355,7 @@ scripts/reset-link.ts 運営者用：パスワードを忘れた人に手渡す�
 scripts/stats.ts     運営者用：使われ方の合計を出す（npm run stats）
 scripts/build.ts     Vercel 用に画面を組み立てる（public/app.js・app.css・fonts・拡張の zip）
 vercel.json          Vercel の設定
-scripts/make-sample.ts 試し用の聞いたこと（作り話）とエクスポートファイルを作る（日本語と英語の 2 つ。英語の中身は sample-en.ts）
+scripts/make-sample.ts 試し用のエクスポートファイルを作る（日本語と英語の 2 つ。中身は src/sample/convs.ts と convs-en.ts）
 test/                自動テスト
 ```
 

@@ -1,9 +1,9 @@
 /**
  * 試し用の会話の英語版（英語の画面で「サンプルで試す」を押したときに使う）。
- * 中身と並びは make-sample.ts の SAMPLE と同じ作り話で、聞き直し・相づち・「もっと短く」・人の名前とメールも同じところに入れてある。
+ * 中身と並びは convs.ts の SAMPLE と同じ作り話で、聞き直し・相づち・「もっと短く」・人の名前とメールも同じところに入れてある。
  *   npx tsx scripts/make-sample.ts → public/samples/chatgpt-export.en.json
  */
-import type { C } from "./make-sample.js";
+import type { C } from "./convs.js";
 
 export const SAMPLE_EN: C[] = [
   /* ───── Nikkei stocks ───── */
