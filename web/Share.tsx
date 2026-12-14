@@ -41,7 +41,8 @@ export function ShareButton({ kind, id, small }: { kind: "conv" | "note"; id: nu
   );
 }
 
-function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number; onClose: () => void }) {
+/** 出す窓。ShareButton のほか、ホームの「はじめの1件」からも開く */
+export function ShareDialog({ kind, id, onClose }: { kind: "conv" | "note"; id: number; onClose: () => void }) {
   const [pv, setPv] = useState<Preview | null>(null);
   const [err, setErr] = useState("");
   const [memo, setMemo] = useState("");

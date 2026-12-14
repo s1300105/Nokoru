@@ -4,10 +4,12 @@ import { ExtKey } from "./Login";
 import { go } from "./route";
 import { Busy, Tip, toast } from "./ui";
 import { t, tx } from "./i18n";
+import { ShareDialog } from "./Share";
 
 /**
  * はじめの1件：まだノートがない人のホームに、いちばん新しい聞いたことを出し、
  * その会話だけで「思い出せるか試す」へ進める。試すか「あとで」を押すと、もう出さない。
+ * プロジェクトに入っている人には「チームに出す」も出し、今ある出す窓を開く（出してもカードは残す）。
  * onBox には、出ているあいだのカードの右端と下端（地図の左上から）を知らせる。地図がその分をよける。
  */
 export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: number; h: number } | null) => void }) {
@@ -16,6 +18,7 @@ export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: n
   const [busy, setBusy] = useState(false);
   // 狭い画面では、要約を2行まで出す。押すと全部出す
   const [all, setAll] = useState(false);
+  const [share, setShare] = useState(false);
   const convs = data.nodes.filter((n) => n.kind === "conv");
   const id = !gone && data.counts.notes === 0 && convs.length ? Math.max(...convs.map((n) => Number(n.ref.slice(1)))) : 0;
   const [c, setC] = useState<{ id: number; title: string; summary: string } | null>(null);
@@ -75,6 +78,13 @@ export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: n
                 {t("思い出せるか試す")}
               </button>
             </Tip>
+            {ME.projects > 0 && (
+              <Tip text={t("この会話を、プロジェクトのみんなが見られる棚に出す")}>
+                <button class="btn" type="button" aria-label={t("この会話をチームに出す")} onClick={() => setShare(true)}>
+                  {t("チームに出す")}
+                </button>
+              </Tip>
+            )}
             <Tip text={t("この案内を閉じる")}>
               <button class="btn q" type="button" onClick={done}>
                 {t("あとで")}
@@ -83,6 +93,7 @@ export function FirstCard({ data, onBox }: { data: MapData; onBox?: (box: { w: n
           </>
         )}
       </div>
+      {share && <ShareDialog kind="conv" id={id} onClose={() => setShare(false)} />}
     </section>
   );
 }
